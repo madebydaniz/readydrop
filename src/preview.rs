@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use gpui::{
     AnimationExt, AnyElement, FontWeight, ObjectFit, StyledImage, div, img, prelude::*, px, rgb,
     rgba, svg,
@@ -20,7 +22,7 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
                     .data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="104" height="104" viewBox="0 0 104 104"><rect x="18" y="9" width="66" height="86" rx="8" transform="rotate(-8 52 52)"/></svg>"#)
             )
         ))
-        .child(preview(item, 86.));
+        .child(preview(&item.path, item.directory, 86.));
     div().absolute().top(px(50.)).flex().justify_center().child(
         draggable(card, batch).with_animation(("arrive", count), motion(210), |el, t| {
             el.opacity(t).top(px(9. * (1. - t)))
@@ -38,15 +40,14 @@ pub fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
         .data(source.as_bytes())
 }
 
-pub fn preview(item: &Item, side: f32) -> AnyElement {
-    if item.directory {
+pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
+    if directory {
         return svg().size(px(side)).text_color(rgb(0x2989e4))
             .data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M1 7V5a2 2 0 0 1 2-2h6l2 2h10a2 2 0 0 1 2 2zM1 8h22v11a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"/></svg>"#)
             .into_any_element();
     }
 
-    let ext = item
-        .path
+    let ext = path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or_default()
@@ -112,7 +113,7 @@ pub fn preview(item: &Item, side: f32) -> AnyElement {
             .border_2()
             .border_color(rgba(0xffffffeb))
             .child(
-                img(item.path.clone())
+                img(path.to_owned())
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .with_loading(document.clone())

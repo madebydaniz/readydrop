@@ -309,7 +309,7 @@ impl ShelfWindow {
                 div()
                     .text_size(px(15.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(MUTED))
+                    .text_color(rgba(0x2424297a))
                     .child("Drop files here"),
             )
         }
@@ -333,7 +333,11 @@ impl ShelfWindow {
                     .w(px(if self.grid { 54. } else { 34. }))
                     .flex()
                     .justify_center()
-                    .child(preview(item, if self.grid { 54. } else { 34. })),
+                    .child(preview(
+                        &item.path,
+                        item.directory,
+                        if self.grid { 54. } else { 34. },
+                    )),
             )
             .child(
                 div()
