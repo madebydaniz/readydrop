@@ -34,6 +34,9 @@ const PANEL: u32 = if cfg!(target_os = "macos") {
 } else {
     0xfafafac9
 };
+const GRID: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
+const STACK: &str = "M3 5h18v10H3zM6 19h12";
+const TRASH: &str = "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7";
 const PIN: &str = "M8 3h8m-7 0v7l-4 4v1h14v-1l-4-4V3m-3 12v6";
 const SLIDERS: &str = "M3 5h9m4 0h5M3 12h4m4 0h10M3 19h8m4 0h6\
     M12 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0\
@@ -111,6 +114,21 @@ enum ShelfAction {
 }
 
 impl ShelfAction {
+    fn icon_path(self) -> &'static str {
+        match self {
+            Self::Review => GRID,
+            Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
+            Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
+            Self::Sort(Sort::Added) => "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16",
+            Self::Sort(Sort::Name) => "M12 20V4m-6 6 6-6 6 6",
+            Self::Sort(Sort::NameDescending) => "M12 4v16m-6-6 6 6 6-6",
+            Self::Sort(Sort::Kind) => {
+                "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM19 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0"
+            }
+            Self::Sort(Sort::Largest) => "M4 20v-6h3v6zM11 20V9h3v11zM18 20V4h3v16z",
+        }
+    }
+
     fn menu(empty: bool, expanded: bool) -> Vec<(Self, &'static str)> {
         if expanded {
             return Sort::OPTIONS
@@ -243,18 +261,18 @@ impl ShelfWindow {
                 .h(px(30.))
                 .px_2()
                 .rounded(px(8.))
-                .hover(|s| s.bg(rgb(BLUE)).text_color(rgb(0xffffff)))
-                .when(self.expanded, |s| {
-                    s.child(div().w(px(20.)).child(if checked { "✓" } else { "" }))
-                })
-                .child(tr(label))
+                .hover(|s| s.bg(rgba(0x00000012)))
+                .gap_2()
+                .child(icon(action.icon_path(), 15., MUTED))
+                .child(div().min_w_0().flex_1().truncate().child(tr(label)))
+                .when(checked, |s| s.child(icon("M5 12l5 5L20 6", 14., BLUE)))
                 .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
         });
         let menu = target("actions")
             .absolute()
             .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
             .when(!self.expanded || !i18n::rtl(), |s| s.right(px(7.)))
-            .w(px(if self.expanded { 224. } else { 184. }))
+            .w(px(if self.expanded { 250. } else { 184. }))
             .p_1()
             .rounded(px(13.))
             .bg(rgb(0xffffff))
@@ -306,14 +324,18 @@ impl ShelfWindow {
         } else {
             history::RECENT
         };
-        let row = |id: ElementId, label: String| {
+        let row = |id: ElementId, label: String, path: &str| {
             target(id)
+                .flex()
+                .items_center()
+                .gap_2()
                 .cursor_pointer()
                 .px_2()
                 .py_1()
                 .rounded(px(8.))
                 .hover(|s| s.bg(rgba(0x00000012)))
-                .child(div().truncate().child(label))
+                .child(icon(path, 15., MUTED))
+                .child(div().min_w_0().truncate().child(label))
         };
         div()
             .border_t_1()
@@ -337,13 +359,13 @@ impl ShelfWindow {
                     .take(limit)
                     .enumerate()
                     .map(|(index, entry)| {
-                        row(("history", index).into(), entry.title.clone()).on_click(cx.listener(
-                            move |this, _, _, cx| {
+                        row(("history", index).into(), entry.title.clone(), STACK).on_click(
+                            cx.listener(move |this, _, _, cx| {
                                 this.menu_open = false;
                                 cx.defer(move |cx| history::reopen(index, cx));
                                 cx.notify();
-                            },
-                        ))
+                            }),
+                        )
                     }),
             )
             .child(
@@ -354,6 +376,7 @@ impl ShelfWindow {
                     } else {
                         "all-shelves"
                     }),
+                    if self.all_shelves { TRASH } else { STACK },
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.all_shelves {
@@ -587,11 +610,7 @@ impl ShelfWindow {
             .bg(rgba(0x00000012))
             .children(
                 [
-                    (
-                        true,
-                        "grid",
-                        "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
-                    ),
+                    (true, "grid", GRID),
                     (false, "list", "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"),
                 ]
                 .map(|(grid, label, path)| {

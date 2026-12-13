@@ -28,6 +28,29 @@ define_class!(
     }
 );
 
+fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
+    if !objc2::available!(macos = 11.0) {
+        return None;
+    }
+    let symbol = match key {
+        "new-shelf" => "plus.square",
+        "quit" => "power",
+        "pin" => "pin",
+        "all-shelves" => "rectangle.stack",
+        "clear-history" => "trash",
+        "review" => "square.grid.2x2",
+        "paste" => "doc.on.clipboard",
+        "clear" => "xmark.circle",
+        "date-added" => "calendar",
+        "name-az" => "arrow.up",
+        "name-za" => "arrow.down",
+        "kind" => "square.grid.3x3",
+        "largest" => "chart.bar",
+        _ => return None,
+    };
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None)
+}
+
 fn new_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
     menu.setUserInterfaceLayoutDirection(if crate::i18n::rtl() {
@@ -47,6 +70,7 @@ fn menu(
     let menu = new_menu(mtm);
     for (index, label) in labels.into_iter().enumerate() {
         let item = menu_item(&NSString::from_str(&tr(label)), &target);
+        item.setImage(menu_symbol(label).as_deref());
         item.setTag(index as isize);
         menu.addItem(&item);
     }
@@ -222,10 +246,12 @@ pub fn refresh_history(cx: &App) {
         &NSString::from_str(&tr("clear-history")),
         &status.history_target,
     );
+    clear.setImage(menu_symbol("clear-history").as_deref());
     clear.setTag(0);
     all.addItem(&clear);
     let more = NSMenuItem::new(mtm);
     more.setTitle(&NSString::from_str(&tr("all-shelves")));
+    more.setImage(menu_symbol("all-shelves").as_deref());
     more.setSubmenu(Some(&all));
     insert(&more);
     insert(&NSMenuItem::separatorItem(mtm));
@@ -307,6 +333,7 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
     };
     let target = menu_target(mtm, select);
     let item = menu_item(&title, &target);
+    item.setImage(menu_symbol("pin").as_deref());
     status
         .menu
         .insertItem_atIndex(&item, pin_end(&status.menu) as isize);
@@ -380,6 +407,19 @@ pub fn popup(
 #[cfg(test)]
 mod tests {
     use super::{NSDate, history_dates, status_key};
+
+    #[test]
+    fn native_menu_actions_have_symbols() {
+        if objc2::available!(macos = 11.0) {
+            let actions = super::ShelfAction::menu(false, false)
+                .into_iter()
+                .chain(super::ShelfAction::menu(false, true))
+                .map(|(_, key)| key);
+            for key in actions.chain(["new-shelf", "quit", "pin", "all-shelves", "clear-history"]) {
+                assert!(super::menu_symbol(key).is_some(), "{key}");
+            }
+        }
+    }
 
     #[test]
     fn history_uses_the_app_language_for_relative_dates() {
