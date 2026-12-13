@@ -127,21 +127,26 @@ impl Render for About {
                 .when(rtl(), |s| s.flex_row_reverse())
                 .h(px(36.))
         };
-        let card = || div().bg(rgb(group)).rounded(px(11.)).overflow_hidden();
-        let link = |key: &'static str, divider: bool| {
-            target(key)
-                .aria_label(tr(key))
-                .cursor_pointer()
-                .px(px(10.))
-                .hover(|s| s.bg(rgba(hover)))
-                .active(|s| s.bg(rgba(pressed)))
-                .child(
-                    row()
-                        .when(divider, |s| s.border_t_1().border_color(rgba(hover)))
-                        .child(tr(key))
-                        .child(icon(if rtl() { LEFT } else { RIGHT }, 15., muted)),
-                )
-                .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
+        let radius = px(11.);
+        let card = || div().bg(rgb(group)).rounded(radius);
+        let links = |keys: &[&'static str]| {
+            card().children(keys.iter().enumerate().map(|(index, &key)| {
+                target(key)
+                    .when(index == 0, |s| s.rounded_t(radius))
+                    .when(index + 1 == keys.len(), |s| s.rounded_b(radius))
+                    .aria_label(tr(key))
+                    .cursor_pointer()
+                    .px(px(10.))
+                    .hover(|s| s.bg(rgba(hover)))
+                    .active(|s| s.bg(rgba(pressed)))
+                    .child(
+                        row()
+                            .when(index > 0, |s| s.border_t_1().border_color(rgba(hover)))
+                            .child(tr(key))
+                            .child(icon(if rtl() { LEFT } else { RIGHT }, 15., muted)),
+                    )
+                    .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
+            }))
         };
         let copy = target("copy")
             .aria_label(tr("copy"))
@@ -230,7 +235,7 @@ impl Render for About {
                     ),
             )
             .child(info)
-            .child(card().mt(px(10.)).child(link("rate-app", false)))
+            .child(links(&["rate-app"]).mt(px(10.)))
             .child(
                 div()
                     .mt(px(30.))
@@ -240,14 +245,7 @@ impl Render for About {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(tr("links")),
             )
-            .child(
-                card().children(
-                    LINKS
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, key)| link(key, i > 0)),
-                ),
-            )
+            .child(links(&LINKS))
     }
 }
 
