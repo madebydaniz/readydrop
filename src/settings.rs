@@ -118,6 +118,15 @@ impl ShelfWindow {
             settings.name.clear();
         }
         settings.name = settings.name.trim().to_owned();
+        self.set_settings(settings, window, cx);
+    }
+
+    pub(super) fn set_settings(
+        &mut self,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.settings == settings {
             return;
         }

@@ -151,6 +151,7 @@ impl ShelfAction {
 
 struct ShelfWindow {
     shelf: Shelf,
+    history_id: Option<uuid::Uuid>,
     settings: Settings,
     title: String,
     editor: Option<settings::Editor>,
@@ -184,6 +185,7 @@ impl ShelfWindow {
         .detach();
         Self {
             shelf: Shelf::default(),
+            history_id: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
             editor: None,
@@ -208,7 +210,16 @@ impl ShelfWindow {
         self.grid = saved.grid;
         self.collect(&saved.paths, window, cx);
         if !self.shelf.items.is_empty() {
-            self.apply_settings(saved.settings, window, cx);
+            self.history_id = Some(saved.id);
+            // A saved shelf keeps its title when the mix of files changes.
+            self.set_settings(
+                Settings {
+                    name: saved.title,
+                    ..saved.settings
+                },
+                window,
+                cx,
+            );
         }
     }
 

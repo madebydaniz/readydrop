@@ -7,6 +7,7 @@ use std::{
 
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::{Settings, ShelfWindow, Sort, settings::COLORS};
 
@@ -14,6 +15,8 @@ pub const RECENT: usize = 3;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedShelf {
+    #[serde(default = "Uuid::new_v4")]
+    pub id: Uuid,
     pub title: String,
     pub paths: Vec<PathBuf>,
     pub settings: Settings,
@@ -25,6 +28,7 @@ pub struct SavedShelf {
 impl SavedShelf {
     fn capture(view: &ShelfWindow) -> Self {
         Self {
+            id: view.history_id.unwrap_or_else(Uuid::new_v4),
             title: view.title.clone(),
             paths: view.shelf.paths_in_added_order(),
             settings: view.settings.clone(),
@@ -55,6 +59,15 @@ impl History {
         };
         entries.retain(|entry| !entry.paths.is_empty());
         for entry in &mut entries {
+            // Earlier versions used the full filename as the automatic title.
+            if entry.settings.name.is_empty()
+                && let [path] = entry.paths.as_slice()
+                && path
+                    .file_name()
+                    .is_some_and(|name| name == entry.title.as_str())
+            {
+                entry.title = crate::shelf::single_file_title(path);
+            }
             if entry.settings.color >= COLORS.len() {
                 entry.settings.color = 0;
             }
@@ -78,10 +91,19 @@ impl History {
         Ok(())
     }
 
-    fn remember(&mut self, shelf: SavedShelf) {
-        self.entries.retain(|other| {
-            other.paths != shelf.paths || other.settings.name != shelf.settings.name
-        });
+    fn remember(&mut self, mut shelf: SavedShelf) {
+        let previous = self
+            .entries
+            .iter()
+            .position(|old| old.id == shelf.id)
+            .or_else(|| {
+                self.entries
+                    .iter()
+                    .position(|old| old.paths == shelf.paths && old.title == shelf.title)
+            });
+        if let Some(index) = previous {
+            shelf.id = self.entries.remove(index).id;
+        }
         self.entries.insert(0, shelf);
     }
 }
@@ -123,9 +145,20 @@ pub fn clear(cx: &mut App) {
 }
 
 pub fn reopen(index: usize, cx: &mut App) {
-    if let Some(saved) = entries(cx).get(index).cloned() {
-        crate::open_window(cx, Some(saved));
+    let Some(saved) = entries(cx).get(index) else {
+        return;
+    };
+    for window in cx.windows() {
+        if let Some(handle) = window.downcast::<ShelfWindow>()
+            && handle
+                .read(cx)
+                .is_ok_and(|view| view.history_id == Some(saved.id))
+        {
+            let _ = window.update(cx, |_, window, _| window.activate_window());
+            return;
+        }
     }
+    crate::open_window(cx, Some(saved.clone()));
 }
 
 #[cfg(test)]
@@ -212,9 +245,60 @@ mod tests {
             window_cx.update(|window, _| window.remove_window());
         }
         cx.read_global::<History, _>(|history, _| {
-            let titles: Vec<_> = history.entries.iter().map(|s| s.title.as_str()).collect();
-            assert_eq!(&titles[..RECENT], ["two", "four", "three"]);
-            assert_eq!(titles[RECENT..], ["one"]);
+            let paths: Vec<_> = history.entries.iter().map(|s| s.paths[0].clone()).collect();
+            assert_eq!(
+                paths,
+                ["two", "four", "three", "one"].map(|name| dir.path().join(name))
+            );
         });
+    }
+
+    #[gpui::test]
+    fn editing_a_legacy_shelf_updates_only_its_own_history_row(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = dir.path().join("Desktop");
+        fs::create_dir(&desktop).unwrap();
+        let [first, second, extra] =
+            ["first.png", "second.png", "extra.pdf"].map(|f| desktop.join(f));
+        for path in [&first, &second, &extra] {
+            fs::write(path, []).unwrap();
+        }
+        let file = dir.path().join("history.json");
+        let legacy = [&first, &second].map(|path| {
+            serde_json::json!({
+                "title": path.file_name().unwrap().to_str().unwrap(), "paths": [path],
+                "settings": {}, "sort": "Added", "grid": false, "closed_at": 1
+            })
+        });
+        fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let history = History::load(file.clone()).unwrap();
+        let id = history.entries[1].id;
+        assert!(history.entries.iter().all(|e| e.title == "Desktop Images"));
+        cx.set_global(history);
+        cx.update(|cx| {
+            reopen(1, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| reopen(1, cx));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(cx.windows().len(), 1);
+            let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
+            handle
+                .update(cx, |view, window, cx| {
+                    view.collect(std::slice::from_ref(&extra), window, cx);
+                    assert_eq!(view.title, "Desktop Images");
+                    window.remove_window();
+                })
+                .unwrap();
+        });
+        cx.run_until_parked();
+
+        let history = History::load(file).unwrap();
+        assert_eq!(history.entries.len(), 2);
+        assert_eq!(history.entries[0].id, id);
+        assert_eq!(history.entries[0].title, "Desktop Images");
+        assert_eq!(history.entries[0].paths, [second, extra]);
+        assert_eq!(history.entries[1].paths, [first]);
     }
 }
