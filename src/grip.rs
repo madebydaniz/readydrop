@@ -20,9 +20,9 @@ impl State {
         };
         match self {
             Self::Hidden => 0.,
-            Self::Hover => 0.30 + 0.10 * pulse,
+            Self::Hover => 0.30 + 0.30 * pulse,
             Self::Pressed => 0.60,
-            Self::Dragging => 0.60 + 0.20 * pulse,
+            Self::Dragging => 0.50 + 0.30 * pulse,
         }
     }
 }
@@ -59,7 +59,7 @@ impl Grip {
     fn opacity(&self, now: Instant, reduced: bool) -> f32 {
         let elapsed = self.since.map_or(0., |since| (now - since).as_secs_f32());
         let target = self.state.opacity(elapsed, reduced);
-        if reduced || self.held() {
+        if reduced || self.state == State::Pressed {
             return target;
         }
         let fade = (elapsed / 0.15).min(1.);
@@ -130,9 +130,9 @@ mod tests {
     fn only_hover_and_drag_pulse_and_each_returns_to_its_start() {
         for (state, low, high) in [
             (State::Hidden, 0., 0.),
-            (State::Hover, 0.30, 0.40),
+            (State::Hover, 0.30, 0.60),
             (State::Pressed, 0.60, 0.60),
-            (State::Dragging, 0.60, 0.80),
+            (State::Dragging, 0.50, 0.80),
         ] {
             for (seconds, expected) in [(0., low), (0.9, high), (1.8, low), (2.7, high)] {
                 assert!((state.opacity(seconds, false) - expected).abs() < 0.001);
