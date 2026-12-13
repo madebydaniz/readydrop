@@ -108,14 +108,11 @@ impl History {
     }
 }
 
-pub fn install(cx: &mut App) {
-    let history = dirs::data_local_dir()
-        .ok_or_else(|| io::Error::other("no local data directory"))
-        .and_then(|dir| History::load(dir.join("ReadyDrop").join("history.json")))
-        .unwrap_or_else(|err| {
-            eprintln!("Cannot read shelf history: {err}");
-            History::default()
-        });
+pub fn install(cx: &mut App, file: PathBuf) {
+    let history = History::load(file).unwrap_or_else(|err| {
+        eprintln!("Cannot read shelf history: {err}");
+        History::default()
+    });
     cx.set_global(history);
 }
 

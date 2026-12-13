@@ -10,7 +10,12 @@ mod shelf;
 mod tests;
 mod transfer;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    fs::{self, File, TryLockError},
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardEntry, Context, Div, ElementId, ExternalPaths,
@@ -970,7 +975,28 @@ fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
     .detach_and_log_err(cx);
 }
 
-fn main() {
+fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
+    fs::create_dir_all(dir)?;
+    // Keep the file in place. Only the OS lock, released on exit, signals a running app.
+    let file = File::options()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.join("readydrop.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(err)) => Err(err),
+    }
+}
+
+fn main() -> io::Result<()> {
+    let dir = dirs::data_local_dir()
+        .ok_or_else(|| io::Error::other("no local data directory"))?
+        .join("ReadyDrop");
+    let Some(_lock) = lock_instance(&dir)? else {
+        return Ok(());
+    };
     i18n::init();
     let platform = gpui_platform::current_platform(false);
     #[cfg(target_os = "macos")]
@@ -982,8 +1008,8 @@ fn main() {
             open_shelf(cx);
         }
     });
-    app.run(|cx| {
-        history::install(cx);
+    app.run(move |cx| {
+        history::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
         #[cfg(not(target_os = "macos"))]
@@ -992,4 +1018,5 @@ fn main() {
             cx.activate(true);
         }
     });
+    Ok(())
 }

@@ -1,6 +1,16 @@
 use super::*;
 use gpui::{FileDropEvent, TestAppContext, point};
 
+#[test]
+fn another_launch_is_ignored_until_the_running_instance_exits() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("ReadyDrop");
+    let first = lock_instance(&dir).unwrap().unwrap();
+    assert!(lock_instance(&dir).unwrap().is_none());
+    drop(first);
+    assert!(lock_instance(&dir).unwrap().is_some());
+}
+
 #[gpui::test]
 fn closing_an_empty_shelf_leaves_the_other_window_open(cx: &mut TestAppContext) {
     let (other, _) = cx.add_window_view(ShelfWindow::new);
