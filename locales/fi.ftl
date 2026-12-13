@@ -2,6 +2,7 @@ new-shelf = Uusi hylly
 quit = Lopeta ReadyDrop
 recent-shelves = Viimeisimmät hyllyt
 all-shelves = Kaikki hyllyt
+history-error = Hyllyhistorian tallennus epäonnistui
 clear-history = Tyhjennä historia
 
 about = Tietoja ReadyDropista…

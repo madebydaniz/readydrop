@@ -2,6 +2,7 @@ new-shelf = Nuovo ripiano
 quit = Esci da ReadyDrop
 recent-shelves = Ripiani recenti
 all-shelves = Tutti i ripiani
+history-error = Impossibile salvare la cronologia degli scaffali
 clear-history = Cancella cronologia
 
 about = Informazioni su ReadyDrop…

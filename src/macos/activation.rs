@@ -326,18 +326,22 @@ impl Position {
     }
 }
 
+pub fn alert(cx: &App, title: &'static str, detail: String) {
+    if let Some(mtm) = MainThreadMarker::new() {
+        cx.foreground_executor()
+            .spawn(async move {
+                let alert = NSAlert::new(mtm);
+                alert.setMessageText(&NSString::from_str(&tr(title)));
+                alert.setInformativeText(&NSString::from_str(&detail));
+                alert.runModal();
+            })
+            .detach();
+    }
+}
+
 pub fn paste(cx: &mut App) {
     let Some(files) = clipboard_files(cx) else {
-        if let Some(mtm) = MainThreadMarker::new() {
-            cx.foreground_executor()
-                .spawn(async move {
-                    let alert = NSAlert::new(mtm);
-                    alert.setMessageText(&NSString::from_str(&tr("clipboard-empty")));
-                    alert.setInformativeText(&NSString::from_str(&tr("copy-first")));
-                    alert.runModal();
-                })
-                .detach();
-        }
+        alert(cx, "clipboard-empty", tr("copy-first"));
         return;
     };
     match cx.global::<Activation>().clipboard {
@@ -489,8 +493,15 @@ mod tests {
             let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
             handle
                 .update(cx, |shelf, window, _| {
-                    assert_eq!(shelf.history_id, Some(id));
-                    assert_eq!(shelf.shelf.paths_in_added_order(), paths);
+                    assert_eq!(shelf.history_id, id);
+                    assert!(
+                        shelf
+                            .shelf
+                            .in_added_order()
+                            .into_iter()
+                            .map(|i| &i.path)
+                            .eq(&paths)
+                    );
                     window.remove_window();
                 })
                 .unwrap();

@@ -2,6 +2,7 @@ new-shelf = Nowa półka
 quit = Zakończ ReadyDrop
 recent-shelves = Ostatnie półki
 all-shelves = Wszystkie półki
+history-error = Nie udało się zapisać historii półek
 clear-history = Wyczyść historię
 
 about = O ReadyDrop…

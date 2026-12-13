@@ -2,6 +2,7 @@ new-shelf = Yeni Raf
 quit = ReadyDrop’tan Çık
 recent-shelves = Son raflar
 all-shelves = Tüm raflar
+history-error = Raf geçmişi kaydedilemedi
 clear-history = Geçmişi temizle
 
 about = ReadyDrop Hakkında…

@@ -2,6 +2,7 @@ new-shelf = ชั้นวางใหม่
 quit = ออกจาก ReadyDrop
 recent-shelves = ชั้นวางล่าสุด
 all-shelves = ชั้นวางทั้งหมด
+history-error = ไม่สามารถบันทึกประวัติชั้นวางได้
 clear-history = ล้างประวัติ
 
 about = เกี่ยวกับ ReadyDrop…

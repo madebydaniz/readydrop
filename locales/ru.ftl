@@ -2,6 +2,7 @@ new-shelf = Новая полка
 quit = Выйти из ReadyDrop
 recent-shelves = Недавние полки
 all-shelves = Все полки
+history-error = Не удалось сохранить историю полок
 clear-history = Очистить историю
 
 about = О ReadyDrop…

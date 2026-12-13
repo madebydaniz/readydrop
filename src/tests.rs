@@ -57,6 +57,7 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
         });
         cx.simulate_event(FileDropEvent::Pending { position });
         cx.simulate_event(FileDropEvent::Submit { position });
+        cx.run_until_parked();
     }
     assert_eq!(
         view.read_with(cx, |view, _| view.shelf.batch()),
@@ -121,6 +122,7 @@ fn dragging_the_icon_does_not_open_or_clear_the_shelf(cx: &mut TestAppContext) {
             view.collect(&[dir.path().to_owned()], window, cx)
         });
     });
+    cx.run_until_parked();
     let icon = point(px(98.), px(94.));
     cx.simulate_mouse_down(icon, MouseButton::Left, Default::default());
     let moved = point(px(80.), px(98.));
@@ -158,6 +160,7 @@ fn pasting_files_and_folders_adds_each_path_once(cx: &mut TestAppContext) {
         });
     });
     cx.simulate_keystrokes("ctrl-v ctrl-v");
+    cx.run_until_parked();
     assert_eq!(
         view.read_with(cx, |v, _| v.shelf.batch()),
         [(paths[0].clone(), false), (paths[1].clone(), true)]
@@ -230,4 +233,29 @@ fn pinning_keeps_names_automatic_until_the_user_overrides_them(cx: &mut TestAppC
             assert_eq!(view.title, "ReadyDrop");
         })
     });
+}
+
+#[gpui::test]
+fn offline_shelf_recovers_in_place_and_never_drags_missing_files(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("offline.txt");
+    let (view, cx) = cx.add_window_view(ShelfWindow::new);
+    cx.simulate_resize(panel_size(false));
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.collect(std::slice::from_ref(&path), window, cx)
+        });
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(
+            v.shelf.items[0].availability,
+            shelf::Availability::Unavailable
+        );
+        assert!(v.shelf.batch().is_empty());
+    });
+    std::fs::write(&path, "back").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.shelf.batch(), [(path, false)]));
 }

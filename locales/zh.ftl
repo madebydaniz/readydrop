@@ -2,6 +2,7 @@ new-shelf = 新建暂存架
 quit = 退出 ReadyDrop
 recent-shelves = 最近的暂存架
 all-shelves = 所有暂存架
+history-error = 无法保存置物架历史记录
 clear-history = 清除历史记录
 
 about = 关于 ReadyDrop…

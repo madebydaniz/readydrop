@@ -2,6 +2,7 @@ new-shelf = 새 선반
 quit = ReadyDrop 종료
 recent-shelves = 최근 선반
 all-shelves = 모든 선반
+history-error = 선반 기록을 저장할 수 없습니다
 clear-history = 기록 지우기
 
 about = ReadyDrop에 관하여…

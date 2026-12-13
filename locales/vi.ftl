@@ -2,6 +2,7 @@ new-shelf = Kệ mới
 quit = Thoát ReadyDrop
 recent-shelves = Kệ gần đây
 all-shelves = Tất cả kệ
+history-error = Không thể lưu lịch sử kệ
 clear-history = Xóa lịch sử
 
 about = Giới thiệu về ReadyDrop…

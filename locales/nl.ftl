@@ -2,6 +2,7 @@ new-shelf = Nieuwe plank
 quit = Stop ReadyDrop
 recent-shelves = Recente planken
 all-shelves = Alle planken
+history-error = Plankgeschiedenis kon niet worden opgeslagen
 clear-history = Wis geschiedenis
 
 about = Over ReadyDrop…

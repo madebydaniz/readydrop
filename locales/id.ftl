@@ -2,6 +2,7 @@ new-shelf = Rak Baru
 quit = Keluar dari ReadyDrop
 recent-shelves = Rak terbaru
 all-shelves = Semua rak
+history-error = Riwayat rak tidak dapat disimpan
 clear-history = Hapus riwayat
 
 about = Tentang ReadyDrop…

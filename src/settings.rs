@@ -92,6 +92,9 @@ impl ShelfWindow {
 
     pub(super) fn refresh_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.title_task = None;
+        if self.shelf.items.is_empty() {
+            self.scan_task = None;
+        }
         self.title = if self.settings.name.is_empty() {
             #[cfg(local_model)]
             if !self.shelf.items.is_empty() && !cfg!(test) {

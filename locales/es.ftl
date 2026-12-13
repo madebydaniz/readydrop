@@ -2,6 +2,7 @@ new-shelf = Nuevo estante
 quit = Salir de ReadyDrop
 recent-shelves = Estantes recientes
 all-shelves = Todos los estantes
+history-error = No se pudo guardar el historial de estantes
 clear-history = Borrar historial
 
 about = Acerca de ReadyDrop…

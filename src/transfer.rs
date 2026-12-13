@@ -11,6 +11,10 @@ impl Batch {
         Self(std::rc::Rc::new(FileDragPaths::new(paths)))
     }
 
+    pub fn len(&self) -> usize {
+        self.0.entries().len()
+    }
+
     pub fn contains(&self, path: &std::path::Path) -> bool {
         self.0.entries().iter().any(|(entry, _)| entry == path)
     }
@@ -50,6 +54,9 @@ impl Render for DragPreview {
 }
 
 pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
+    if batch.len() == 0 {
+        return element;
+    }
     let source =
         element
             .cursor(CursorStyle::OpenHand)

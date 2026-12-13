@@ -2,6 +2,7 @@ new-shelf = Nouvelle étagère
 quit = Quitter ReadyDrop
 recent-shelves = Étagères récentes
 all-shelves = Toutes les étagères
+history-error = Impossible d’enregistrer l’historique des étagères
 clear-history = Effacer l’historique
 
 about = À propos de ReadyDrop…

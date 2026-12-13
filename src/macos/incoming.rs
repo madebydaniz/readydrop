@@ -218,6 +218,7 @@ mod tests {
             assert!(!cx.update(|_, cx| cx.has_active_drag()));
             cx.simulate_event(FileDropEvent::Exited);
         }
+        cx.run_until_parked();
         assert_eq!(
             shelf.read_with(cx, |s, _| s.shelf.batch()),
             [first, second].map(|f| (f.path().to_owned(), false))

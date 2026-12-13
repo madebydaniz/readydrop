@@ -2,6 +2,7 @@ new-shelf = Νέο ράφι
 quit = Έξοδος από το ReadyDrop
 recent-shelves = Πρόσφατα ράφια
 all-shelves = Όλα τα ράφια
+history-error = Δεν ήταν δυνατή η αποθήκευση του ιστορικού ραφιών
 clear-history = Εκκαθάριση ιστορικού
 
 about = Πληροφορίες για το ReadyDrop…

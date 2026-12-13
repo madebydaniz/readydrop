@@ -6,7 +6,8 @@ use gpui::{
 };
 
 use crate::{
-    motion,
+    MissingTooltip, motion,
+    shelf::Availability,
     shelf::Item,
     target,
     transfer::{Batch, draggable},
@@ -14,6 +15,9 @@ use crate::{
 
 pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
     let card = target("stack")
+        .when(item.availability == Availability::Unavailable, |s| {
+            s.opacity(0.52).tooltip(|_, cx| cx.new(|_| MissingTooltip).into())
+        })
         .aria_label(crate::i18n::tr("drag-files"))
         .flex().items_center().justify_center()
         .when(count > 1, |el| el.child(
@@ -22,12 +26,19 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
                     .data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="104" height="104" viewBox="0 0 104 104"><rect x="18" y="9" width="66" height="86" rx="8" transform="rotate(-8 52 52)"/></svg>"#)
             )
         ))
-        .child(preview(&item.path, item.directory, 86.));
+        .child(item_preview(item, 86.));
     div().absolute().top(px(50.)).flex().justify_center().child(
         draggable(card, batch).with_animation(("arrive", count), motion(210), |el, t| {
             el.opacity(t).top(px(9. * (1. - t)))
         }),
     )
+}
+
+pub fn item_preview(item: &Item, side: f32) -> AnyElement {
+    if !item.available() && !item.directory {
+        return icon("M5 2h10l4 4v16H5zM15 2v5h4M12 10v5m0 2v1", side, 0x78787e).into_any_element();
+    }
+    preview(&item.path, item.directory, side)
 }
 
 pub fn blurred(item: &Item, side: f32) -> AnyElement {

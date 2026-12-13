@@ -2,6 +2,7 @@ new-shelf = New Shelf
 quit = Quit ReadyDrop
 recent-shelves = Recent Shelves
 all-shelves = All Shelves
+history-error = Could not save shelf history
 clear-history = Clear History
 
 about = About ReadyDrop…
@@ -55,7 +56,7 @@ clipboard-empty = No files on the clipboard
 copy-first = Copy files or folders first.
 add-failed = Some items could not be added
 skipped = Unavailable or unsupported items: { $count }
-missing = Item no longer available
+missing = File unavailable
 wayland-required = Dragging files out requires Wayland
 x11-unsupported = This version of GPUI does not support dragging files out on X11.
 drag-failed = Could not start drag

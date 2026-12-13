@@ -2,6 +2,7 @@ new-shelf = 新規シェルフ
 quit = ReadyDrop を終了
 recent-shelves = 最近のシェルフ
 all-shelves = すべてのシェルフ
+history-error = シェルフの履歴を保存できませんでした
 clear-history = 履歴を消去
 
 about = ReadyDropについて…

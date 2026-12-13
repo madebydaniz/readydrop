@@ -2,6 +2,7 @@ new-shelf = Ny hylde
 quit = Slut ReadyDrop
 recent-shelves = Seneste hylder
 all-shelves = Alle hylder
+history-error = Hyldehistorikken kunne ikke gemmes
 clear-history = Ryd historik
 
 about = Om ReadyDrop…

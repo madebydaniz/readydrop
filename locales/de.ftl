@@ -2,6 +2,7 @@ new-shelf = Neue Ablage
 quit = ReadyDrop beenden
 recent-shelves = Letzte Ablagen
 all-shelves = Alle Ablagen
+history-error = Ablageverlauf konnte nicht gespeichert werden
 clear-history = Verlauf löschen
 
 about = Über ReadyDrop …
@@ -55,7 +56,7 @@ clipboard-empty = Keine Dateien in der Zwischenablage
 copy-first = Kopiere zuerst Dateien oder Ordner.
 add-failed = Einige Objekte konnten nicht hinzugefügt werden
 skipped = Nicht verfügbar oder nicht unterstützt: { $count }
-missing = Objekt nicht mehr verfügbar
+missing = Datei nicht verfügbar
 wayland-required = Zum Herausziehen ist Wayland erforderlich
 x11-unsupported = Diese Version von GPUI unterstützt das Herausziehen von Dateien unter X11 nicht.
 drag-failed = Ziehen konnte nicht gestartet werden

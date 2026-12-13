@@ -2,6 +2,7 @@ new-shelf = Ny hylle
 quit = Avslutt ReadyDrop
 recent-shelves = Nylige hyller
 all-shelves = Alle hyller
+history-error = Kunne ikke lagre hyllehistorikken
 clear-history = Tøm loggen
 
 about = Om ReadyDrop…

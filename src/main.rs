@@ -27,7 +27,7 @@ use gpui::{
 };
 use grip::Grip;
 use i18n::{counted, tr};
-use preview::{blurred, icon, preview, stack};
+use preview::{blurred, icon, stack};
 use settings::Settings;
 use shelf::{Item, Shelf, Sort, file_size};
 use transfer::{Batch, draggable};
@@ -165,9 +165,26 @@ impl ShelfAction {
     }
 }
 
+struct MissingTooltip;
+
+impl Render for MissingTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded(px(7.))
+            .shadow_md()
+            .px_2()
+            .py_1()
+            .bg(rgb(INK))
+            .text_color(rgb(0xffffff))
+            .text_size(px(12.))
+            .child(tr("missing"))
+    }
+}
+
 struct ShelfWindow {
     shelf: Shelf,
-    history_id: Option<uuid::Uuid>,
+    history_id: uuid::Uuid,
+    scan_task: Option<gpui::Task<()>>,
     settings: Settings,
     title: String,
     title_task: Option<gpui::Task<()>>,
@@ -202,7 +219,8 @@ impl ShelfWindow {
         .detach();
         Self {
             shelf: Shelf::default(),
-            history_id: None,
+            history_id: uuid::Uuid::new_v4(),
+            scan_task: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
             title_task: None,
@@ -224,17 +242,50 @@ impl ShelfWindow {
     }
 
     fn restore(&mut self, saved: history::SavedShelf, window: &mut Window, cx: &mut Context<Self>) {
-        self.shelf.sort = saved.sort;
+        self.history_id = saved.id;
         self.grid = saved.grid;
-        self.collect(&saved.paths, window, cx);
-        if !self.shelf.items.is_empty() {
-            self.history_id = Some(saved.id);
-            let mut settings = saved.settings;
-            if !saved.counted {
-                settings.name = saved.title;
+        self.shelf.add(&saved.paths);
+        for index in saved.folders {
+            if let Some(item) = self.shelf.items.get_mut(index) {
+                item.directory = true;
             }
-            self.set_settings(settings, window, cx);
         }
+        self.shelf.sort_by(saved.sort);
+        self.title = saved.title;
+        self.set_settings(saved.settings, window, cx);
+        if saved.counted {
+            self.refresh_title(window, cx);
+        } else {
+            self.sync_title(window, cx);
+        }
+        self.watch_files(window, cx);
+    }
+
+    fn watch_files(&mut self, window: &Window, cx: &Context<Self>) {
+        let mut scan = self.shelf.scan();
+        self.scan_task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let results = cx.background_spawn(async move { scan() }).await;
+                let Ok(true) = this.update_in(cx, |view, window, cx| {
+                    let old_count = view.shelf.default_name();
+                    if view.shelf.apply_scan(results) {
+                        if view.settings.name.is_empty() && view.title == old_count {
+                            view.title = view.shelf.default_name();
+                            view.sync_title(window, cx);
+                        }
+                        cx.notify();
+                    }
+                    !view.shelf.items.is_empty()
+                }) else {
+                    break;
+                };
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let Ok(next) = this.read_with(cx, |v, _| v.shelf.scan()) else {
+                    break;
+                };
+                scan = next;
+            }
+        }));
     }
 
     fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -437,6 +488,7 @@ impl ShelfWindow {
         let skipped = self.shelf.add(paths);
         if self.shelf.items.len() != before {
             self.refresh_title(window, cx);
+            self.watch_files(window, cx);
         }
         if skipped > 0 {
             warn(window, cx, "add-failed", &counted("skipped", skipped));
@@ -481,7 +533,12 @@ impl ShelfWindow {
                     .on_click(|_, window, cx| close_shelf(window, cx)),
             );
 
-        if let Some(item) = items.last() {
+        if let Some(item) = items
+            .iter()
+            .rev()
+            .find(|i| i.available())
+            .or_else(|| items.last())
+        {
             let panel = panel.child(
                 popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
                     .absolute()
@@ -543,7 +600,12 @@ impl ShelfWindow {
             .as_ref()
             .is_some_and(|paths| paths.contains(&item.path));
         let side = if self.grid { 54. } else { 34. };
+        let missing = item.availability == shelf::Availability::Unavailable;
         let row = target(("item", index))
+            .when(missing, |row| {
+                row.opacity(0.52)
+                    .tooltip(|_, cx| cx.new(|_| MissingTooltip).into())
+            })
             .flex()
             .items_center()
             .gap_2()
@@ -567,7 +629,7 @@ impl ShelfWindow {
                     .child(if dragging {
                         blurred(item, side)
                     } else {
-                        preview(&item.path, item.directory, side)
+                        preview::item_preview(item, side)
                     }),
             )
             .child(
@@ -578,7 +640,13 @@ impl ShelfWindow {
                     .when(!self.grid, |s| {
                         s.flex_1().when(i18n::rtl(), |s| s.text_right())
                     })
-                    .child(div().truncate().text_ellipsis_middle().child(item.name()))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .when(missing, |s| s.line_through())
+                            .child(item.name()),
+                    )
                     .when(!self.grid, |s| {
                         s.child(
                             div()
@@ -602,7 +670,11 @@ impl ShelfWindow {
                         .flex_none()
                         .text_size(px(11.))
                         .text_color(rgb(MUTED))
-                        .child(item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))),
+                        .child(if item.available() {
+                            item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))
+                        } else {
+                            "—".into()
+                        }),
                 )
             })
             .when(item.selected && !self.grid, |s| {
@@ -617,6 +689,9 @@ impl ShelfWindow {
                 item.selected = !item.selected;
                 cx.notify();
             }));
+        if !item.available() {
+            return row.cursor_pointer();
+        }
         let paths = if item.selected {
             batch.clone()
         } else {
@@ -629,6 +704,7 @@ impl ShelfWindow {
         let selected = self.shelf.selection_count();
         let count = self.shelf.items.len();
         let batch = Batch::new(self.shelf.batch());
+        let available = batch.len();
         let modes = div()
             .flex()
             .rounded_full()
@@ -738,10 +814,15 @@ impl ShelfWindow {
                 15.,
                 INK,
             ))
-            .child(if selected == 0 {
+            .when(available == 0, |s| s.opacity(0.45))
+            .child(if available == 0 {
+                tr("missing")
+            } else if selected == 0 && available < count {
+                format!("{} ({available})", tr("drag-files"))
+            } else if selected == 0 {
                 tr("drag-all")
             } else {
-                counted("drag-selected", selected)
+                counted("drag-selected", available)
             });
         let footer = div()
             .flex()

@@ -2,6 +2,7 @@ new-shelf = Ny hylla
 quit = Avsluta ReadyDrop
 recent-shelves = Senaste hyllor
 all-shelves = Alla hyllor
+history-error = Kunde inte spara hyllhistoriken
 clear-history = Rensa historik
 
 about = Om ReadyDrop…

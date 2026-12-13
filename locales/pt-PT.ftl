@@ -2,6 +2,7 @@ new-shelf = Nova prateleira
 quit = Sair do ReadyDrop
 recent-shelves = Prateleiras recentes
 all-shelves = Todas as prateleiras
+history-error = Não foi possível guardar o histórico das prateleiras
 clear-history = Limpar histórico
 
 about = Acerca do ReadyDrop…

@@ -2,6 +2,7 @@ new-shelf = नई शेल्फ़
 quit = ReadyDrop बंद करें
 recent-shelves = हाल की शेल्फ़
 all-shelves = सभी शेल्फ़
+history-error = शेल्फ़ का इतिहास सेव नहीं हो सका
 clear-history = इतिहास साफ़ करें
 
 about = ReadyDrop के बारे में…

@@ -2,6 +2,7 @@ new-shelf = Új polc
 quit = Kilépés a ReadyDropból
 recent-shelves = Legutóbbi polcok
 all-shelves = Összes polc
+history-error = A polcok előzményeit nem sikerült menteni
 clear-history = Előzmények törlése
 
 about = A ReadyDrop névjegye…

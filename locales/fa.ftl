@@ -2,6 +2,7 @@ new-shelf = قفسهٔ جدید
 quit = خروج از ReadyDrop
 recent-shelves = قفسه‌های اخیر
 all-shelves = همهٔ قفسه‌ها
+history-error = ذخیرهٔ تاریخچهٔ قفسه‌ها ممکن نشد
 clear-history = پاک کردن سابقه
 
 about = دربارهٔ ReadyDrop…

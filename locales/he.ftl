@@ -2,6 +2,7 @@ new-shelf = מדף חדש
 quit = יציאה מ־ReadyDrop
 recent-shelves = מדפים אחרונים
 all-shelves = כל המדפים
+history-error = לא ניתן לשמור את היסטוריית המדפים
 clear-history = ניקוי ההיסטוריה
 
 about = אודות ReadyDrop…

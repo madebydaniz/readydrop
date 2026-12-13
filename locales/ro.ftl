@@ -2,6 +2,7 @@ new-shelf = Raft nou
 quit = Închide ReadyDrop
 recent-shelves = Rafturi recente
 all-shelves = Toate rafturile
+history-error = Istoricul rafturilor nu a putut fi salvat
 clear-history = Șterge istoricul
 
 about = Despre ReadyDrop…

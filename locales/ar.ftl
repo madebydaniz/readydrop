@@ -2,6 +2,7 @@ new-shelf = رف جديد
 quit = إنهاء ReadyDrop
 recent-shelves = الرفوف الأخيرة
 all-shelves = كل الرفوف
+history-error = تعذّر حفظ سجل الرفوف
 clear-history = مسح السجل
 
 about = حول ReadyDrop…
