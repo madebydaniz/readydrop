@@ -1,13 +1,13 @@
 use std::cell::Cell;
 
-use gpui::{Context, Window};
+use gpui::{Bounds, Context, Pixels, Window};
 use objc2::{
     DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained,
     runtime::ProtocolObject, sel,
 };
 use objc2_app_kit::{
     NSButton, NSColor, NSControlTextEditingDelegate, NSFont, NSPopover, NSPopoverBehavior,
-    NSSwitch, NSTextField, NSTextFieldDelegate, NSView, NSViewController,
+    NSSwitch, NSTextAlignment, NSTextField, NSTextFieldDelegate, NSView, NSViewController,
     NSWindowCollectionBehavior,
 };
 use objc2_foundation::{
@@ -156,6 +156,7 @@ impl Drop for Popover {
 
 pub fn show(
     settings: &Settings,
+    button: Bounds<Pixels>,
     window: &Window,
     cx: &mut Context<ShelfWindow>,
 ) -> Option<Popover> {
@@ -177,6 +178,9 @@ pub fn show(
     }
     label(&view, "name", 31.);
     let name = NSTextField::textFieldWithString(&NSString::from_str(&settings.name), mtm);
+    if i18n::rtl() {
+        name.setAlignment(NSTextAlignment::Right);
+    }
     name.setPlaceholderString(Some(&NSString::from_str(&tr("shelf-name"))));
     name.setFrame(rect(120., 28., 170., 24.));
     view.addSubview(&name);
@@ -242,15 +246,21 @@ pub fn show(
     cx.foreground_executor()
         .spawn(async move {
             if anchor.window().is_some() {
-                let bounds = anchor.bounds().size;
                 let y = if anchor.isFlipped() {
-                    11.
+                    f64::from(button.origin.y)
                 } else {
-                    bounds.height - 43.
+                    anchor.bounds().size.height - f64::from(button.bottom())
                 };
-                let button =
-                    NSRect::new(NSPoint::new(bounds.width - 156., y), NSSize::new(32., 32.));
-                popup.showRelativeToRect_ofView_preferredEdge(button, &anchor, NSRectEdge::MinX);
+                let rect = NSRect::new(
+                    NSPoint::new(button.origin.x.into(), y),
+                    NSSize::new(button.size.width.into(), button.size.height.into()),
+                );
+                let edge = if i18n::rtl() {
+                    NSRectEdge::MaxX
+                } else {
+                    NSRectEdge::MinX
+                };
+                popup.showRelativeToRect_ofView_preferredEdge(rect, &anchor, edge);
                 unsafe { name.selectText(None) };
             }
         })

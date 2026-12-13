@@ -79,6 +79,24 @@ fn control(label: &'static str, path: &str) -> Stateful<Div> {
         .child(icon(path, 17., INK))
 }
 
+fn popup_control(
+    label: &'static str,
+    path: &str,
+    cx: &Context<ShelfWindow>,
+    open: fn(&mut ShelfWindow, Bounds<Pixels>, &Window, &mut Context<ShelfWindow>),
+) -> Div {
+    let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
+    let anchor = bounds.clone();
+    div()
+        .flex_none()
+        .on_children_prepainted(move |children, _, _| anchor.set(children[0]))
+        .child(
+            control(label, path).on_click(
+                cx.listener(move |this, _, window, cx| open(this, bounds.get(), window, cx)),
+            ),
+        )
+}
+
 fn motion(ms: u64) -> Animation {
     Animation::new(Duration::from_millis(ms)).with_easing(|t| 1. - (1. - t).powi(3))
 }
@@ -190,9 +208,9 @@ impl ShelfWindow {
         cx.notify();
     }
 
-    fn show_menu(&mut self, _window: &Window, cx: &mut Context<Self>) {
+    fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if macos::menu::popup(&self.shelf, self.expanded, _window, cx) {
+        if macos::menu::popup(&self.shelf, self.expanded, _button, _window, cx) {
             return;
         }
         self.menu_open = !self.menu_open;
@@ -207,6 +225,7 @@ impl ShelfWindow {
                 .cursor_pointer()
                 .flex()
                 .items_center()
+                .when(i18n::rtl(), |row| row.flex_row_reverse())
                 .h(px(30.))
                 .px_2()
                 .rounded(px(8.))
@@ -219,7 +238,8 @@ impl ShelfWindow {
         });
         let menu = target("actions")
             .absolute()
-            .right(px(7.))
+            .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
+            .when(!self.expanded || !i18n::rtl(), |s| s.right(px(7.)))
             .w(px(if self.expanded { 224. } else { 184. }))
             .p_1()
             .rounded(px(13.))
@@ -230,7 +250,8 @@ impl ShelfWindow {
             .when(self.expanded, |el| {
                 el.child(
                     div()
-                        .pl(px(28.))
+                        .px(px(28.))
+                        .when(i18n::rtl(), |s| s.text_right())
                         .py_1()
                         .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -291,13 +312,13 @@ impl ShelfWindow {
         cx.notify();
     }
 
-    fn show_settings(&mut self, _window: &Window, cx: &mut Context<Self>) {
+    fn show_settings(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         let mut displayed = self.settings.clone();
         displayed.name = self.title.clone();
         #[cfg(target_os = "macos")]
         {
-            self.options = macos::settings::show(&displayed, _window, cx);
+            self.options = macos::settings::show(&displayed, _button, _window, cx);
             if self.options.is_some() {
                 return;
             }
@@ -328,11 +349,10 @@ impl ShelfWindow {
 
         if let Some(item) = items.last() {
             let panel = panel.child(
-                control("shelf-actions", "m6 9 6 6 6-6")
+                popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
                     .absolute()
                     .right(px(7.))
-                    .top(px(7.))
-                    .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
+                    .top(px(7.)),
             );
             if self.outgoing.is_some() {
                 return panel.child(div().absolute().top(px(50.)).child(blurred(item, 86.)));
@@ -544,14 +564,13 @@ impl ShelfWindow {
                     )
                     .child(subtitle),
             )
-            .child(
-                control("settings", SLIDERS)
-                    .on_click(cx.listener(|this, _, window, cx| this.show_settings(window, cx))),
-            )
-            .child(
-                control("sort-by", "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4")
-                    .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
-            )
+            .child(popup_control("settings", SLIDERS, cx, Self::show_settings))
+            .child(popup_control(
+                "sort-by",
+                "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
+                cx,
+                Self::show_menu,
+            ))
             .child(modes);
         let entries = div()
             .id(if self.grid { "grid" } else { "list" })
@@ -708,9 +727,9 @@ impl Render for ShelfWindow {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, _, window, cx| {
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                     if !this.expanded {
-                        this.show_menu(window, cx);
+                        this.show_menu(Bounds::new(event.position, Size::default()), window, cx);
                     }
                 }),
             )

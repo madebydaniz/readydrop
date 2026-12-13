@@ -1,11 +1,11 @@
 use block2::StackBlock;
-use gpui::{App, Context, Global, Window};
+use gpui::{App, Bounds, Context, Global, Pixels, Window};
 use objc2::{
     AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel,
 };
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
-    NSStatusBar, NSVariableStatusItemLength,
+    NSStatusBar, NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
 };
 use objc2_foundation::{
     MainThreadMarker, NSData, NSObject, NSPoint, NSRect, NSSize, NSString, ns_string,
@@ -34,6 +34,11 @@ fn menu(
 ) -> (Retained<NSMenu>, Retained<ReadyDropMenuTarget>) {
     let target = menu_target(mtm, on_select);
     let menu = NSMenu::new(mtm);
+    menu.setUserInterfaceLayoutDirection(if crate::i18n::rtl() {
+        NSUserInterfaceLayoutDirection::RightToLeft
+    } else {
+        NSUserInterfaceLayoutDirection::LeftToRight
+    });
     for (index, label) in labels.into_iter().enumerate() {
         let item = menu_item(&NSString::from_str(&tr(label)), &target);
         item.setTag(index as isize);
@@ -204,6 +209,7 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
 pub fn popup(
     shelf: &Shelf,
     expanded: bool,
+    button: Bounds<Pixels>,
     window: &Window,
     cx: &mut Context<ShelfWindow>,
 ) -> bool {
@@ -244,14 +250,14 @@ pub fn popup(
     // NSMenu runs a nested event loop. Open it after the current GPUI update ends.
     cx.foreground_executor()
         .spawn(async move {
-            let size = view.bounds().size;
-            let top = if expanded { 52. } else { 38. };
+            let x = f64::from(button.center().x) - menu.size().width / 2.;
+            let top = f64::from(button.bottom()) + 4.;
             let y = if view.isFlipped() {
                 top
             } else {
-                size.height - top
+                view.bounds().size.height - top
             };
-            let anchor = NSPoint::new(size.width - if expanded { 150. } else { 39. }, y);
+            let anchor = NSPoint::new(x, y);
             menu.popUpMenuPositioningItem_atLocation_inView(None, anchor, Some(&view));
             drop(target);
         })
