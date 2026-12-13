@@ -1,9 +1,9 @@
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Global, Window};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel};
 use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength};
 use objc2_foundation::{MainThreadMarker, NSObject, NSPoint, NSString, ns_string};
 
-use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf};
+use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf, settings::Settings};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -24,30 +24,40 @@ fn menu(
     labels: impl IntoIterator<Item = &'static str>,
     on_select: impl Fn(usize) + 'static,
 ) -> (Retained<NSMenu>, Retained<ReadyDropMenuTarget>) {
-    let target = ReadyDropMenuTarget::alloc(mtm).set_ivars(Box::new(on_select));
-    // NSObject's init takes no arguments and preserves the subclass.
-    let target: Retained<ReadyDropMenuTarget> = unsafe { msg_send![super(target), init] };
+    let target = menu_target(mtm, on_select);
     let menu = NSMenu::new(mtm);
     for (index, label) in labels.into_iter().enumerate() {
-        // AppKit sends the originating menu item to readyDropSelect:. Keep the
-        // target alive alongside its menu because NSMenuItem doesn't retain it.
-        let item = unsafe {
-            let item = NSMenuItem::initWithTitle_action_keyEquivalent(
-                NSMenuItem::alloc(mtm),
-                &NSString::from_str(label),
-                Some(sel!(readyDropSelect:)),
-                ns_string!(""),
-            );
-            item.setTarget(Some(&target));
-            item
-        };
+        let item = menu_item(&NSString::from_str(label), &target);
         item.setTag(index as isize);
         menu.addItem(&item);
     }
     (menu, target)
 }
 
-pub fn install(cx: &App) {
+fn menu_target(
+    mtm: MainThreadMarker,
+    select: impl Fn(usize) + 'static,
+) -> Retained<ReadyDropMenuTarget> {
+    let target = ReadyDropMenuTarget::alloc(mtm).set_ivars(Box::new(select));
+    // NSObject's init takes no arguments and preserves the subclass.
+    unsafe { msg_send![super(target), init] }
+}
+
+fn menu_item(title: &NSString, target: &ReadyDropMenuTarget) -> Retained<NSMenuItem> {
+    // The menu owner retains the target because NSMenuItem only has a weak reference.
+    unsafe {
+        let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(target.mtm()),
+            title,
+            Some(sel!(readyDropSelect:)),
+            ns_string!(""),
+        );
+        item.setTarget(Some(target));
+        item
+    }
+}
+
+pub fn install(cx: &mut App) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
@@ -76,12 +86,59 @@ pub fn install(cx: &App) {
         .detach();
     });
     status.setMenu(Some(&menu));
+    cx.set_global(StatusMenu(menu));
     cx.on_app_quit(move |_| {
         let _keep_alive = &target;
         NSStatusBar::systemStatusBar().removeStatusItem(&status);
         async {}
     })
     .detach();
+}
+
+struct StatusMenu(Retained<NSMenu>);
+impl Global for StatusMenu {}
+
+pub struct Pin {
+    menu: Retained<NSMenu>,
+    item: Retained<NSMenuItem>,
+    _target: Retained<ReadyDropMenuTarget>,
+}
+
+impl Drop for Pin {
+    fn drop(&mut self) {
+        self.menu.removeItem(&self.item);
+    }
+}
+
+pub fn sync_pin(pin: &mut Option<Pin>, settings: &Settings, window: &Window, cx: &App) {
+    if !settings.pinned {
+        *pin = None;
+        return;
+    }
+    let Some(status) = cx.try_global::<StatusMenu>() else {
+        return;
+    };
+    let title = NSString::from_str(&settings.title("Pinned shelf".into()));
+    if let Some(pin) = pin {
+        pin.item.setTitle(&title);
+        return;
+    }
+    let mtm = status.0.mtm();
+    let app = window.to_async(cx);
+    let select = move |_: usize| {
+        app.spawn(async move |cx| {
+            let _ = cx.update(|window, _| window.activate_window());
+        })
+        .detach();
+    };
+    let target = menu_target(mtm, select);
+    let item = menu_item(&title, &target);
+    status.0.insertItem_atIndex(&item, 1);
+    *pin = Some(Pin {
+        menu: status.0.clone(),
+        item,
+        _target: target,
+    });
 }
 
 pub fn popup(
@@ -127,12 +184,13 @@ pub fn popup(
     cx.foreground_executor()
         .spawn(async move {
             let size = view.bounds().size;
+            let top = if expanded { 52. } else { 38. };
             let y = if view.isFlipped() {
-                38.
+                top
             } else {
-                size.height - 38.
+                size.height - top
             };
-            let anchor = NSPoint::new(size.width - if expanded { 164. } else { 39. }, y);
+            let anchor = NSPoint::new(size.width - if expanded { 150. } else { 39. }, y);
             menu.popUpMenuPositioningItem_atLocation_inView(None, anchor, Some(&view));
             drop(target);
         })

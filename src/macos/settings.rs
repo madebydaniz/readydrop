@@ -1,0 +1,250 @@
+use std::cell::Cell;
+
+use gpui::{Context, Window};
+use objc2::{
+    DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained,
+    runtime::ProtocolObject, sel,
+};
+use objc2_app_kit::{
+    NSButton, NSColor, NSControlTextEditingDelegate, NSFont, NSPopover, NSPopoverBehavior,
+    NSSwitch, NSTextField, NSTextFieldDelegate, NSView, NSViewController,
+    NSWindowCollectionBehavior,
+};
+use objc2_foundation::{
+    MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRectEdge,
+    NSSize, NSString, ns_string,
+};
+
+use crate::{
+    ShelfWindow,
+    settings::{COLORS, Settings},
+};
+
+pub fn keep_in_space(window: &Window, enabled: bool) {
+    if let Some(native) = super::view(window).and_then(NSView::window) {
+        let mut flags = native.collectionBehavior();
+        flags.set(NSWindowCollectionBehavior::CanJoinAllSpaces, !enabled);
+        native.setCollectionBehavior(flags);
+    }
+}
+
+struct Controls {
+    name: Retained<NSTextField>,
+    swatches: Vec<Retained<NSButton>>,
+    color: Cell<usize>,
+    pin: Retained<NSSwitch>,
+    space: Retained<NSSwitch>,
+    change: Box<dyn Fn(Settings)>,
+}
+
+impl Controls {
+    fn apply(&self) {
+        (self.change)(Settings {
+            name: self.name.stringValue().to_string(),
+            color: self.color.get(),
+            pinned: self.pin.state() != 0,
+            own_space: self.space.state() != 0,
+        });
+    }
+
+    fn highlight(&self) {
+        for (index, button) in self.swatches.iter().enumerate() {
+            if let Some(layer) = button.layer() {
+                layer.setBorderWidth(if index == self.color.get() { 2. } else { 0. });
+            }
+        }
+    }
+}
+
+define_class!(
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Controls]
+    struct ReadyDropSettingsTarget;
+
+    unsafe impl NSObjectProtocol for ReadyDropSettingsTarget {}
+    unsafe impl NSTextFieldDelegate for ReadyDropSettingsTarget {}
+    unsafe impl NSControlTextEditingDelegate for ReadyDropSettingsTarget {
+        #[unsafe(method(controlTextDidChange:))]
+        fn text_changed(&self, _: &NSNotification) {
+            self.ivars().apply();
+        }
+    }
+
+    impl ReadyDropSettingsTarget {
+        #[unsafe(method(selectColor:))]
+        fn select_color(&self, button: &NSButton) {
+            self.ivars().color.set(button.tag() as usize);
+            self.ivars().highlight();
+            self.ivars().apply();
+        }
+
+        #[unsafe(method(toggleOption:))]
+        fn toggle(&self, _: &NSSwitch) {
+            self.ivars().apply();
+        }
+    }
+);
+
+fn rect(x: f64, top: f64, width: f64, height: f64) -> NSRect {
+    NSRect::new(
+        NSPoint::new(x, 286. - top - height),
+        NSSize::new(width, height),
+    )
+}
+
+fn label(view: &NSView, title: &str, top: f64) -> Retained<NSTextField> {
+    let field = NSTextField::labelWithString(&NSString::from_str(title), view.mtm());
+    field.setFrame(rect(28., top, 258., 19.));
+    view.addSubview(&field);
+    field
+}
+
+fn toggle(view: &NSView, title: &str, top: f64, on: bool) -> Retained<NSSwitch> {
+    label(view, title, top + 2.);
+    let switch = NSSwitch::initWithFrame(NSSwitch::alloc(view.mtm()), rect(251., top, 40., 24.));
+    switch.setState(on.into());
+    switch.setToolTip(Some(&NSString::from_str(title)));
+    view.addSubview(&switch);
+    switch
+}
+
+fn swatch(view: &NSView, index: usize, color: u32) -> Retained<NSButton> {
+    let x = 119. + (index % 5) as f64 * 36.;
+    let top = 79. + (index / 5) as f64 * 36.;
+    let button = NSButton::initWithFrame(NSButton::alloc(view.mtm()), rect(x, top, 25., 25.));
+    button.setTitle(ns_string!(""));
+    button.setBordered(false);
+    button.setTag(index as isize);
+    button.setToolTip(Some(&NSString::from_str(
+        crate::settings::COLOR_NAMES[index],
+    )));
+    button.setWantsLayer(true);
+    if let Some(layer) = button.layer() {
+        let channel = |shift: u32| f64::from((color >> shift) & 255) / 255.;
+        let fill =
+            NSColor::colorWithSRGBRed_green_blue_alpha(channel(16), channel(8), channel(0), 1.);
+        layer.setBackgroundColor(Some(&fill.CGColor()));
+        layer.setBorderColor(Some(&NSColor::controlAccentColor().CGColor()));
+        layer.setCornerRadius(12.5);
+    }
+    view.addSubview(&button);
+    button
+}
+
+// Text fields and buttons hold weak delegate and target references.
+pub struct Popover {
+    popover: Retained<NSPopover>,
+    _target: Retained<ReadyDropSettingsTarget>,
+}
+
+impl Drop for Popover {
+    fn drop(&mut self) {
+        self.popover.close();
+    }
+}
+
+pub fn show(
+    settings: &Settings,
+    window: &Window,
+    cx: &mut Context<ShelfWindow>,
+) -> Option<Popover> {
+    let mtm = MainThreadMarker::new()?;
+    let anchor = super::view(window)?.retain();
+    let view = NSView::initWithFrame(NSView::alloc(mtm), rect(0., 0., 320., 286.));
+    for (top, height) in [(20., 40.), (70., 80.), (160., 76.)] {
+        let group = NSView::initWithFrame(NSView::alloc(mtm), rect(20., top, 280., height));
+        group.setWantsLayer(true);
+        if let Some(layer) = group.layer() {
+            layer.setCornerRadius(11.);
+            layer.setBackgroundColor(Some(
+                &NSColor::labelColor()
+                    .colorWithAlphaComponent(0.045)
+                    .CGColor(),
+            ));
+        }
+        view.addSubview(&group);
+    }
+    label(&view, "Name", 31.);
+    let name = NSTextField::textFieldWithString(&NSString::from_str(&settings.name), mtm);
+    name.setPlaceholderString(Some(ns_string!("Shelf name")));
+    name.setFrame(rect(120., 28., 170., 24.));
+    view.addSubview(&name);
+    label(&view, "Color", 81.);
+    let swatches = COLORS
+        .into_iter()
+        .enumerate()
+        .map(|(i, color)| swatch(&view, i, color))
+        .collect();
+    let pin = toggle(&view, "Pin shelf", 167., settings.pinned);
+    let space = toggle(&view, "Keep on this Space", 205., settings.own_space);
+    let note = label(&view, "Changes apply to this shelf only.", 247.);
+    note.setFrame(rect(76., 247., 224., 17.));
+    note.setFont(Some(&NSFont::systemFontOfSize(11.)));
+    note.setTextColor(Some(&NSColor::secondaryLabelColor()));
+
+    let app = window.to_async(cx);
+    let owner = cx.weak_entity();
+    let change = move |settings| {
+        let owner = owner.clone();
+        app.spawn(async move |cx| {
+            let _ = cx.update(|window, cx| {
+                let _ = owner.update(cx, |shelf, cx| shelf.apply_settings(settings, window, cx));
+            });
+        })
+        .detach();
+    };
+    let target = ReadyDropSettingsTarget::alloc(mtm).set_ivars(Controls {
+        name,
+        swatches,
+        color: Cell::new(settings.color),
+        pin,
+        space,
+        change: Box::new(change),
+    });
+    let target: Retained<ReadyDropSettingsTarget> = unsafe { msg_send![super(target), init] };
+    let controls = target.ivars();
+    controls.highlight();
+    // The target stays alive with the popover and the actions match their sending controls.
+    unsafe {
+        controls
+            .name
+            .setDelegate(Some(ProtocolObject::from_ref(&*target)));
+        for button in &controls.swatches {
+            button.setTarget(Some(&target));
+            button.setAction(Some(sel!(selectColor:)));
+        }
+        for switch in [&controls.pin, &controls.space] {
+            switch.setTarget(Some(&target));
+            switch.setAction(Some(sel!(toggleOption:)));
+        }
+    }
+    let controller = NSViewController::new(mtm);
+    controller.setView(&view);
+    let popover = NSPopover::new(mtm);
+    popover.setBehavior(NSPopoverBehavior::Transient);
+    popover.setContentViewController(Some(&controller));
+    popover.setContentSize(view.frame().size);
+    let popup = popover.clone();
+    let name = controls.name.clone();
+    cx.foreground_executor()
+        .spawn(async move {
+            if anchor.window().is_some() {
+                let bounds = anchor.bounds().size;
+                let y = if anchor.isFlipped() {
+                    11.
+                } else {
+                    bounds.height - 43.
+                };
+                let button =
+                    NSRect::new(NSPoint::new(bounds.width - 156., y), NSSize::new(32., 32.));
+                popup.showRelativeToRect_ofView_preferredEdge(button, &anchor, NSRectEdge::MinX);
+                unsafe { name.selectText(None) };
+            }
+        })
+        .detach();
+    Some(Popover {
+        popover,
+        _target: target,
+    })
+}

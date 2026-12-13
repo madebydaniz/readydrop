@@ -133,3 +133,34 @@ fn pasting_files_and_folders_adds_each_path_once(cx: &mut TestAppContext) {
         [(paths[0].clone(), false), (paths[1].clone(), true)]
     );
 }
+
+#[gpui::test]
+fn shelf_settings_apply_only_to_their_owner_and_escape_cancels(cx: &mut TestAppContext) {
+    let (other, _) = cx.add_window_view(ShelfWindow::new);
+    let (view, cx) = cx.add_window_view(ShelfWindow::new);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.collect(&[file.path().to_owned()], window, cx);
+            view.toggle(window, cx);
+        });
+    });
+    cx.simulate_resize(panel_size(true));
+    let button = point(px(258.), px(30.));
+    cx.simulate_click(button, Default::default());
+    assert!(view.read_with(cx, |v, _| v.editor.is_some()));
+    cx.simulate_keystrokes("a b c");
+    cx.simulate_click(point(px(208.), px(119.)), Default::default());
+    cx.simulate_click(point(px(306.), px(190.)), Default::default());
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.settings.name, "abc");
+        assert_eq!(v.settings.color, 1);
+        assert!(v.settings.pinned);
+        assert!(v.editor.is_none());
+    });
+    cx.simulate_click(button, Default::default());
+    cx.simulate_keystrokes("x escape");
+    assert_eq!(view.read_with(cx, |v, _| v.settings.name.clone()), "abc");
+    assert!(other.read_with(cx, |v, _| v.settings == Settings::default()));
+}

@@ -1,5 +1,6 @@
 mod incoming;
 pub mod menu;
+pub mod settings;
 
 use std::time::Instant;
 
