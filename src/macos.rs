@@ -1,3 +1,4 @@
+mod incoming;
 pub mod menu;
 
 use std::time::Instant;
@@ -20,6 +21,7 @@ pub fn prepare(window: &Window) {
     let Some(native) = view(window).and_then(NSView::window) else {
         return;
     };
+    incoming::install(&native);
     // GPUI's titlebar-less panel still has a native title frame with a second corner radius.
     native.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
     if let Some(content) = native.contentView() {

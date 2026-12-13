@@ -11,6 +11,16 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     let file = first.path().join("test.txt");
     std::fs::write(&file, "first").unwrap();
     for path in [file.clone(), second.path().to_owned()] {
+        let before = view.read_with(cx, |view, _| view.shelf.batch());
+        cx.simulate_event(FileDropEvent::Entered {
+            position,
+            paths: ExternalPaths([path.clone()].into_iter().collect()),
+        });
+        cx.simulate_event(FileDropEvent::Pending { position });
+        assert_eq!(view.read_with(cx, |view, _| view.shelf.batch()), before);
+        cx.simulate_event(FileDropEvent::Exited);
+        assert_eq!(view.read_with(cx, |view, _| view.shelf.batch()), before);
+
         cx.simulate_event(FileDropEvent::Entered {
             position,
             paths: ExternalPaths([path].into_iter().collect()),
