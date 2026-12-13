@@ -51,6 +51,18 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None)
 }
 
+fn set_menu_image(item: &NSMenuItem, image: Option<&NSImage>) {
+    let Some(image) = image else { return };
+    item.setImage(Some(image));
+    if objc2::available!(macos = 27.0) {
+        // AppKit 27 hides menu symbols by default. objc2-app-kit 0.3 lacks this NSInteger setter.
+        const VISIBLE: isize = 1;
+        unsafe {
+            let _: () = msg_send![item, setPreferredImageVisibility: VISIBLE];
+        }
+    }
+}
+
 fn new_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
     menu.setUserInterfaceLayoutDirection(if crate::i18n::rtl() {
@@ -70,7 +82,7 @@ fn menu(
     let menu = new_menu(mtm);
     for (index, label) in labels.into_iter().enumerate() {
         let item = menu_item(&NSString::from_str(&tr(label)), &target);
-        item.setImage(menu_symbol(label).as_deref());
+        set_menu_image(&item, menu_symbol(label).as_deref());
         item.setTag(index as isize);
         menu.addItem(&item);
     }
@@ -227,7 +239,7 @@ pub fn refresh_history(cx: &App) {
         let row = || {
             let item = menu_item(&NSString::from_str(&entry.title), &status.history_target);
             item.setTag(index as isize + 1);
-            item.setImage(Some(&icon));
+            set_menu_image(&item, Some(&icon));
             if objc2::available!(macos = 14.0) {
                 item.setSubtitle(Some(&subtitle));
             } else {
@@ -246,12 +258,12 @@ pub fn refresh_history(cx: &App) {
         &NSString::from_str(&tr("clear-history")),
         &status.history_target,
     );
-    clear.setImage(menu_symbol("clear-history").as_deref());
+    set_menu_image(&clear, menu_symbol("clear-history").as_deref());
     clear.setTag(0);
     all.addItem(&clear);
     let more = NSMenuItem::new(mtm);
     more.setTitle(&NSString::from_str(&tr("all-shelves")));
-    more.setImage(menu_symbol("all-shelves").as_deref());
+    set_menu_image(&more, menu_symbol("all-shelves").as_deref());
     more.setSubmenu(Some(&all));
     insert(&more);
     insert(&NSMenuItem::separatorItem(mtm));
@@ -333,7 +345,7 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
     };
     let target = menu_target(mtm, select);
     let item = menu_item(&title, &target);
-    item.setImage(menu_symbol("pin").as_deref());
+    set_menu_image(&item, menu_symbol("pin").as_deref());
     status
         .menu
         .insertItem_atIndex(&item, pin_end(&status.menu) as isize);
