@@ -1,0 +1,74 @@
+new-shelf = מדף חדש
+quit = יציאה מ־ReadyDrop
+
+drop-files = אפשר לשחרר קבצים כאן
+close-shelf = סגירת המדף
+shelf-actions = פעולות מדף
+review = הצגת הפריטים
+paste = הדבקת קבצים
+clear = ריקון המדף
+drag-files = גרירת קבצים
+folder = תיקייה
+file = קובץ
+
+grid = רשת
+list = רשימה
+collapse = כיווץ
+settings = הגדרות המדף
+sort-by = מיון לפי
+date-added = מועד ההוספה
+name-az = שם (א–ת)
+name-za = שם (ת–א)
+kind = סוג
+largest = גודל (מהגדול לקטן)
+
+drag-all = גרירת הכול
+drag-selected = גרירת הבחירה ({ $count })
+remove-selected = הסרת הבחירה
+
+name = שם
+color = צבע
+shelf-name = שם המדף
+pin = הצמדת המדף
+keep-space = השארה במרחב הזה
+shelf-only = עבור מדף זה בלבד
+done = סיום
+
+ok = אישור
+clipboard-empty = אין קבצים בלוח
+copy-first = יש להעתיק תחילה קבצים או תיקיות.
+add-failed = לא ניתן להוסיף חלק מהפריטים
+skipped = פריטים לא זמינים או לא נתמכים: { $count }
+missing = הפריט אינו זמין עוד
+wayland-required = גרירת קבצים החוצה דורשת Wayland
+x11-unsupported = גרסה זו של GPUI אינה תומכת בגרירת קבצים החוצה ב־X11.
+drag-failed = לא ניתן להתחיל בגרירה
+
+default = ברירת מחדל
+orange = כתום
+yellow = צהוב
+green = ירוק
+mint = מנטה
+blue = כחול
+purple = סגול
+coral = אלמוג
+olive = זית
+sage = מרווה
+
+folders = תיקיות
+images = תמונות
+pdfs = קובצי PDF
+videos = סרטונים
+audio = שמע
+documents = מסמכים
+spreadsheets = גיליונות אלקטרוניים
+archives = ארכיונים
+files = קבצים
+items = פריטים
+
+shelf-title = { $kind } · { $folder }
+item-count =
+    { $count ->
+        [one] פריט אחד
+       *[other] { $count } פריטים
+    }

@@ -1,4 +1,5 @@
 mod grip;
+mod i18n;
 #[cfg(target_os = "macos")]
 mod macos;
 mod preview;
@@ -17,6 +18,7 @@ use gpui::{
     rgba, size,
 };
 use grip::Grip;
+use i18n::{counted, tr};
 use preview::{blurred, icon, preview, stack};
 use settings::Settings;
 use shelf::{Item, Shelf, Sort, file_size};
@@ -38,15 +40,13 @@ const SLIDERS: &str = "M3 5h9m4 0h5M3 12h4m4 0h10M3 19h8m4 0h6\
 const CHEVRON: &str = "m9 6 6 6-6 6";
 
 fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
-    drop(window.prompt(PromptLevel::Warning, title, Some(detail), &["OK"], cx));
-}
-
-fn count_label(count: usize) -> String {
-    if count == 1 {
-        "1 item".into()
-    } else {
-        format!("{count} items")
-    }
+    drop(window.prompt(
+        PromptLevel::Warning,
+        &tr(title),
+        Some(detail),
+        &[tr("ok").as_str()],
+        cx,
+    ));
 }
 
 fn panel_size(expanded: bool) -> Size<Pixels> {
@@ -65,7 +65,7 @@ fn target(id: impl Into<ElementId>) -> Stateful<Div> {
 
 fn control(label: &'static str, path: &str) -> Stateful<Div> {
     target(label)
-        .aria_label(label)
+        .aria_label(tr(label))
         .size(px(32.))
         .rounded_full()
         .flex()
@@ -99,9 +99,9 @@ impl ShelfAction {
                 .collect();
         }
         [
-            (Self::Review, "Review items"),
-            (Self::Paste, "Paste files"),
-            (Self::Clear, "Clear shelf"),
+            (Self::Review, "review"),
+            (Self::Paste, "paste"),
+            (Self::Clear, "clear"),
         ]
         .into_iter()
         .filter(move |(action, _)| !empty || matches!(action, Self::Paste))
@@ -175,12 +175,7 @@ impl ShelfWindow {
                 if let Some(paths) = paths {
                     self.collect(paths.paths(), window, cx);
                 } else {
-                    warn(
-                        window,
-                        cx,
-                        "No files on the clipboard",
-                        "Copy files or folders first.",
-                    );
+                    warn(window, cx, "clipboard-empty", &tr("copy-first"));
                 }
             }
             ShelfAction::Clear => {
@@ -218,13 +213,13 @@ impl ShelfWindow {
                 .when(self.expanded, |s| {
                     s.child(div().w(px(20.)).child(if checked { "✓" } else { "" }))
                 })
-                .child(label)
+                .child(tr(label))
                 .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
         });
         let menu = target("actions")
             .absolute()
             .right(px(7.))
-            .w(px(if self.expanded { 188. } else { 166. }))
+            .w(px(if self.expanded { 224. } else { 184. }))
             .p_1()
             .rounded(px(13.))
             .bg(rgb(0xffffff))
@@ -239,7 +234,7 @@ impl ShelfWindow {
                         .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(MUTED))
-                        .child("Sort by"),
+                        .child(tr("sort-by")),
                 )
             })
             .children(rows)
@@ -290,12 +285,7 @@ impl ShelfWindow {
         let skipped = self.shelf.add(paths);
         self.refresh_title(window, cx);
         if skipped > 0 {
-            warn(
-                window,
-                cx,
-                "Some items could not be added",
-                &format!("{} unavailable or unsupported.", count_label(skipped)),
-            );
+            warn(window, cx, "add-failed", &counted("skipped", skipped));
         }
         cx.notify();
     }
@@ -328,7 +318,7 @@ impl ShelfWindow {
                 s.child(div().absolute().top(px(18.)).child(icon(PIN, 14., MUTED)))
             })
             .child(
-                control("Close shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
+                control("close-shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
                     .absolute()
                     .left(px(7.))
                     .top(px(7.))
@@ -337,7 +327,7 @@ impl ShelfWindow {
 
         if let Some(item) = items.last() {
             let panel = panel.child(
-                control("Shelf actions", "m6 9 6 6 6-6")
+                control("shelf-actions", "m6 9 6 6 6-6")
                     .absolute()
                     .right(px(7.))
                     .top(px(7.))
@@ -363,7 +353,7 @@ impl ShelfWindow {
             panel
                 .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
                 .child(
-                    pill.aria_label("Review items")
+                    pill.aria_label(tr("review"))
                         .bg(rgba(0x00000016))
                         .gap(px(2.))
                         .text_size(px(12.))
@@ -383,7 +373,10 @@ impl ShelfWindow {
                     .text_size(px(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgba(0x2424297a))
-                    .child("Drop files here"),
+                    .max_w(px(174.))
+                    .text_center()
+                    .line_height(px(19.))
+                    .child(tr("drop-files")),
             )
         }
     }
@@ -447,7 +440,7 @@ impl ShelfWindow {
                         .flex_none()
                         .text_size(px(11.))
                         .text_color(rgb(MUTED))
-                        .child(item.bytes.map(file_size).unwrap_or_else(|| "Folder".into())),
+                        .child(item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))),
                 )
             })
             .when(item.selected && !self.grid, |s| {
@@ -483,15 +476,15 @@ impl ShelfWindow {
                 [
                     (
                         true,
-                        "Grid",
+                        "grid",
                         "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
                     ),
-                    (false, "List", "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"),
+                    (false, "list", "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"),
                 ]
                 .map(|(grid, label, path)| {
                     let active = self.grid == grid;
                     target(label)
-                        .aria_label(label)
+                        .aria_label(tr(label))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -509,21 +502,30 @@ impl ShelfWindow {
                 }),
             );
         let subtitle = match self.shelf.total_size() {
-            Some(bytes) => format!("{} · {}", count_label(count), file_size(bytes)),
-            None => count_label(count),
+            Some(bytes) => format!("{} · {}", counted("item-count", count), file_size(bytes)),
+            None => counted("item-count", count),
         };
         let header = div()
             .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
             .items_center()
             .gap_2()
             .child(
-                control("Collapse", "m15 6-6 6 6 6")
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
+                control(
+                    "collapse",
+                    if i18n::rtl() {
+                        CHEVRON
+                    } else {
+                        "m15 6-6 6 6 6"
+                    },
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .when(i18n::rtl(), |s| s.text_right())
                     .child(
                         div()
                             .truncate()
@@ -540,11 +542,11 @@ impl ShelfWindow {
                     ),
             )
             .child(
-                control("Shelf settings", SLIDERS)
+                control("settings", SLIDERS)
                     .on_click(cx.listener(|this, _, window, cx| this.show_settings(window, cx))),
             )
             .child(
-                control("Sort by", "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4")
+                control("sort-by", "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4")
                     .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
             )
             .child(modes);
@@ -582,12 +584,13 @@ impl ShelfWindow {
                 INK,
             ))
             .child(if selected == 0 {
-                String::from("Drag all")
+                tr("drag-all")
             } else {
-                format!("Drag {selected} selected")
+                counted("drag-selected", selected)
             });
         let footer = div()
             .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
             .items_center()
             .justify_between()
             .pt_2()
@@ -598,11 +601,11 @@ impl ShelfWindow {
                     .cursor_pointer()
                     .text_color(rgb(MUTED))
                     .hover(|s| s.text_color(rgb(0xc03735)))
-                    .child(if selected == 0 {
-                        "Clear shelf"
+                    .child(tr(if selected == 0 {
+                        "clear"
                     } else {
-                        "Remove selected"
-                    })
+                        "remove-selected"
+                    }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if selected == 0 {
                             this.shelf.items.clear();
@@ -811,6 +814,7 @@ fn open_shelf(cx: &mut App) {
 }
 
 fn main() {
+    i18n::init();
     let app = gpui_platform::application();
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {

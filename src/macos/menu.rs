@@ -11,7 +11,7 @@ use objc2_foundation::{
     MainThreadMarker, NSData, NSObject, NSPoint, NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf};
+use crate::{Shelf, ShelfAction, ShelfWindow, Sort, i18n::tr, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -35,7 +35,7 @@ fn menu(
     let target = menu_target(mtm, on_select);
     let menu = NSMenu::new(mtm);
     for (index, label) in labels.into_iter().enumerate() {
-        let item = menu_item(&NSString::from_str(label), &target);
+        let item = menu_item(&NSString::from_str(&tr(label)), &target);
         item.setTag(index as isize);
         menu.addItem(&item);
     }
@@ -99,7 +99,7 @@ pub fn install(cx: &mut App) {
         button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
-    let (menu, target) = menu(mtm, ["New Shelf", "Quit ReadyDrop"], move |index| {
+    let (menu, target) = menu(mtm, ["new-shelf", "quit"], move |index| {
         app.spawn(async move |cx| {
             cx.update(|cx| match index {
                 0 => open_shelf(cx),
@@ -236,7 +236,8 @@ pub fn popup(
             item.setState(1);
         }
         if objc2::available!(macos = 14.0) {
-            let title = NSMenuItem::sectionHeaderWithTitle(ns_string!("Sort by"), view.mtm());
+            let title =
+                NSMenuItem::sectionHeaderWithTitle(&NSString::from_str(&tr("sort-by")), view.mtm());
             menu.insertItem_atIndex(&title, 0);
         }
     }

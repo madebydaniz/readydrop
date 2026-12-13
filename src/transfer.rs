@@ -20,12 +20,7 @@ impl Batch {
             !std::fs::metadata(path)
                 .is_ok_and(|m| if *directory { m.is_dir() } else { m.is_file() })
         }) {
-            super::warn(
-                window,
-                cx,
-                "Item no longer available",
-                &path.to_string_lossy(),
-            );
+            super::warn(window, cx, "missing", &path.to_string_lossy());
             return false;
         }
         true
@@ -65,8 +60,8 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                         super::warn(
                             window,
                             cx,
-                            "Drag out requires Wayland on Linux",
-                            "This version of GPUI does not support dragging files out on X11.",
+                            "wayland-required",
+                            &crate::i18n::tr("x11-unsupported"),
                         );
                     });
                 }
@@ -91,7 +86,7 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                             |_, _| {},
                             drag::Options::default(),
                         ) {
-                            super::warn(window, cx, "Could not start drag", &err.to_string());
+                            super::warn(window, cx, "drag-failed", &err.to_string());
                         }
                     });
                 }
