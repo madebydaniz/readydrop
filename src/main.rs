@@ -151,6 +151,7 @@ impl ShelfAction {
 
 struct ShelfWindow {
     shelf: Shelf,
+    history_id: Option<uuid::Uuid>,
     settings: Settings,
     title: String,
     editor: Option<settings::Editor>,
@@ -184,6 +185,7 @@ impl ShelfWindow {
         .detach();
         Self {
             shelf: Shelf::default(),
+            history_id: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
             editor: None,
@@ -208,7 +210,16 @@ impl ShelfWindow {
         self.grid = saved.grid;
         self.collect(&saved.paths, window, cx);
         if !self.shelf.items.is_empty() {
-            self.apply_settings(saved.settings, window, cx);
+            self.history_id = Some(saved.id);
+            // A saved shelf keeps its title when the mix of files changes.
+            self.set_settings(
+                Settings {
+                    name: saved.title,
+                    ..saved.settings
+                },
+                window,
+                cx,
+            );
         }
     }
 
@@ -454,7 +465,7 @@ impl ShelfWindow {
                     .absolute()
                     .left(px(7.))
                     .top(px(7.))
-                    .on_click(|_, window, _| window.remove_window()),
+                    .on_click(|_, window, cx| close_shelf(window, cx)),
             );
 
         if let Some(item) = items.last() {
@@ -864,7 +875,7 @@ impl Render for ShelfWindow {
                     match key.key.as_str() {
                         "v" => this.perform(ShelfAction::Paste, window, cx),
                         "n" => cx.defer(open_shelf),
-                        "w" => window.remove_window(),
+                        "w" => close_shelf(window, cx),
                         "q" if key.modifiers.platform => cx.quit(),
                         _ => {}
                     }
@@ -900,6 +911,14 @@ impl Render for ShelfWindow {
                 el.child(editor.panel(cx))
             })
     }
+}
+
+#[cfg(target_os = "macos")]
+use macos::close as close_shelf;
+
+#[cfg(not(target_os = "macos"))]
+fn close_shelf(window: &mut Window, _: &App) {
+    window.remove_window();
 }
 
 fn open_shelf(cx: &mut App) {
@@ -953,7 +972,11 @@ fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
 
 fn main() {
     i18n::init();
-    let app = gpui_platform::application();
+    let platform = gpui_platform::current_platform(false);
+    #[cfg(target_os = "macos")]
+    platform.set_activation_policy(gpui::ActivationPolicy::Accessory);
+    let app = gpui::Application::with_platform(platform);
+    #[cfg(not(target_os = "macos"))]
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {
             open_shelf(cx);
@@ -963,7 +986,10 @@ fn main() {
         history::install(cx);
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
-        open_shelf(cx);
-        cx.activate(true);
+        #[cfg(not(target_os = "macos"))]
+        {
+            open_shelf(cx);
+            cx.activate(true);
+        }
     });
 }

@@ -1,15 +1,13 @@
 use block2::StackBlock;
 use gpui::{App, Bounds, Context, Global, Pixels, Window};
-use objc2::{
-    AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel,
-};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel};
 use objc2_app_kit::{
-    NSApplication, NSBezierPath, NSColor, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
-    NSStatusBar, NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
+    NSBezierPath, NSColor, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem, NSStatusBar,
+    NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSData, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSObject,
-    NSPoint, NSRect, NSSize, NSString, ns_string,
+    MainThreadMarker, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSObject, NSPoint,
+    NSRect, NSSize, NSString, ns_string,
 };
 
 use crate::{Shelf, ShelfAction, ShelfWindow, Sort, history, i18n::tr, open_shelf};
@@ -138,11 +136,6 @@ pub fn install(cx: &mut App) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    let data = NSData::with_bytes(include_bytes!("../../assets/readydrop.png"));
-    if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
-        // Cargo runs the executable without an app bundle to supply its Dock icon.
-        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&icon)) };
-    }
     let status = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = status.button(mtm) {
         button.setImage(Some(&status_icon()));

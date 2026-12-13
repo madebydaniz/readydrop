@@ -56,24 +56,9 @@ pub struct Item {
 impl Item {
     fn group(&self) -> &'static str {
         if self.directory {
-            return "folders";
-        }
-        let ext = self
-            .path
-            .extension()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_ascii_lowercase();
-        match ext.as_str() {
-            "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "heic" | "heif" | "avif" | "tif"
-            | "tiff" | "svg" | "dng" => "images",
-            "pdf" => "pdfs",
-            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "videos",
-            "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "audio",
-            "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "documents",
-            "csv" | "xls" | "xlsx" | "ods" | "numbers" => "spreadsheets",
-            "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "archives",
-            _ => "files",
+            "folders"
+        } else {
+            file_group(&self.path)
         }
     }
 
@@ -83,6 +68,37 @@ impl Item {
             .unwrap_or(self.path.as_os_str())
             .to_string_lossy()
             .into_owned()
+    }
+}
+
+fn file_group(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "heic" | "heif" | "avif" | "tif"
+        | "tiff" | "svg" | "dng" => "images",
+        "pdf" => "pdfs",
+        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "videos",
+        "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "audio",
+        "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "documents",
+        "csv" | "xls" | "xlsx" | "ods" | "numbers" => "spreadsheets",
+        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "archives",
+        _ => "files",
+    }
+}
+
+pub fn single_file_title(path: &Path) -> String {
+    suggested_title(path.parent(), file_group(path))
+}
+
+fn suggested_title(parent: Option<&Path>, kind: &str) -> String {
+    if let Some(folder) = parent.and_then(Path::file_name) {
+        crate::i18n::shelf_title(&folder.to_string_lossy(), kind)
+    } else {
+        crate::i18n::tr(kind)
     }
 }
 
@@ -128,7 +144,7 @@ impl Shelf {
     pub fn default_name(&self) -> String {
         let first = match self.items.as_slice() {
             [] => return "ReadyDrop".into(),
-            [only] => return only.name(),
+            [only] if !only.directory => return single_file_title(&only.path),
             [first, ..] => first,
         };
         let group = first.group();
@@ -140,17 +156,12 @@ impl Shelf {
             "files"
         };
 
-        if let Some(parent) = first.path.parent()
-            && self
-                .items
+        let parent = first.path.parent().filter(|parent| {
+            self.items
                 .iter()
-                .all(|item| item.path.parent() == Some(parent))
-            && let Some(folder) = parent.file_name()
-        {
-            crate::i18n::shelf_title(&folder.to_string_lossy(), kind)
-        } else {
-            crate::i18n::tr(kind)
-        }
+                .all(|item| item.path.parent() == Some(*parent))
+        });
+        suggested_title(parent, kind)
     }
 
     pub fn sort_by(&mut self, sort: Sort) {
@@ -307,7 +318,7 @@ mod tests {
         let mut shelf = Shelf::default();
         assert_eq!(shelf.default_name(), "ReadyDrop");
         shelf.add(&paths[..1]);
-        assert_eq!(shelf.default_name(), "z.PNG");
+        assert_eq!(shelf.default_name(), "Desktop Images");
         shelf.add(&paths[1..2]);
         shelf.sort_by(Sort::Name);
         assert_eq!(shelf.default_name(), "Desktop Images");

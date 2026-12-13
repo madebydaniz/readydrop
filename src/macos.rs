@@ -7,6 +7,7 @@ use std::time::Instant;
 use gpui::{App, Pixels, Size, Window};
 use objc2_app_kit::{NSView, NSVisualEffectView, NSWindowStyleMask};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_quartz_core::CATransaction;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub fn view(window: &Window) -> Option<&NSView> {
@@ -25,6 +26,10 @@ pub fn prepare(window: &Window, cx: &App) {
     let Some(native) = view.window() else {
         return;
     };
+    window.on_window_should_close(cx, |window, cx| {
+        close(window, cx);
+        false
+    });
     // GPUI's titlebar-less panel still has a native title frame with a second corner radius.
     native.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
     if let Some(content) = native.contentView() {
@@ -42,6 +47,24 @@ pub fn prepare(window: &Window, cx: &App) {
         }
         native.setHasShadow(true);
     }
+}
+
+pub fn close(window: &mut Window, cx: &App) {
+    let Some(panel) = view(window).and_then(NSView::window) else {
+        window.remove_window();
+        return;
+    };
+    let mut handle = window.to_async(cx);
+    // Let AppKit detach its nextResponder observers before GPUI tears down
+    // the content view's AccessKit subclass. Hiding can re-enter GPUI.
+    cx.foreground_executor()
+        .spawn(async move {
+            panel.makeFirstResponder(None);
+            panel.orderOut(None);
+            CATransaction::flush();
+            let _ = handle.update(|window, _| window.remove_window());
+        })
+        .detach();
 }
 
 fn centered(frame: NSRect, size: NSSize, screen: NSRect) -> NSRect {
