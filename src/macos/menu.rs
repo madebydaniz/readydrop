@@ -65,7 +65,7 @@ pub fn install(cx: &mut App) {
     if let Some(button) = status.button(mtm) {
         let title = ns_string!("ReadyDrop");
         if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            ns_string!("tray.and.arrow.down"),
+            ns_string!("square"),
             Some(title),
         ) {
             button.setImage(Some(&icon));
