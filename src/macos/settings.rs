@@ -1,13 +1,13 @@
 use std::cell::Cell;
 
-use gpui::{Context, Window};
+use gpui::{Bounds, Context, Pixels, Window};
 use objc2::{
     DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained,
     runtime::ProtocolObject, sel,
 };
 use objc2_app_kit::{
     NSButton, NSColor, NSControlTextEditingDelegate, NSFont, NSPopover, NSPopoverBehavior,
-    NSSwitch, NSTextField, NSTextFieldDelegate, NSView, NSViewController,
+    NSSwitch, NSTextAlignment, NSTextField, NSTextFieldDelegate, NSView, NSViewController,
     NSWindowCollectionBehavior,
 };
 use objc2_foundation::{
@@ -17,6 +17,7 @@ use objc2_foundation::{
 
 use crate::{
     ShelfWindow,
+    i18n::{self, tr},
     settings::{COLORS, Settings},
 };
 
@@ -88,14 +89,23 @@ define_class!(
 
 fn rect(x: f64, top: f64, width: f64, height: f64) -> NSRect {
     NSRect::new(
-        NSPoint::new(x, 286. - top - height),
+        NSPoint::new(
+            if i18n::rtl() { 320. - x - width } else { x },
+            286. - top - height,
+        ),
         NSSize::new(width, height),
     )
 }
 
 fn label(view: &NSView, title: &str, top: f64) -> Retained<NSTextField> {
-    let field = NSTextField::labelWithString(&NSString::from_str(title), view.mtm());
-    field.setFrame(rect(28., top, 258., 19.));
+    let field = NSTextField::labelWithString(&NSString::from_str(&tr(title)), view.mtm());
+    field.sizeToFit();
+    let limit = if matches!(title, "name" | "color") {
+        86.
+    } else {
+        216.
+    };
+    field.setFrame(rect(28., top, field.frame().size.width.min(limit), 19.));
     view.addSubview(&field);
     field
 }
@@ -104,7 +114,7 @@ fn toggle(view: &NSView, title: &str, top: f64, on: bool) -> Retained<NSSwitch> 
     label(view, title, top + 2.);
     let switch = NSSwitch::initWithFrame(NSSwitch::alloc(view.mtm()), rect(251., top, 40., 24.));
     switch.setState(on.into());
-    switch.setToolTip(Some(&NSString::from_str(title)));
+    switch.setToolTip(Some(&NSString::from_str(&tr(title))));
     view.addSubview(&switch);
     switch
 }
@@ -116,9 +126,9 @@ fn swatch(view: &NSView, index: usize, color: u32) -> Retained<NSButton> {
     button.setTitle(ns_string!(""));
     button.setBordered(false);
     button.setTag(index as isize);
-    button.setToolTip(Some(&NSString::from_str(
-        crate::settings::COLOR_NAMES[index],
-    )));
+    button.setToolTip(Some(&NSString::from_str(&tr(
+        crate::settings::COLOR_NAMES[index]
+    ))));
     button.setWantsLayer(true);
     if let Some(layer) = button.layer() {
         let channel = |shift: u32| f64::from((color >> shift) & 255) / 255.;
@@ -146,6 +156,7 @@ impl Drop for Popover {
 
 pub fn show(
     settings: &Settings,
+    button: Bounds<Pixels>,
     window: &Window,
     cx: &mut Context<ShelfWindow>,
 ) -> Option<Popover> {
@@ -165,22 +176,27 @@ pub fn show(
         }
         view.addSubview(&group);
     }
-    label(&view, "Name", 31.);
+    label(&view, "name", 31.);
     let name = NSTextField::textFieldWithString(&NSString::from_str(&settings.name), mtm);
-    name.setPlaceholderString(Some(ns_string!("Shelf name")));
+    if i18n::rtl() {
+        name.setAlignment(NSTextAlignment::Right);
+    }
+    name.setPlaceholderString(Some(&NSString::from_str(&tr("shelf-name"))));
     name.setFrame(rect(120., 28., 170., 24.));
     view.addSubview(&name);
-    label(&view, "Color", 81.);
+    label(&view, "color", 81.);
     let swatches = COLORS
         .into_iter()
         .enumerate()
         .map(|(i, color)| swatch(&view, i, color))
         .collect();
-    let pin = toggle(&view, "Pin shelf", 167., settings.pinned);
-    let space = toggle(&view, "Keep on this Space", 205., settings.own_space);
-    let note = label(&view, "Changes apply to this shelf only.", 247.);
-    note.setFrame(rect(76., 247., 224., 17.));
+    let pin = toggle(&view, "pin", 167., settings.pinned);
+    let space = toggle(&view, "keep-space", 205., settings.own_space);
+    let note = label(&view, "shelf-only", 247.);
     note.setFont(Some(&NSFont::systemFontOfSize(11.)));
+    note.sizeToFit();
+    let width = note.frame().size.width.min(292.);
+    note.setFrame(rect((320. - width) / 2., 247., width, 17.));
     note.setTextColor(Some(&NSColor::secondaryLabelColor()));
 
     let app = window.to_async(cx);
@@ -230,15 +246,21 @@ pub fn show(
     cx.foreground_executor()
         .spawn(async move {
             if anchor.window().is_some() {
-                let bounds = anchor.bounds().size;
                 let y = if anchor.isFlipped() {
-                    11.
+                    f64::from(button.origin.y)
                 } else {
-                    bounds.height - 43.
+                    anchor.bounds().size.height - f64::from(button.bottom())
                 };
-                let button =
-                    NSRect::new(NSPoint::new(bounds.width - 156., y), NSSize::new(32., 32.));
-                popup.showRelativeToRect_ofView_preferredEdge(button, &anchor, NSRectEdge::MinX);
+                let rect = NSRect::new(
+                    NSPoint::new(button.origin.x.into(), y),
+                    NSSize::new(button.size.width.into(), button.size.height.into()),
+                );
+                let edge = if i18n::rtl() {
+                    NSRectEdge::MaxX
+                } else {
+                    NSRectEdge::MinX
+                };
+                popup.showRelativeToRect_ofView_preferredEdge(rect, &anchor, edge);
                 unsafe { name.selectText(None) };
             }
         })

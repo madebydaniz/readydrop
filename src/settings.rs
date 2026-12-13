@@ -1,10 +1,14 @@
-use crate::{BLUE, INK, MUTED, ShelfWindow, icon, motion, target};
+use crate::{
+    BLUE, INK, MUTED, ShelfWindow,
+    i18n::{self, tr},
+    icon, motion, target,
+};
 use gpui::{
     AnimationExt, App, Context, Keystroke, MouseButton, Window, div, prelude::*, px, rgb, rgba,
 };
 
 pub const COLOR_NAMES: [&str; 10] = [
-    "Default", "Orange", "Yellow", "Green", "Mint", "Blue", "Purple", "Coral", "Olive", "Sage",
+    "default", "orange", "yellow", "green", "mint", "blue", "purple", "coral", "olive", "sage",
 ];
 pub const COLORS: [u32; 10] = [
     0x838385, 0xff794f, 0xffc715, 0x7dce3a, 0x42e6d5, 0x519fff, 0x834aff, 0xfa8176, 0xa19100,
@@ -175,7 +179,7 @@ impl Editor {
 
     pub fn panel(&self, cx: &Context<ShelfWindow>) -> impl IntoElement {
         let field = target("name")
-            .aria_label("Shelf name")
+            .aria_label(tr("shelf-name"))
             .flex_1()
             .min_w_0()
             .px_2()
@@ -194,7 +198,7 @@ impl Editor {
                     })
                     .when(self.draft.name.is_empty(), |s| s.text_color(rgb(MUTED)))
                     .child(if self.draft.name.is_empty() {
-                        "Shelf name".into()
+                        tr("shelf-name")
                     } else {
                         self.draft.name.clone()
                     }),
@@ -207,7 +211,7 @@ impl Editor {
             }));
         let swatches = COLORS.into_iter().enumerate().map(|(i, color)| {
             target(("color", i))
-                .aria_label(COLOR_NAMES[i])
+                .aria_label(tr(COLOR_NAMES[i]))
                 .size(px(27.))
                 .rounded_full()
                 .border_2()
@@ -232,7 +236,8 @@ impl Editor {
             .items_center()
             .justify_between()
             .cursor_pointer()
-            .child("Pin shelf")
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
+            .child(tr("pin"))
             .child(
                 div()
                     .w(px(36.))
@@ -256,7 +261,7 @@ impl Editor {
                 }
                 cx.notify();
             }));
-        let card = target("settings")
+        let card = target("settings-card")
             .w(px(294.))
             .p_4()
             .rounded(px(19.))
@@ -273,18 +278,29 @@ impl Editor {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(div().w(px(70.)).child("Name"))
+                    .when(i18n::rtl(), |row| row.flex_row_reverse())
+                    .child(
+                        div()
+                            .w(px(70.))
+                            .when(i18n::rtl(), |s| s.text_right())
+                            .child(tr("name")),
+                    )
                     .child(field),
             )
             .child(
-                div().flex().justify_between().child("Color").child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(9.))
-                        .w(px(171.))
-                        .children(swatches),
-                ),
+                div()
+                    .flex()
+                    .justify_between()
+                    .when(i18n::rtl(), |row| row.flex_row_reverse())
+                    .child(tr("color"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(9.))
+                            .w(px(171.))
+                            .children(swatches),
+                    ),
             )
             .child(pin)
             .child(
@@ -296,7 +312,7 @@ impl Editor {
                         div()
                             .text_size(px(11.))
                             .text_color(rgb(MUTED))
-                            .child("Only for this shelf"),
+                            .child(tr("shelf-only")),
                     )
                     .child(
                         target("save-settings")
@@ -306,7 +322,7 @@ impl Editor {
                             .px_3()
                             .py_1()
                             .cursor_pointer()
-                            .child("Done")
+                            .child(tr("done"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.save_settings(window, cx)),
                             ),

@@ -14,7 +14,7 @@ use crate::{
 
 pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
     let card = target("stack")
-        .aria_label("Drag files")
+        .aria_label(crate::i18n::tr("drag-files"))
         .flex().items_center().justify_center()
         .when(count > 1, |el| el.child(
             div().absolute().child(
@@ -86,7 +86,7 @@ pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
         _ => 0x377ce5,
     };
     let label = if ext.is_empty() || ext.len() > 5 {
-        "FILE".to_owned()
+        crate::i18n::tr("file")
     } else {
         ext
     };

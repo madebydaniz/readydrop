@@ -1,17 +1,17 @@
 use block2::StackBlock;
-use gpui::{App, Context, Global, Window};
+use gpui::{App, Bounds, Context, Global, Pixels, Window};
 use objc2::{
     AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSBezierPath, NSColor, NSImage, NSMenu, NSMenuItem, NSStatusBar,
-    NSVariableStatusItemLength,
+    NSApplication, NSBezierPath, NSColor, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
+    NSStatusBar, NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
 };
 use objc2_foundation::{
     MainThreadMarker, NSData, NSObject, NSPoint, NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf};
+use crate::{Shelf, ShelfAction, ShelfWindow, Sort, i18n::tr, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -34,8 +34,13 @@ fn menu(
 ) -> (Retained<NSMenu>, Retained<ReadyDropMenuTarget>) {
     let target = menu_target(mtm, on_select);
     let menu = NSMenu::new(mtm);
+    menu.setUserInterfaceLayoutDirection(if crate::i18n::rtl() {
+        NSUserInterfaceLayoutDirection::RightToLeft
+    } else {
+        NSUserInterfaceLayoutDirection::LeftToRight
+    });
     for (index, label) in labels.into_iter().enumerate() {
-        let item = menu_item(&NSString::from_str(label), &target);
+        let item = menu_item(&NSString::from_str(&tr(label)), &target);
         item.setTag(index as isize);
         menu.addItem(&item);
     }
@@ -99,7 +104,7 @@ pub fn install(cx: &mut App) {
         button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
-    let (menu, target) = menu(mtm, ["New Shelf", "Quit ReadyDrop"], move |index| {
+    let (menu, target) = menu(mtm, ["new-shelf", "quit"], move |index| {
         app.spawn(async move |cx| {
             cx.update(|cx| match index {
                 0 => open_shelf(cx),
@@ -109,6 +114,7 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     });
+    assign_shortcuts(&menu);
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu(menu));
     cx.on_app_quit(move |_| {
@@ -122,6 +128,37 @@ pub fn install(cx: &mut App) {
 struct StatusMenu(Retained<NSMenu>);
 impl Global for StatusMenu {}
 
+fn status_key(index: usize, count: usize) -> &'static str {
+    match index {
+        0 => "n",
+        i if i + 1 == count => "q",
+        1..=9 => ["1", "2", "3", "4", "5", "6", "7", "8", "9"][index - 1],
+        _ => "",
+    }
+}
+
+fn assign_shortcuts(menu: &NSMenu) {
+    let items = menu.itemArray();
+    for (i, item) in items.iter().enumerate() {
+        item.setKeyEquivalent(&NSString::from_str(status_key(i, items.len())));
+        item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+    }
+}
+
+pub fn dispatch_shortcut(key: &str, cx: &App) -> bool {
+    let Some(status) = cx.try_global::<StatusMenu>() else {
+        return false;
+    };
+    let count = status.0.numberOfItems() as usize;
+    if !key.is_empty()
+        && let Some(i) = (0..count).find(|&i| status_key(i, count) == key)
+    {
+        status.0.performActionForItemAtIndex(i as isize);
+        return true;
+    }
+    false
+}
+
 pub struct Pin {
     menu: Retained<NSMenu>,
     item: Retained<NSMenuItem>,
@@ -131,6 +168,7 @@ pub struct Pin {
 impl Drop for Pin {
     fn drop(&mut self) {
         self.menu.removeItem(&self.item);
+        assign_shortcuts(&self.menu);
     }
 }
 
@@ -157,7 +195,10 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
     };
     let target = menu_target(mtm, select);
     let item = menu_item(&title, &target);
-    status.0.insertItem_atIndex(&item, 1);
+    status
+        .0
+        .insertItem_atIndex(&item, status.0.numberOfItems() - 1);
+    assign_shortcuts(&status.0);
     *pin = Some(Pin {
         menu: status.0.clone(),
         item,
@@ -168,6 +209,7 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
 pub fn popup(
     shelf: &Shelf,
     expanded: bool,
+    button: Bounds<Pixels>,
     window: &Window,
     cx: &mut Context<ShelfWindow>,
 ) -> bool {
@@ -200,24 +242,41 @@ pub fn popup(
             item.setState(1);
         }
         if objc2::available!(macos = 14.0) {
-            let title = NSMenuItem::sectionHeaderWithTitle(ns_string!("Sort by"), view.mtm());
+            let title =
+                NSMenuItem::sectionHeaderWithTitle(&NSString::from_str(&tr("sort-by")), view.mtm());
             menu.insertItem_atIndex(&title, 0);
         }
     }
     // NSMenu runs a nested event loop. Open it after the current GPUI update ends.
     cx.foreground_executor()
         .spawn(async move {
-            let size = view.bounds().size;
-            let top = if expanded { 52. } else { 38. };
+            let x = f64::from(button.center().x) - menu.size().width / 2.;
+            let top = f64::from(button.bottom()) + 4.;
             let y = if view.isFlipped() {
                 top
             } else {
-                size.height - top
+                view.bounds().size.height - top
             };
-            let anchor = NSPoint::new(size.width - if expanded { 150. } else { 39. }, y);
+            let anchor = NSPoint::new(x, y);
             menu.popUpMenuPositioningItem_atLocation_inView(None, anchor, Some(&view));
             drop(target);
         })
         .detach();
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::status_key;
+
+    #[test]
+    fn status_keys_reserve_new_and_quit_around_the_first_nine_pins() {
+        let keys = |size| (0..size).map(|i| status_key(i, size)).collect::<Vec<_>>();
+        assert_eq!(keys(2), ["n", "q"]);
+        assert_eq!(keys(3), ["n", "1", "q"]);
+        assert_eq!(
+            keys(12),
+            ["n", "1", "2", "3", "4", "5", "6", "7", "8", "9", "", "q"]
+        );
+    }
 }

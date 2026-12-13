@@ -6,11 +6,14 @@ rust-version = "1.100"
 license = "MIT"
 description = "A cross-platform desktop shelf for collecting, converting, compressing, and moving files."
 repository = "https://github.com/madebydaniz/readydrop"
-include = ["src/**", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+include = ["src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
+fluent-bundle = "0.16"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
+sys-locale = "0.3.2"
+unic-langid = "0.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
@@ -18,7 +21,7 @@ objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "NSApplication", "NSBezierPath", "NSButton", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
     "NSEvent", "NSFont", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
-    "NSPasteboard", "NSPopover", "NSResponder", "NSScreen", "NSSwitch", "NSTextField", "NSViewController",
+    "NSPasteboard", "NSPopover", "NSResponder", "NSScreen", "NSSwitch", "NSText", "NSTextField", "NSUserInterfaceLayout", "NSViewController",
     "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
     "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-image", "objc2-quartz-core",
 ] }

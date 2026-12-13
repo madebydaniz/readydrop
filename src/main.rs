@@ -1,4 +1,5 @@
 mod grip;
+mod i18n;
 #[cfg(target_os = "macos")]
 mod macos;
 mod preview;
@@ -17,6 +18,7 @@ use gpui::{
     rgba, size,
 };
 use grip::Grip;
+use i18n::{counted, tr};
 use preview::{blurred, icon, preview, stack};
 use settings::Settings;
 use shelf::{Item, Shelf, Sort, file_size};
@@ -35,18 +37,17 @@ const PIN: &str = "M8 3h8m-7 0v7l-4 4v1h14v-1l-4-4V3m-3 12v6";
 const SLIDERS: &str = "M3 5h9m4 0h5M3 12h4m4 0h10M3 19h8m4 0h6\
     M12 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0\
     M11 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0";
-const CHEVRON: &str = "m9 6 6 6-6 6";
+const RIGHT: &str = "m9 6 6 6-6 6";
+const LEFT: &str = "m15 6-6 6 6 6";
 
 fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
-    drop(window.prompt(PromptLevel::Warning, title, Some(detail), &["OK"], cx));
-}
-
-fn count_label(count: usize) -> String {
-    if count == 1 {
-        "1 item".into()
-    } else {
-        format!("{count} items")
-    }
+    drop(window.prompt(
+        PromptLevel::Warning,
+        &tr(title),
+        Some(detail),
+        &[tr("ok").as_str()],
+        cx,
+    ));
 }
 
 fn panel_size(expanded: bool) -> Size<Pixels> {
@@ -65,7 +66,7 @@ fn target(id: impl Into<ElementId>) -> Stateful<Div> {
 
 fn control(label: &'static str, path: &str) -> Stateful<Div> {
     target(label)
-        .aria_label(label)
+        .aria_label(tr(label))
         .size(px(32.))
         .rounded_full()
         .flex()
@@ -76,6 +77,24 @@ fn control(label: &'static str, path: &str) -> Stateful<Div> {
         .hover(|s| s.bg(rgba(0x00000025)))
         .active(|s| s.bg(rgba(0x00000033)))
         .child(icon(path, 17., INK))
+}
+
+fn popup_control(
+    label: &'static str,
+    path: &str,
+    cx: &Context<ShelfWindow>,
+    open: fn(&mut ShelfWindow, Bounds<Pixels>, &Window, &mut Context<ShelfWindow>),
+) -> Div {
+    let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
+    let anchor = bounds.clone();
+    div()
+        .flex_none()
+        .on_children_prepainted(move |children, _, _| anchor.set(children[0]))
+        .child(
+            control(label, path).on_click(
+                cx.listener(move |this, _, window, cx| open(this, bounds.get(), window, cx)),
+            ),
+        )
 }
 
 fn motion(ms: u64) -> Animation {
@@ -99,9 +118,9 @@ impl ShelfAction {
                 .collect();
         }
         [
-            (Self::Review, "Review items"),
-            (Self::Paste, "Paste files"),
-            (Self::Clear, "Clear shelf"),
+            (Self::Review, "review"),
+            (Self::Paste, "paste"),
+            (Self::Clear, "clear"),
         ]
         .into_iter()
         .filter(move |(action, _)| !empty || matches!(action, Self::Paste))
@@ -175,12 +194,7 @@ impl ShelfWindow {
                 if let Some(paths) = paths {
                     self.collect(paths.paths(), window, cx);
                 } else {
-                    warn(
-                        window,
-                        cx,
-                        "No files on the clipboard",
-                        "Copy files or folders first.",
-                    );
+                    warn(window, cx, "clipboard-empty", &tr("copy-first"));
                 }
             }
             ShelfAction::Clear => {
@@ -194,9 +208,9 @@ impl ShelfWindow {
         cx.notify();
     }
 
-    fn show_menu(&mut self, _window: &Window, cx: &mut Context<Self>) {
+    fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if macos::menu::popup(&self.shelf, self.expanded, _window, cx) {
+        if macos::menu::popup(&self.shelf, self.expanded, _button, _window, cx) {
             return;
         }
         self.menu_open = !self.menu_open;
@@ -211,6 +225,7 @@ impl ShelfWindow {
                 .cursor_pointer()
                 .flex()
                 .items_center()
+                .when(i18n::rtl(), |row| row.flex_row_reverse())
                 .h(px(30.))
                 .px_2()
                 .rounded(px(8.))
@@ -218,13 +233,14 @@ impl ShelfWindow {
                 .when(self.expanded, |s| {
                     s.child(div().w(px(20.)).child(if checked { "✓" } else { "" }))
                 })
-                .child(label)
+                .child(tr(label))
                 .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
         });
         let menu = target("actions")
             .absolute()
-            .right(px(7.))
-            .w(px(if self.expanded { 188. } else { 166. }))
+            .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
+            .when(!self.expanded || !i18n::rtl(), |s| s.right(px(7.)))
+            .w(px(if self.expanded { 224. } else { 184. }))
             .p_1()
             .rounded(px(13.))
             .bg(rgb(0xffffff))
@@ -234,12 +250,13 @@ impl ShelfWindow {
             .when(self.expanded, |el| {
                 el.child(
                     div()
-                        .pl(px(28.))
+                        .px(px(28.))
+                        .when(i18n::rtl(), |s| s.text_right())
                         .py_1()
                         .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(MUTED))
-                        .child("Sort by"),
+                        .child(tr("sort-by")),
                 )
             })
             .children(rows)
@@ -290,23 +307,18 @@ impl ShelfWindow {
         let skipped = self.shelf.add(paths);
         self.refresh_title(window, cx);
         if skipped > 0 {
-            warn(
-                window,
-                cx,
-                "Some items could not be added",
-                &format!("{} unavailable or unsupported.", count_label(skipped)),
-            );
+            warn(window, cx, "add-failed", &counted("skipped", skipped));
         }
         cx.notify();
     }
 
-    fn show_settings(&mut self, _window: &Window, cx: &mut Context<Self>) {
+    fn show_settings(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         let mut displayed = self.settings.clone();
         displayed.name = self.title.clone();
         #[cfg(target_os = "macos")]
         {
-            self.options = macos::settings::show(&displayed, _window, cx);
+            self.options = macos::settings::show(&displayed, _button, _window, cx);
             if self.options.is_some() {
                 return;
             }
@@ -328,7 +340,7 @@ impl ShelfWindow {
                 s.child(div().absolute().top(px(18.)).child(icon(PIN, 14., MUTED)))
             })
             .child(
-                control("Close shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
+                control("close-shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
                     .absolute()
                     .left(px(7.))
                     .top(px(7.))
@@ -337,11 +349,10 @@ impl ShelfWindow {
 
         if let Some(item) = items.last() {
             let panel = panel.child(
-                control("Shelf actions", "m6 9 6 6 6-6")
+                popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
                     .absolute()
                     .right(px(7.))
-                    .top(px(7.))
-                    .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
+                    .top(px(7.)),
             );
             if self.outgoing.is_some() {
                 return panel.child(div().absolute().top(px(50.)).child(blurred(item, 86.)));
@@ -363,7 +374,7 @@ impl ShelfWindow {
             panel
                 .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
                 .child(
-                    pill.aria_label("Review items")
+                    pill.aria_label(tr("review"))
                         .bg(rgba(0x00000016))
                         .gap(px(2.))
                         .text_size(px(12.))
@@ -374,7 +385,8 @@ impl ShelfWindow {
                                 .text_ellipsis_middle()
                                 .child(self.title.clone()),
                         )
-                        .child(icon(CHEVRON, 12., MUTED))
+                        .when(i18n::rtl(), |row| row.flex_row_reverse())
+                        .child(icon(if i18n::rtl() { LEFT } else { RIGHT }, 12., MUTED))
                         .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
         } else {
@@ -383,7 +395,10 @@ impl ShelfWindow {
                     .text_size(px(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgba(0x2424297a))
-                    .child("Drop files here"),
+                    .max_w(px(174.))
+                    .text_center()
+                    .line_height(px(19.))
+                    .child(tr("drop-files")),
             )
         }
     }
@@ -403,7 +418,11 @@ impl ShelfWindow {
             .when(self.grid, |s| {
                 s.flex_col().w(px(94.)).h(px(96.)).justify_center()
             })
-            .when(!self.grid, |s| s.w_full().h(px(49.)))
+            .when(!self.grid, |s| {
+                s.w_full()
+                    .h(px(49.))
+                    .when(i18n::rtl(), |row| row.flex_row_reverse())
+            })
             .when(item.selected, |s| s.bg(rgba(0x297ff62b)))
             .when(!item.selected, |s| s.hover(|s| s.bg(rgba(0x3049660f))))
             .child(
@@ -422,7 +441,9 @@ impl ShelfWindow {
                     .min_w_0()
                     .max_w_full()
                     .when(dragging, |s| s.invisible())
-                    .when(!self.grid, |s| s.flex_1())
+                    .when(!self.grid, |s| {
+                        s.flex_1().when(i18n::rtl(), |s| s.text_right())
+                    })
                     .child(div().truncate().text_ellipsis_middle().child(item.name()))
                     .when(!self.grid, |s| {
                         s.child(
@@ -447,7 +468,7 @@ impl ShelfWindow {
                         .flex_none()
                         .text_size(px(11.))
                         .text_color(rgb(MUTED))
-                        .child(item.bytes.map(file_size).unwrap_or_else(|| "Folder".into())),
+                        .child(item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))),
                 )
             })
             .when(item.selected && !self.grid, |s| {
@@ -483,15 +504,15 @@ impl ShelfWindow {
                 [
                     (
                         true,
-                        "Grid",
+                        "grid",
                         "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
                     ),
-                    (false, "List", "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"),
+                    (false, "list", "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"),
                 ]
                 .map(|(grid, label, path)| {
                     let active = self.grid == grid;
                     target(label)
-                        .aria_label(label)
+                        .aria_label(tr(label))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -508,22 +529,32 @@ impl ShelfWindow {
                         }))
                 }),
             );
-        let subtitle = match self.shelf.total_size() {
-            Some(bytes) => format!("{} · {}", count_label(count), file_size(bytes)),
-            None => count_label(count),
-        };
+        let subtitle = div()
+            .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
+            .items_center()
+            .gap_1()
+            .text_size(px(11.))
+            .text_color(rgb(MUTED))
+            .child(div().truncate().child(counted("item-count", count)))
+            .when_some(self.shelf.total_size(), |row, bytes| {
+                row.child("·")
+                    .child(div().flex_none().child(file_size(bytes)))
+            });
         let header = div()
             .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
             .items_center()
             .gap_2()
             .child(
-                control("Collapse", "m15 6-6 6 6 6")
+                control("collapse", if i18n::rtl() { RIGHT } else { LEFT })
                     .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .when(i18n::rtl(), |s| s.text_right())
                     .child(
                         div()
                             .truncate()
@@ -531,22 +562,15 @@ impl ShelfWindow {
                             .text_size(px(14.))
                             .child(self.title.clone()),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(MUTED))
-                            .truncate()
-                            .child(subtitle),
-                    ),
+                    .child(subtitle),
             )
-            .child(
-                control("Shelf settings", SLIDERS)
-                    .on_click(cx.listener(|this, _, window, cx| this.show_settings(window, cx))),
-            )
-            .child(
-                control("Sort by", "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4")
-                    .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
-            )
+            .child(popup_control("settings", SLIDERS, cx, Self::show_settings))
+            .child(popup_control(
+                "sort-by",
+                "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
+                cx,
+                Self::show_menu,
+            ))
             .child(modes);
         let entries = div()
             .id(if self.grid { "grid" } else { "list" })
@@ -582,12 +606,13 @@ impl ShelfWindow {
                 INK,
             ))
             .child(if selected == 0 {
-                String::from("Drag all")
+                tr("drag-all")
             } else {
-                format!("Drag {selected} selected")
+                counted("drag-selected", selected)
             });
         let footer = div()
             .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
             .items_center()
             .justify_between()
             .pt_2()
@@ -598,11 +623,11 @@ impl ShelfWindow {
                     .cursor_pointer()
                     .text_color(rgb(MUTED))
                     .hover(|s| s.text_color(rgb(0xc03735)))
-                    .child(if selected == 0 {
-                        "Clear shelf"
+                    .child(tr(if selected == 0 {
+                        "clear"
                     } else {
-                        "Remove selected"
-                    })
+                        "remove-selected"
+                    }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if selected == 0 {
                             this.shelf.items.clear();
@@ -702,9 +727,9 @@ impl Render for ShelfWindow {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, _, window, cx| {
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                     if !this.expanded {
-                        this.show_menu(window, cx);
+                        this.show_menu(Bounds::new(event.position, Size::default()), window, cx);
                     }
                 }),
             )
@@ -722,7 +747,14 @@ impl Render for ShelfWindow {
                     } else if this.expanded {
                         this.toggle(window, cx);
                     }
-                } else if key.modifiers.platform || key.modifiers.control {
+                } else if key.modifiers.number_of_modifiers() == 1
+                    && (key.modifiers.platform || key.modifiers.control)
+                {
+                    #[cfg(target_os = "macos")]
+                    if key.modifiers.platform && macos::menu::dispatch_shortcut(&key.key, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     match key.key.as_str() {
                         "v" => this.perform(ShelfAction::Paste, window, cx),
                         "n" => cx.defer(open_shelf),
@@ -804,6 +836,7 @@ fn open_shelf(cx: &mut App) {
 }
 
 fn main() {
+    i18n::init();
     let app = gpui_platform::application();
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {

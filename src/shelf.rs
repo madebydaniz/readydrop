@@ -17,11 +17,11 @@ pub enum Sort {
 
 impl Sort {
     pub const OPTIONS: [(Self, &'static str); 5] = [
-        (Self::Added, "Date added"),
-        (Self::Name, "Name (A–Z)"),
-        (Self::NameDescending, "Name (Z–A)"),
-        (Self::Kind, "Kind"),
-        (Self::Largest, "Size (largest first)"),
+        (Self::Added, "date-added"),
+        (Self::Name, "name-az"),
+        (Self::NameDescending, "name-za"),
+        (Self::Kind, "kind"),
+        (Self::Largest, "largest"),
     ];
 }
 
@@ -55,7 +55,7 @@ pub struct Item {
 impl Item {
     fn group(&self) -> &'static str {
         if self.directory {
-            return "Folders";
+            return "folders";
         }
         let ext = self
             .path
@@ -65,14 +65,14 @@ impl Item {
             .to_ascii_lowercase();
         match ext.as_str() {
             "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "heic" | "heif" | "avif" | "tif"
-            | "tiff" | "svg" | "dng" => "Images",
-            "pdf" => "PDFs",
-            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "Videos",
-            "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "Audio",
-            "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "Documents",
-            "csv" | "xls" | "xlsx" | "ods" | "numbers" => "Spreadsheets",
-            "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "Archives",
-            _ => "Files",
+            | "tiff" | "svg" | "dng" => "images",
+            "pdf" => "pdfs",
+            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "videos",
+            "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "audio",
+            "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "documents",
+            "csv" | "xls" | "xlsx" | "ods" | "numbers" => "spreadsheets",
+            "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "archives",
+            _ => "files",
         }
     }
 
@@ -134,9 +134,9 @@ impl Shelf {
         let kind = if self.items.iter().all(|item| item.group() == group) {
             group
         } else if self.items.iter().any(|item| item.directory) {
-            "Items"
+            "items"
         } else {
-            "Files"
+            "files"
         };
 
         if let Some(parent) = first.path.parent()
@@ -146,9 +146,9 @@ impl Shelf {
                 .all(|item| item.path.parent() == Some(parent))
             && let Some(folder) = parent.file_name()
         {
-            format!("{} {kind}", folder.to_string_lossy())
+            crate::i18n::shelf_title(&folder.to_string_lossy(), kind)
         } else {
-            kind.into()
+            crate::i18n::tr(kind)
         }
     }
 
