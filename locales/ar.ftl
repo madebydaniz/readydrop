@@ -57,8 +57,6 @@ copy-first = انسخ ملفات أو مجلدات أولًا.
 add-failed = تعذرت إضافة بعض العناصر
 skipped = عناصر غير متاحة أو غير مدعومة: { $count }
 missing = لم يعد العنصر متاحًا
-wayland-required = يتطلب سحب الملفات إلى الخارج استخدام Wayland
-x11-unsupported = لا يدعم هذا الإصدار من GPUI سحب الملفات إلى الخارج على X11.
 drag-failed = تعذر بدء السحب
 
 default = افتراضي

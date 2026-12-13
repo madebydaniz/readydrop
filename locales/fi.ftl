@@ -57,8 +57,6 @@ copy-first = Kopioi ensin tiedostoja tai kansioita.
 add-failed = Joitakin kohteita ei voitu lisätä
 skipped = Ei saatavilla tai ei tuettu: { $count }
 missing = Kohde ei ole enää saatavilla
-wayland-required = Tiedostojen vetäminen ulos vaatii Waylandin
-x11-unsupported = Tämä GPUI-versio ei tue tiedostojen vetämistä ulos X11:ssä.
 drag-failed = Vetämistä ei voitu aloittaa
 
 default = Oletus

@@ -57,8 +57,6 @@ copy-first = Kopiér først filer eller mapper.
 add-failed = Nogle emner kunne ikke tilføjes
 skipped = Ikke tilgængelige eller ikke understøttet: { $count }
 missing = Emnet er ikke længere tilgængeligt
-wayland-required = Wayland kræves for at trække filer ud
-x11-unsupported = Denne version af GPUI understøtter ikke at trække filer ud på X11.
 drag-failed = Kunne ikke begynde at trække
 
 default = Standard

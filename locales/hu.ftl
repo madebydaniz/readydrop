@@ -57,8 +57,6 @@ copy-first = Előbb másoljon fájlokat vagy mappákat.
 add-failed = Néhány elemet nem sikerült hozzáadni
 skipped = Nem elérhető vagy nem támogatott elemek: { $count }
 missing = Az elem már nem érhető el
-wayland-required = A fájlok kihúzásához Wayland szükséges
-x11-unsupported = A GPUI ezen verziója nem támogatja a fájlok kihúzását X11-en.
 drag-failed = Nem sikerült elindítani a húzást
 
 default = Alapértelmezett

@@ -57,8 +57,6 @@ copy-first = আগে ফাইল বা ফোল্ডার কপি ক�
 add-failed = কিছু আইটেম যোগ করা যায়নি
 skipped = অনুপলব্ধ বা অসমর্থিত আইটেম: { $count }
 missing = আইটেমটি আর পাওয়া যাচ্ছে না
-wayland-required = ফাইল বাইরে টানতে Wayland প্রয়োজন
-x11-unsupported = GPUI-এর এই সংস্করণে X11 থেকে ফাইল বাইরে টানা যায় না।
 drag-failed = টানা শুরু করা যায়নি
 
 default = ডিফল্ট

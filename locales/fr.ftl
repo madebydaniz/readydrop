@@ -57,8 +57,6 @@ copy-first = Copiez d’abord des fichiers ou des dossiers.
 add-failed = Impossible d’ajouter certains éléments
 skipped = Éléments indisponibles ou non pris en charge : { $count }
 missing = Élément indisponible
-wayland-required = Wayland est requis pour faire glisser les fichiers vers une autre application
-x11-unsupported = Cette version de GPUI ne permet pas de faire glisser des fichiers vers une autre application sous X11.
 drag-failed = Impossible de démarrer le glissement
 
 default = Par défaut

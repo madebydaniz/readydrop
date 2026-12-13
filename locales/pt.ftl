@@ -57,8 +57,6 @@ copy-first = Copie arquivos ou pastas primeiro.
 add-failed = Não foi possível adicionar alguns itens
 skipped = Itens indisponíveis ou incompatíveis: { $count }
 missing = Item não está mais disponível
-wayland-required = É preciso usar o Wayland para arrastar arquivos para fora
-x11-unsupported = Esta versão do GPUI não permite arrastar arquivos para fora do aplicativo no X11.
 drag-failed = Não foi possível iniciar o arraste
 
 default = Padrão

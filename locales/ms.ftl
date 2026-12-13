@@ -57,8 +57,6 @@ copy-first = Salin fail atau folder dahulu.
 add-failed = Sesetengah item tidak dapat ditambah
 skipped = Item tidak tersedia atau tidak disokong: { $count }
 missing = Item tidak lagi tersedia
-wayland-required = Wayland diperlukan untuk menyeret fail keluar
-x11-unsupported = Versi GPUI ini tidak menyokong seretan fail keluar pada X11.
 drag-failed = Tidak dapat memulakan seretan
 
 default = Lalai

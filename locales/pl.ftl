@@ -57,8 +57,6 @@ copy-first = Najpierw skopiuj pliki lub foldery.
 add-failed = Nie udało się dodać części elementów
 skipped = Niedostępne lub nieobsługiwane elementy: { $count }
 missing = Element nie jest już dostępny
-wayland-required = Przeciąganie plików na zewnątrz wymaga Waylanda
-x11-unsupported = Ta wersja GPUI nie obsługuje przeciągania plików na zewnątrz w X11.
 drag-failed = Nie udało się rozpocząć przeciągania
 
 default = Domyślny

@@ -57,8 +57,6 @@ copy-first = יש להעתיק תחילה קבצים או תיקיות.
 add-failed = לא ניתן להוסיף חלק מהפריטים
 skipped = פריטים לא זמינים או לא נתמכים: { $count }
 missing = הפריט אינו זמין עוד
-wayland-required = גרירת קבצים החוצה דורשת Wayland
-x11-unsupported = גרסה זו של GPUI אינה תומכת בגרירת קבצים החוצה ב־X11.
 drag-failed = לא ניתן להתחיל בגרירה
 
 default = ברירת מחדל

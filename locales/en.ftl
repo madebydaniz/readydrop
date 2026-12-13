@@ -57,8 +57,6 @@ copy-first = Copy files or folders first.
 add-failed = Some items could not be added
 skipped = Unavailable or unsupported items: { $count }
 missing = File unavailable
-wayland-required = Dragging files out requires Wayland
-x11-unsupported = This version of GPUI does not support dragging files out on X11.
 drag-failed = Could not start drag
 
 default = Default

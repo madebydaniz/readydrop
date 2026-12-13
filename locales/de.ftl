@@ -57,8 +57,6 @@ copy-first = Kopiere zuerst Dateien oder Ordner.
 add-failed = Einige Objekte konnten nicht hinzugefügt werden
 skipped = Nicht verfügbar oder nicht unterstützt: { $count }
 missing = Datei nicht verfügbar
-wayland-required = Zum Herausziehen ist Wayland erforderlich
-x11-unsupported = Diese Version von GPUI unterstützt das Herausziehen von Dateien unter X11 nicht.
 drag-failed = Ziehen konnte nicht gestartet werden
 
 default = Standard

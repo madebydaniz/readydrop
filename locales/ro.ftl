@@ -57,8 +57,6 @@ copy-first = Copiază mai întâi fișiere sau dosare.
 add-failed = Unele elemente nu au putut fi adăugate
 skipped = Elemente indisponibile sau incompatibile: { $count }
 missing = Elementul nu mai este disponibil
-wayland-required = Tragerea fișierelor în afară necesită Wayland
-x11-unsupported = Această versiune GPUI nu permite tragerea fișierelor în afară pe X11.
 drag-failed = Tragerea nu a putut fi inițiată
 
 default = Implicit

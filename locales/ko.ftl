@@ -57,8 +57,6 @@ copy-first = 먼저 파일이나 폴더를 복사하세요.
 add-failed = 일부 항목을 추가할 수 없습니다
 skipped = 사용할 수 없거나 지원되지 않는 항목: { $count }개
 missing = 더 이상 사용할 수 없는 항목입니다
-wayland-required = 파일을 밖으로 드래그하려면 Wayland가 필요합니다
-x11-unsupported = 이 버전의 GPUI는 X11에서 파일을 밖으로 드래그하는 기능을 지원하지 않습니다.
 drag-failed = 드래그를 시작할 수 없습니다
 
 default = 기본값

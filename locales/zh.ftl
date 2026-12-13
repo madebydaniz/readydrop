@@ -57,8 +57,6 @@ copy-first = 请先复制文件或文件夹。
 add-failed = 部分项目无法添加
 skipped = 不可用或不支持的项目：{ $count }
 missing = 项目已不可用
-wayland-required = 拖出文件需要 Wayland
-x11-unsupported = 此版本的 GPUI 不支持在 X11 下拖出文件。
 drag-failed = 无法开始拖动
 
 default = 默认

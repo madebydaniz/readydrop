@@ -57,8 +57,6 @@ copy-first = 先にファイルまたはフォルダをコピーしてくださ�
 add-failed = 一部の項目を追加できませんでした
 skipped = 使用できないか未対応の項目：{ $count } 件
 missing = この項目は利用できなくなりました
-wayland-required = 外部へのドラッグには Wayland が必要です
-x11-unsupported = このバージョンの GPUI は X11 での外部へのドラッグに対応していません。
 drag-failed = ドラッグを開始できませんでした
 
 default = デフォルト

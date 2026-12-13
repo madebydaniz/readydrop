@@ -57,8 +57,6 @@ copy-first = Prima copia file o cartelle.
 add-failed = Impossibile aggiungere alcuni elementi
 skipped = Elementi non disponibili o non supportati: { $count }
 missing = Elemento non più disponibile
-wayland-required = Per trascinare i file all’esterno è necessario Wayland
-x11-unsupported = Questa versione di GPUI non supporta il trascinamento dei file all’esterno su X11.
 drag-failed = Impossibile avviare il trascinamento
 
 default = Predefinito

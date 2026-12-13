@@ -57,8 +57,6 @@ copy-first = Nejdřív zkopírujte soubory nebo složky.
 add-failed = Některé položky se nepodařilo přidat
 skipped = Nedostupné nebo nepodporované položky: { $count }
 missing = Položka už není dostupná
-wayland-required = Přetahování souborů ven vyžaduje Wayland
-x11-unsupported = Tato verze GPUI nepodporuje přetahování souborů ven v X11.
 drag-failed = Přetahování se nepodařilo zahájit
 
 default = Výchozí

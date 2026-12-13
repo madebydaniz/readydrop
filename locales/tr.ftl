@@ -57,8 +57,6 @@ copy-first = Önce dosya veya klasör kopyalayın.
 add-failed = Bazı öğeler eklenemedi
 skipped = Kullanılamayan veya desteklenmeyen öğeler: { $count }
 missing = Öğe artık kullanılamıyor
-wayland-required = Dosyaları dışarı sürüklemek için Wayland gerekir
-x11-unsupported = GPUI’nin bu sürümü X11’de dosyaları dışarı sürüklemeyi desteklemiyor.
 drag-failed = Sürükleme başlatılamadı
 
 default = Varsayılan

@@ -1,6 +1,8 @@
 mod grip;
 mod history;
 mod i18n;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(any(local_model, test))]
@@ -64,10 +66,18 @@ fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
 }
 
 fn clipboard_files(cx: &App) -> Option<ExternalPaths> {
+    #[cfg(target_os = "linux")]
+    if matches!(cx.compositor_name(), "X11" | "Wayland")
+        && let Some(paths) = linux::x11_clipboard()
+    {
+        return Some(paths);
+    }
     cx.read_from_clipboard()?
         .into_entries()
         .find_map(|entry| match entry {
             ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
+            #[cfg(target_os = "linux")]
+            ClipboardEntry::String(value) => linux::file_uris(value.text.lines()),
             _ => None,
         })
 }
@@ -288,17 +298,33 @@ impl ShelfWindow {
         }));
     }
 
+    fn paste(&mut self, files: Option<ExternalPaths>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(paths) = files.or_else(|| clipboard_files(cx)) {
+            self.collect(paths.paths(), window, cx);
+        } else {
+            warn(window, cx, "clipboard-empty", &tr("copy-first"));
+        }
+    }
+
     fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         match action {
             ShelfAction::Sort(sort) => self.shelf.sort_by(sort),
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
-                if let Some(paths) = clipboard_files(cx) {
-                    self.collect(paths.paths(), window, cx);
-                } else {
-                    warn(window, cx, "clipboard-empty", &tr("copy-first"));
+                #[cfg(target_os = "linux")]
+                if cx.compositor_name() == "Wayland" {
+                    let files = cx.background_spawn(async { linux::wayland_clipboard() });
+                    cx.spawn_in(window, async move |this, cx| {
+                        let paths = files.await;
+                        let _ =
+                            this.update_in(cx, |view, window, cx| view.paste(paths, window, cx));
+                    })
+                    .detach();
+                    cx.notify();
+                    return;
                 }
+                self.paste(None, window, cx);
             }
             ShelfAction::Clear => {
                 self.shelf.items.clear();

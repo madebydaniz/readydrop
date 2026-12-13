@@ -35,8 +35,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
-            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+            libgtk-3-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            mesa-vulkan-drivers python3-gi xauth xclip xdotool xvfb
       - name: Prepare Windows AI bindings
         if: runner.os == 'Windows'
         shell: pwsh
@@ -51,6 +52,10 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
+      - name: Paste files and drag them to another X11 application
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        run: bash tests/x11.sh
       - name: Validate Windows AI package identity
         if: runner.os == 'Windows'
         shell: pwsh

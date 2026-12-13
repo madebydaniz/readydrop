@@ -57,8 +57,6 @@ copy-first = Kopieer eerst bestanden of mappen.
 add-failed = Sommige onderdelen konden niet worden toegevoegd
 skipped = Niet beschikbaar of niet ondersteund: { $count }
 missing = Onderdeel niet meer beschikbaar
-wayland-required = Voor slepen naar buiten is Wayland vereist
-x11-unsupported = Deze versie van GPUI ondersteunt het naar buiten slepen van bestanden op X11 niet.
 drag-failed = Slepen kon niet worden gestart
 
 default = Standaard

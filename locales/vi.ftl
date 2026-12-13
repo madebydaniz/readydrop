@@ -57,8 +57,6 @@ copy-first = Hãy sao chép tệp hoặc thư mục trước.
 add-failed = Không thể thêm một số mục
 skipped = Mục không có sẵn hoặc không được hỗ trợ: { $count }
 missing = Mục không còn khả dụng
-wayland-required = Cần Wayland để kéo tệp ra ngoài
-x11-unsupported = Phiên bản GPUI này không hỗ trợ kéo tệp ra ngoài trên X11.
 drag-failed = Không thể bắt đầu kéo
 
 default = Mặc định
