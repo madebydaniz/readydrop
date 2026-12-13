@@ -18,7 +18,7 @@ const CATALOGS: &[Catalog] = catalogs![
     "vi", "zh", "zh-TW"
 ];
 static ENGLISH: LazyLock<Bundle> = LazyLock::new(|| bundle(CATALOGS[0]));
-static LOCAL: OnceLock<Bundle> = OnceLock::new();
+static LOCAL: OnceLock<(&'static str, Bundle)> = OnceLock::new();
 
 fn resolve(preferences: impl IntoIterator<Item = impl AsRef<str>>) -> Catalog {
     for preference in preferences {
@@ -64,14 +64,16 @@ fn bundle((tag, source): Catalog) -> Bundle {
 pub fn init() {
     let catalog = resolve(sys_locale::get_locales());
     if catalog.0 != "en" {
-        LOCAL.get_or_init(|| bundle(catalog));
+        LOCAL.get_or_init(|| (catalog.0, bundle(catalog)));
     }
 }
 
+pub fn locale() -> &'static str {
+    LOCAL.get().map_or("en", |(tag, _)| tag)
+}
+
 pub fn rtl() -> bool {
-    LOCAL
-        .get()
-        .is_some_and(|b| is_rtl(b.locales[0].language.as_str()))
+    is_rtl(locale())
 }
 
 fn lookup(bundle: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<String> {
@@ -84,7 +86,7 @@ fn lookup(bundle: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<Strin
 fn translate(key: &str, args: Option<&FluentArgs>) -> String {
     LOCAL
         .get()
-        .and_then(|b| lookup(b, key, args))
+        .and_then(|(_, bundle)| lookup(bundle, key, args))
         .or_else(|| lookup(&ENGLISH, key, args))
         .unwrap_or_else(|| key.to_owned())
 }

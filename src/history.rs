@@ -108,6 +108,8 @@ fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
     if let Err(err) = history.save() {
         eprintln!("Cannot save shelf history: {err}");
     }
+    #[cfg(target_os = "macos")]
+    crate::macos::menu::refresh_history(cx);
 }
 
 pub fn closed(view: &mut ShelfWindow, cx: &mut App) {

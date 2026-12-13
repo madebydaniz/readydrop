@@ -5,13 +5,14 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
-    NSStatusBar, NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
+    NSStatusBar, NSUserInterfaceLayoutDirection, NSVariableStatusItemLength, NSWorkspace,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSData, NSObject, NSPoint, NSRect, NSSize, NSString, ns_string,
+    MainThreadMarker, NSData, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSObject,
+    NSPoint, NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::{Shelf, ShelfAction, ShelfWindow, Sort, i18n::tr, open_shelf};
+use crate::{Shelf, ShelfAction, ShelfWindow, Sort, history, i18n::tr, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -27,18 +28,23 @@ define_class!(
     }
 );
 
-fn menu(
-    mtm: MainThreadMarker,
-    labels: impl IntoIterator<Item = &'static str>,
-    on_select: impl Fn(usize) + 'static,
-) -> (Retained<NSMenu>, Retained<ReadyDropMenuTarget>) {
-    let target = menu_target(mtm, on_select);
+fn new_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
     menu.setUserInterfaceLayoutDirection(if crate::i18n::rtl() {
         NSUserInterfaceLayoutDirection::RightToLeft
     } else {
         NSUserInterfaceLayoutDirection::LeftToRight
     });
+    menu
+}
+
+fn menu(
+    mtm: MainThreadMarker,
+    labels: impl IntoIterator<Item = &'static str>,
+    on_select: impl Fn(usize) + 'static,
+) -> (Retained<NSMenu>, Retained<ReadyDropMenuTarget>) {
+    let target = menu_target(mtm, on_select);
+    let menu = new_menu(mtm);
     for (index, label) in labels.into_iter().enumerate() {
         let item = menu_item(&NSString::from_str(&tr(label)), &target);
         item.setTag(index as isize);
@@ -114,9 +120,24 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     });
+    let app = cx.to_async();
+    let history_target = menu_target(mtm, move |index| {
+        app.spawn(async move |cx| {
+            cx.update(|cx| match index {
+                0 => history::clear(cx),
+                _ => history::reopen(index - 1, cx),
+            });
+        })
+        .detach();
+    });
+    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 1);
     assign_shortcuts(&menu);
     status.setMenu(Some(&menu));
-    cx.set_global(StatusMenu(menu));
+    cx.set_global(StatusMenu {
+        menu,
+        history_target,
+    });
+    refresh_history(cx);
     cx.on_app_quit(move |_| {
         let _keep_alive = &target;
         NSStatusBar::systemStatusBar().removeStatusItem(&status);
@@ -125,8 +146,90 @@ pub fn install(cx: &mut App) {
     .detach();
 }
 
-struct StatusMenu(Retained<NSMenu>);
+struct StatusMenu {
+    menu: Retained<NSMenu>,
+    history_target: Retained<ReadyDropMenuTarget>,
+}
 impl Global for StatusMenu {}
+
+// New Shelf and the open pins precede the separator. Quit always comes last.
+fn pin_end(menu: &NSMenu) -> usize {
+    menu.itemArray()
+        .iter()
+        .take_while(|item| !item.isSeparatorItem())
+        .count()
+}
+
+fn history_dates(language: &str) -> Retained<NSDateFormatter> {
+    let dates = NSDateFormatter::new();
+    let locale = NSLocale::localeWithLocaleIdentifier(&NSString::from_str(language));
+    dates.setLocale(Some(&locale));
+    dates.setDateStyle(NSDateFormatterStyle::ShortStyle);
+    dates.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+    dates.setDoesRelativeDateFormatting(true);
+    dates
+}
+
+pub fn refresh_history(cx: &App) {
+    let Some(status) = cx.try_global::<StatusMenu>() else {
+        return;
+    };
+    let menu = &status.menu;
+    let mtm = menu.mtm();
+    let start = pin_end(menu) as isize + 1;
+    while menu.numberOfItems() > start + 1 {
+        menu.removeItemAtIndex(start);
+    }
+    let entries = history::entries(cx);
+    if entries.is_empty() {
+        return;
+    }
+    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.numberOfItems() - 1);
+    if objc2::available!(macos = 14.0) {
+        insert(&NSMenuItem::sectionHeaderWithTitle(
+            &NSString::from_str(&tr("recent-shelves")),
+            mtm,
+        ));
+    }
+
+    let all = new_menu(mtm);
+    let dates = history_dates(crate::i18n::locale());
+    let workspace = NSWorkspace::sharedWorkspace();
+    for (index, entry) in entries.iter().enumerate() {
+        let date = NSDate::dateWithTimeIntervalSince1970(entry.closed_at as f64);
+        let subtitle = dates.stringFromDate(&date);
+        let icon = workspace.iconForFile(&NSString::from_str(&entry.paths[0].to_string_lossy()));
+        icon.setSize(NSSize::new(22., 22.));
+        let row = || {
+            let item = menu_item(&NSString::from_str(&entry.title), &status.history_target);
+            item.setTag(index as isize + 1);
+            item.setImage(Some(&icon));
+            if objc2::available!(macos = 14.0) {
+                item.setSubtitle(Some(&subtitle));
+            } else {
+                item.setToolTip(Some(&subtitle));
+            }
+            item
+        };
+        if index < history::RECENT {
+            insert(&row());
+        }
+        all.addItem(&row());
+    }
+
+    all.addItem(&NSMenuItem::separatorItem(mtm));
+    let clear = menu_item(
+        &NSString::from_str(&tr("clear-history")),
+        &status.history_target,
+    );
+    clear.setTag(0);
+    all.addItem(&clear);
+    let more = NSMenuItem::new(mtm);
+    more.setTitle(&NSString::from_str(&tr("all-shelves")));
+    more.setSubmenu(Some(&all));
+    insert(&more);
+    insert(&NSMenuItem::separatorItem(mtm));
+}
 
 fn status_key(index: usize, count: usize) -> &'static str {
     match index {
@@ -139,8 +242,14 @@ fn status_key(index: usize, count: usize) -> &'static str {
 
 fn assign_shortcuts(menu: &NSMenu) {
     let items = menu.itemArray();
-    for (i, item) in items.iter().enumerate() {
-        item.setKeyEquivalent(&NSString::from_str(status_key(i, items.len())));
+    let end = pin_end(menu);
+    for (i, item) in items
+        .iter()
+        .take(end)
+        .chain(items.iter().last())
+        .enumerate()
+    {
+        item.setKeyEquivalent(&NSString::from_str(status_key(i, end + 1)));
         item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
     }
 }
@@ -149,11 +258,14 @@ pub fn dispatch_shortcut(key: &str, cx: &App) -> bool {
     let Some(status) = cx.try_global::<StatusMenu>() else {
         return false;
     };
-    let count = status.0.numberOfItems() as usize;
     if !key.is_empty()
-        && let Some(i) = (0..count).find(|&i| status_key(i, count) == key)
+        && let Some(i) = status
+            .menu
+            .itemArray()
+            .iter()
+            .position(|item| item.keyEquivalent().to_string() == key)
     {
-        status.0.performActionForItemAtIndex(i as isize);
+        status.menu.performActionForItemAtIndex(i as isize);
         return true;
     }
     false
@@ -185,7 +297,7 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
         pin.item.setTitle(&title);
         return;
     }
-    let mtm = status.0.mtm();
+    let mtm = status.menu.mtm();
     let app = window.to_async(cx);
     let select = move |_: usize| {
         app.spawn(async move |cx| {
@@ -196,11 +308,11 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
     let target = menu_target(mtm, select);
     let item = menu_item(&title, &target);
     status
-        .0
-        .insertItem_atIndex(&item, status.0.numberOfItems() - 1);
-    assign_shortcuts(&status.0);
+        .menu
+        .insertItem_atIndex(&item, pin_end(&status.menu) as isize);
+    assign_shortcuts(&status.menu);
     *pin = Some(Pin {
-        menu: status.0.clone(),
+        menu: status.menu.clone(),
         item,
         _target: target,
     });
@@ -267,7 +379,21 @@ pub fn popup(
 
 #[cfg(test)]
 mod tests {
-    use super::status_key;
+    use super::{NSDate, history_dates, status_key};
+
+    #[test]
+    fn history_uses_the_app_language_for_relative_dates() {
+        let dates = history_dates("fa");
+        let today = NSDate::date();
+        assert!(dates.stringFromDate(&today).to_string().contains("امروز"));
+
+        assert!(
+            history_dates("de")
+                .stringFromDate(&today)
+                .to_string()
+                .contains("Heute")
+        );
+    }
 
     #[test]
     fn status_keys_reserve_new_and_quit_around_the_first_nine_pins() {
