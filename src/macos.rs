@@ -18,14 +18,17 @@ pub fn view(window: &Window) -> Option<&NSView> {
     Some(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
 }
 
-pub fn prepare(window: &Window) {
-    let Some(native) = view(window).and_then(NSView::window) else {
+pub fn prepare(window: &Window, cx: &App) {
+    let Some(view) = view(window) else {
         return;
     };
-    incoming::install(&native);
+    let Some(native) = view.window() else {
+        return;
+    };
     // GPUI's titlebar-less panel still has a native title frame with a second corner radius.
     native.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
     if let Some(content) = native.contentView() {
+        incoming::install(view, &content, window.to_async(cx));
         content.setWantsLayer(true);
         if let Some(layer) = content.layer() {
             layer.setCornerRadius(super::RADIUS.into());

@@ -939,7 +939,7 @@ fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
     cx.open_window(options, |window, cx| {
         window.set_window_title("ReadyDrop");
         #[cfg(target_os = "macos")]
-        macos::prepare(window);
+        macos::prepare(window, cx);
         cx.new(|cx| {
             let mut view = ShelfWindow::new(window, cx);
             if let Some(saved) = saved {
