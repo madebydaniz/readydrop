@@ -1,0 +1,123 @@
+use crate::Shelf;
+
+#[cfg(all(local_model, target_os = "macos"))]
+mod apple;
+
+#[cfg(local_model)]
+pub fn request(
+    shelf: &Shelf,
+    window: &gpui::Window,
+    cx: &mut gpui::Context<crate::ShelfWindow>,
+) -> gpui::Task<()> {
+    use gpui::prelude::*;
+    use std::time::Duration;
+
+    let prompt = file_names(shelf);
+    let pause = cx.background_executor().timer(Duration::from_millis(450));
+    // Replacing the shelf's task cancels delivery of any earlier suggestion.
+    cx.spawn_in(window, async move |this, cx| {
+        pause.await;
+        let suggestion = cx.background_spawn(async move { suggest(&prompt) }).await;
+        if let Some(title) = suggestion {
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.title = title;
+                view.sync_title(window, cx);
+                cx.notify();
+            });
+        }
+    })
+}
+
+fn file_names(shelf: &Shelf) -> String {
+    let names: Vec<String> = shelf
+        .items
+        .iter()
+        .filter_map(|item| item.path.file_name())
+        .take(8)
+        .map(|name| name.to_string_lossy().chars().take(64).collect())
+        .collect();
+    serde_json::to_string(&names).unwrap()
+}
+
+#[cfg(local_model)]
+fn suggest(prompt: &str) -> Option<String> {
+    let result = apple::generate(prompt, crate::i18n::locale())?;
+    short_title(&result)
+}
+
+fn short_title(raw: &str) -> Option<String> {
+    let title = raw
+        .trim()
+        .trim_end_matches('.')
+        .trim_matches(['"', '“', '”', '„', '«', '»'])
+        .trim();
+    if title.chars().count() > 32 || title.split_whitespace().count() > 4
+        || !title.chars().any(char::is_alphabetic)
+        || title.chars().any(char::is_numeric)
+        || title.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '.' | '<' | '>' | '"' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    {
+        return None;
+    }
+    Some(title.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(local_model)]
+    use crate::i18n;
+    #[test]
+    fn only_a_bounded_sample_of_basenames_reaches_the_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = (0..10)
+            .map(|i| {
+                let path = dir.path().join(format!("photo-{i}.png"));
+                std::fs::write(&path, "private contents").unwrap();
+                path
+            })
+            .collect::<Vec<_>>();
+        let mut shelf = Shelf::default();
+        shelf.add(&files);
+        let text = file_names(&shelf);
+        assert!(text.contains("photo-0.png"));
+        assert!(!text.contains("photo-8.png"));
+        assert!(!text.contains(dir.path().file_name().unwrap().to_str().unwrap()));
+        assert!(!text.contains("private contents"));
+    }
+
+    #[test]
+    fn only_short_single_line_titles_are_accepted() {
+        assert_eq!(
+            short_title(" „Urlaubsfotos“\n").as_deref(),
+            Some("Urlaubsfotos")
+        );
+        for bad in [
+            "",
+            "123",
+            "photo.png",
+            "/Users/photos",
+            "Title: Budget",
+            "A\nB",
+            "a b c d e",
+            "a veryveryveryveryveryveryverylong title",
+        ] {
+            assert_eq!(short_title(bad), None, "{bad}");
+        }
+    }
+
+    #[cfg(local_model)]
+    #[test]
+    #[ignore = "requires an available on-device model"]
+    fn local_model_suggests_a_title() {
+        i18n::init();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["Rechnung-April.pdf", "Rechnung-Mai.pdf"].map(|name| dir.path().join(name));
+        for file in &paths {
+            std::fs::write(file, []).unwrap();
+        }
+        let mut shelf = Shelf::default();
+        shelf.add(&paths);
+        let title = suggest(&file_names(&shelf)).expect("no usable local title");
+        println!("{} {title}", i18n::locale());
+    }
+}

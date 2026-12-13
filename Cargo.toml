@@ -6,7 +6,7 @@ rust-version = "1.100"
 license = "MIT"
 description = "A cross-platform desktop shelf for collecting, converting, compressing, and moving files."
 repository = "https://github.com/madebydaniz/readydrop"
-include = ["src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+include = ["build.rs", "src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
 dirs = "6"

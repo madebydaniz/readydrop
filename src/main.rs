@@ -3,6 +3,8 @@ mod history;
 mod i18n;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(local_model, test))]
+mod naming;
 mod preview;
 mod settings;
 mod shelf;
@@ -168,6 +170,7 @@ struct ShelfWindow {
     history_id: Option<uuid::Uuid>,
     settings: Settings,
     title: String,
+    title_task: Option<gpui::Task<()>>,
     editor: Option<settings::Editor>,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
@@ -202,6 +205,7 @@ impl ShelfWindow {
             history_id: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
+            title_task: None,
             editor: None,
             #[cfg(target_os = "macos")]
             options: None,
@@ -429,8 +433,11 @@ impl ShelfWindow {
     fn collect(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         self.editor = None;
+        let before = self.shelf.items.len();
         let skipped = self.shelf.add(paths);
-        self.refresh_title(window, cx);
+        if self.shelf.items.len() != before {
+            self.refresh_title(window, cx);
+        }
         if skipped > 0 {
             warn(window, cx, "add-failed", &counted("skipped", skipped));
         }
@@ -439,6 +446,8 @@ impl ShelfWindow {
 
     fn show_settings(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         self.menu_open = false;
+        // Keep the title stable while the name field is being edited.
+        self.title_task = None;
         let mut displayed = self.settings.clone();
         displayed.name = self.title.clone();
         #[cfg(target_os = "macos")]

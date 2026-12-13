@@ -90,12 +90,21 @@ impl ShelfWindow {
         }
     }
 
-    pub(super) fn refresh_title(&mut self, window: &mut Window, _cx: &App) {
+    pub(super) fn refresh_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.title_task = None;
         self.title = if self.settings.name.is_empty() {
+            #[cfg(local_model)]
+            if !self.shelf.items.is_empty() && !cfg!(test) {
+                self.title_task = Some(crate::naming::request(&self.shelf, window, cx));
+            }
             self.shelf.default_name()
         } else {
             self.settings.name.clone()
         };
+        self.sync_title(window, cx);
+    }
+
+    pub(super) fn sync_title(&mut self, window: &mut Window, _cx: &App) {
         window.set_window_title(&self.title);
         #[cfg(target_os = "macos")]
         crate::macos::menu::sync_pin(
@@ -137,8 +146,13 @@ impl ShelfWindow {
                 crate::macos::settings::keep_in_space(window, settings.own_space);
             }
         }
+        let renamed = self.settings.name != settings.name;
         self.settings = settings;
-        self.refresh_title(window, cx);
+        if renamed {
+            self.refresh_title(window, cx);
+        } else {
+            self.sync_title(window, cx);
+        }
         cx.notify();
     }
 }
