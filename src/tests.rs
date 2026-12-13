@@ -2,6 +2,26 @@ use super::*;
 use gpui::{FileDropEvent, TestAppContext, point};
 
 #[gpui::test]
+fn closing_an_empty_shelf_leaves_the_other_window_open(cx: &mut TestAppContext) {
+    let (other, _) = cx.add_window_view(ShelfWindow::new);
+    let (empty, window_cx) = cx.add_window_view(ShelfWindow::new);
+    window_cx.simulate_resize(panel_size(false));
+    drop(empty);
+    window_cx.simulate_click(point(px(22.), px(22.)), Default::default());
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let windows = cx.windows();
+        assert_eq!(windows.len(), 1);
+        assert_eq!(
+            windows[0]
+                .read(cx, |shelf: gpui::Entity<ShelfWindow>, _| shelf)
+                .unwrap(),
+            other
+        );
+    });
+}
+
+#[gpui::test]
 fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(ShelfWindow::new);
     cx.simulate_resize(panel_size(false));

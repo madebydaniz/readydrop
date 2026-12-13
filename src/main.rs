@@ -454,7 +454,7 @@ impl ShelfWindow {
                     .absolute()
                     .left(px(7.))
                     .top(px(7.))
-                    .on_click(|_, window, _| window.remove_window()),
+                    .on_click(|_, window, cx| close_shelf(window, cx)),
             );
 
         if let Some(item) = items.last() {
@@ -864,7 +864,7 @@ impl Render for ShelfWindow {
                     match key.key.as_str() {
                         "v" => this.perform(ShelfAction::Paste, window, cx),
                         "n" => cx.defer(open_shelf),
-                        "w" => window.remove_window(),
+                        "w" => close_shelf(window, cx),
                         "q" if key.modifiers.platform => cx.quit(),
                         _ => {}
                     }
@@ -900,6 +900,14 @@ impl Render for ShelfWindow {
                 el.child(editor.panel(cx))
             })
     }
+}
+
+#[cfg(target_os = "macos")]
+use macos::close as close_shelf;
+
+#[cfg(not(target_os = "macos"))]
+fn close_shelf(window: &mut Window, _: &App) {
+    window.remove_window();
 }
 
 fn open_shelf(cx: &mut App) {
