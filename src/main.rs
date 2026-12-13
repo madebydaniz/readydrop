@@ -35,6 +35,7 @@ const PANEL: u32 = if cfg!(target_os = "macos") {
     0xfafafac9
 };
 const GRID: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
+const HISTORY: &str = "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2";
 const STACK: &str = "M3 5h18v10H3zM6 19h12";
 const TRASH: &str = "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7";
 const PIN: &str = "M8 3h8m-7 0v7l-4 4v1h14v-1l-4-4V3m-3 12v6";
@@ -359,7 +360,7 @@ impl ShelfWindow {
                     .take(limit)
                     .enumerate()
                     .map(|(index, entry)| {
-                        row(("history", index).into(), entry.title.clone(), STACK).on_click(
+                        row(("history", index).into(), entry.title.clone(), HISTORY).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.menu_open = false;
                                 cx.defer(move |cx| history::reopen(index, cx));

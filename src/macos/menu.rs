@@ -5,7 +5,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
-    NSStatusBar, NSUserInterfaceLayoutDirection, NSVariableStatusItemLength, NSWorkspace,
+    NSStatusBar, NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
 };
 use objc2_foundation::{
     MainThreadMarker, NSData, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSObject,
@@ -38,6 +38,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     let symbol = match key {
         "quit" => "power",
         "pin" => "pin",
+        "history" => "clock.arrow.circlepath",
         "all-shelves" => "rectangle.stack",
         "clear-history" => "trash",
         "review" => "square.grid.2x2",
@@ -232,16 +233,14 @@ pub fn refresh_history(cx: &App) {
 
     let all = new_menu(mtm);
     let dates = history_dates(crate::i18n::locale());
-    let workspace = NSWorkspace::sharedWorkspace();
+    let icon = menu_symbol("history");
     for (index, entry) in entries.iter().enumerate() {
         let date = NSDate::dateWithTimeIntervalSince1970(entry.closed_at as f64);
         let subtitle = dates.stringFromDate(&date);
-        let icon = workspace.iconForFile(&NSString::from_str(&entry.paths[0].to_string_lossy()));
-        icon.setSize(NSSize::new(22., 22.));
         let row = || {
             let item = menu_item(&NSString::from_str(&entry.title), &status.history_target);
             item.setTag(index as isize + 1);
-            set_menu_image(&item, Some(&icon));
+            set_menu_image(&item, icon.as_deref());
             if objc2::available!(macos = 14.0) {
                 item.setSubtitle(Some(&subtitle));
             } else {
@@ -429,7 +428,14 @@ mod tests {
                 .into_iter()
                 .chain(super::ShelfAction::menu(false, true))
                 .map(|(_, key)| key);
-            for key in actions.chain(["new-shelf", "quit", "pin", "all-shelves", "clear-history"]) {
+            for key in actions.chain([
+                "new-shelf",
+                "quit",
+                "pin",
+                "history",
+                "all-shelves",
+                "clear-history",
+            ]) {
                 assert!(super::menu_symbol(key).is_some(), "{key}");
             }
         }
