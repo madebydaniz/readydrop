@@ -2,6 +2,8 @@ mod about;
 pub mod activation;
 mod apps;
 mod incoming;
+pub mod interaction;
+mod login;
 pub mod menu;
 mod preferences;
 pub mod settings;

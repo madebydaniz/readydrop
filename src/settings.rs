@@ -31,6 +31,16 @@ impl Settings {
     }
 }
 
+#[cfg(any(local_model, target_os = "macos"))]
+pub(super) fn smart_names(_cx: &App) -> bool {
+    #[cfg(target_os = "macos")]
+    return _cx
+        .try_global::<crate::macos::activation::Activation>()
+        .is_none_or(|p| p.interaction.smart_names);
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
 impl ShelfWindow {
     pub(super) fn pinned_shelves(&self, cx: &Context<Self>) -> Vec<impl IntoElement> {
         cx.windows()
@@ -97,7 +107,7 @@ impl ShelfWindow {
         }
         self.title = if self.settings.name.is_empty() {
             #[cfg(local_model)]
-            if !self.shelf.items.is_empty() && !cfg!(test) {
+            if !self.shelf.items.is_empty() && !cfg!(test) && smart_names(cx) {
                 self.title_task = Some(crate::naming::request(&self.shelf, window, cx));
             }
             self.shelf.default_name()

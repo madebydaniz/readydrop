@@ -1,3 +1,5 @@
+mod pages;
+
 use gpui::{
     Animation, AnimationExt, App, Context, Div, Entity, FocusHandle, FontWeight, Image,
     KeyDownEvent, PathPromptOptions, Stateful, Task, Transformation, Window, WindowAppearance, div,
@@ -37,13 +39,35 @@ pub(super) fn capture(binding: Binding, cx: &mut App) -> bool {
         .unwrap_or(false)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Activation,
+    Interaction,
+    General,
+}
+
+impl Page {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Activation => "activation",
+            Self::Interaction => "interactions",
+            Self::General => "general",
+        }
+    }
+}
+
 struct Preferences {
+    page: Page,
+    login: Option<bool>,
     focus: FocusHandle,
     logo: Arc<Image>,
     sheet: Option<Sheet>,
 }
 
 enum Sheet {
+    Actions,
+    Advanced,
+    Data,
     About(Entity<About>),
     Shortcuts {
         recording: Option<usize>,
@@ -93,7 +117,7 @@ fn picker<T: Copy + PartialEq + 'static>(
     id: &'static str,
     selected: T,
     choices: &'static [(T, &'static str)],
-    apply: fn(&mut Activation, T),
+    apply: impl Fn(&mut Activation, T) + Copy + 'static,
 ) -> Stateful<Div> {
     let label = choices
         .iter()
@@ -139,7 +163,7 @@ fn setting(
                 .flex_1()
                 .min_w_0()
                 .when(rtl(), |s| s.text_right())
-                .child(tr(label))
+                .child(menu::choice_label(label))
                 .when_some(help, |s, text| {
                     s.child(
                         div()
@@ -198,7 +222,16 @@ impl Preferences {
             let _ = handle.update(cx, |this, cx| this.dismiss(window, cx));
             false
         });
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() && this.page == Page::General {
+                this.login = super::login::enabled();
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
+            page: Page::Activation,
+            login: None,
             focus,
             logo: about::logo(),
             sheet: None,
@@ -271,6 +304,19 @@ impl Preferences {
         update: fn(&mut Activation, bool),
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        Self::switch(label, checked).on_click(cx.listener(move |_, _, _, cx| {
+            let prefs = cx.global_mut::<Activation>();
+            let was_smart = prefs.interaction.smart_names;
+            update(prefs, !checked);
+            prefs.save();
+            if was_smart != prefs.interaction.smart_names {
+                super::interaction::refresh_titles(cx);
+            }
+            cx.notify();
+        }))
+    }
+
+    fn switch(label: &'static str, checked: bool) -> Stateful<Div> {
         target(label)
             .aria_label(tr(label))
             .w(px(36.))
@@ -283,23 +329,19 @@ impl Preferences {
             .rounded_full()
             .when(checked, |s| s.justify_end().bg(rgb(0x087aff)))
             .child(div().rounded_full().h(px(13.)).w(px(20.)).bg(rgb(0xffffff)))
-            .on_click(cx.listener(move |_, _, _, cx| {
-                let prefs = cx.global_mut::<Activation>();
-                update(prefs, !checked);
-                prefs.save();
-                cx.notify();
-            }))
     }
 
-    fn content(&self, dark: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn group(dark: bool) -> Div {
+        div()
+            .bg(rgb(if dark { 0x353538 } else { 0xf2f2f3 }))
+            .rounded(px(12.))
+            .px(px(10.))
+            .mb(px(10.))
+    }
+
+    fn activation(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = cx.global::<Activation>();
-        let group = || {
-            div()
-                .bg(rgb(if dark { 0x353538 } else { 0xf2f2f3 }))
-                .rounded(px(12.))
-                .px(px(10.))
-                .mb(px(10.))
-        };
+        let group = || Self::group(dark);
         let options = |picker| divider().child(row().justify_end().h(px(42.)).child(picker));
         let shake = group()
             .child(setting(
@@ -392,23 +434,6 @@ impl Preferences {
             )))
             .child(divider().child(setting(IGNORED, "ignored-apps", None, ignored)));
         div()
-            .id("activation-scroll")
-            .min_w_0()
-            .flex_1()
-            .h_full()
-            .overflow_y_scroll()
-            .bg(rgb(if dark { 0x29292c } else { 0xfafafa }))
-            .px(px(20.))
-            .pt(px(31.))
-            .pb(px(10.))
-            .child(
-                div()
-                    .text_center()
-                    .text_size(px(19.))
-                    .line_height(px(24.))
-                    .font_weight(FontWeight::BOLD)
-                    .child(tr("activation")),
-            )
             .child(
                 div()
                     .text_center()
@@ -425,7 +450,34 @@ impl Preferences {
             .child(other)
     }
 
-    fn sidebar(&self, cx: &Context<Self>) -> Div {
+    fn content(&self, dark: bool, cx: &Context<Self>) -> Stateful<Div> {
+        div()
+            .id(self.page.title())
+            .min_w_0()
+            .flex_1()
+            .h_full()
+            .overflow_y_scroll()
+            .bg(rgb(if dark { 0x29292c } else { 0xfafafa }))
+            .px(px(20.))
+            .pt(px(31.))
+            .pb(px(10.))
+            .child(
+                div()
+                    .text_center()
+                    .text_size(px(19.))
+                    .line_height(px(24.))
+                    .font_weight(FontWeight::BOLD)
+                    .when(self.page != Page::Activation, |s| s.mb(px(22.)))
+                    .child(tr(self.page.title())),
+            )
+            .child(match self.page {
+                Page::Activation => self.activation(dark, cx),
+                Page::Interaction => self.interactions(dark, cx),
+                Page::General => self.general(dark, cx),
+            })
+    }
+
+    fn sidebar(&self, active: bool, cx: &Context<Self>) -> Div {
         let about = target("show-about")
             .aria_label(tr("about"))
             .mx(px(6.))
@@ -463,24 +515,25 @@ impl Preferences {
             .when(rtl(), |s| s.border_l_1())
             .when(!rtl(), |s| s.border_r_1())
             .border_color(rgba(0x88888844))
-            .child(
-                row()
-                    .gap(px(6.))
-                    .px(px(6.))
-                    .min_h(px(32.))
-                    .rounded(px(8.))
-                    .bg(rgba(0x88888830))
-                    .child(
-                        row()
-                            .flex_none()
-                            .size(px(20.))
-                            .rounded(px(5.))
-                            .bg(rgb(0x2bbe50))
-                            .justify_center()
-                            .child(icon(CURSOR, 16., 0xffffff)),
-                    )
-                    .child(div().flex_1().child(tr("activation"))),
-            )
+            .child(div().children([
+                (Page::Activation, CURSOR, 0x2bbe50),
+                (Page::Interaction, "M12 2v20M9 5H3v14h6m6 0h6V5h-6M6 12h2m8-1 2 3",0xb54ce1),
+                (Page::General, "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",0x96969c)
+            ].into_iter().enumerate().map(|(i,(page,path,color))| {
+                row().id(("page",i)).aria_label(tr(page.title()))
+                    .gap(px(6.)).px(px(6.)).min_h(px(32.)).rounded(px(8.))
+                    .cursor_pointer()
+                    .when(page == self.page,|s| s.bg(rgba(0x88888830)).when(active,|s| s.bg(rgb(0x087aff)).text_color(rgb(0xffffff)).font_weight(FontWeight::MEDIUM)))
+                    .when(page != self.page,|s| s.hover(|s| s.bg(rgba(0x88888818))))
+                    .child(row().flex_none().size(px(20.)).rounded(px(5.)).bg(rgb(color))
+                       .justify_center().child(icon(path,16.,0xffffff)))
+                    .child(div().flex_1().when(rtl(), |s| s.text_right()).child(tr(page.title())))
+                    .on_click(cx.listener(move |this,_,_,cx| {
+                        this.page = page;
+                        if page == Page::General { this.login = super::login::enabled(); }
+                        cx.notify();
+                    }))
+            })))
             .child(about)
     }
 
@@ -655,7 +708,11 @@ impl Preferences {
     }
 
     fn modal(sheet: &Sheet, background: u32, cx: &Context<Self>) -> Div {
+        let dark = background != 0xffffff;
         let (width, content) = match sheet {
+            Sheet::Actions => (500., Self::actions(dark, cx)),
+            Sheet::Advanced => (500., Self::advanced(dark, cx)),
+            Sheet::Data => (460., Self::data(dark, cx)),
             Sheet::About(about) => (400., div().h(px(520.)).child(about.clone())),
             Sheet::LoadingApps { .. } => (430., Self::applications(None, cx)),
             Sheet::Ignored(apps) => (430., Self::applications(Some(apps), cx)),
@@ -668,6 +725,18 @@ impl Preferences {
             .px(px(16.))
             .border_t_1()
             .border_color(rgba(0x88888838))
+            .when(matches!(sheet, Sheet::Actions), |s| {
+                s.child(
+                    pill("reset-actions", "restore-defaults").on_click(cx.listener(
+                        |_, _, _, cx| {
+                            let prefs = cx.global_mut::<Activation>();
+                            prefs.interaction.submenu.clear();
+                            prefs.save();
+                            cx.notify();
+                        },
+                    )),
+                )
+            })
             .when(matches!(sheet, Sheet::Ignored(_)), |s| {
                 s.child(
                     target("add-app")
@@ -762,7 +831,7 @@ impl Render for Preferences {
             .line_height(px(18.))
             .text_color(rgb(text))
             .bg(rgb(background))
-            .child(self.sidebar(cx))
+            .child(self.sidebar(window.is_window_active(), cx))
             .child(self.content(dark, cx))
             .when_some(self.sheet.as_ref(), |s, sheet| {
                 s.child(Self::modal(sheet, background, cx))
@@ -774,6 +843,27 @@ impl Render for Preferences {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, point};
+
+    #[gpui::test]
+    fn sidebar_opens_interactions_and_general_sheets(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Activation::default()));
+        let (preferences, panel) = cx.add_window_view(Preferences::new);
+        panel.simulate_resize(size(px(700.), px(600.)));
+        panel.simulate_click(point(px(78.), px(90.)), Default::default());
+        assert!(preferences.read_with(panel, |v, _| v.page == Page::Interaction));
+        panel.simulate_click(point(px(625.), px(218.)), Default::default());
+        assert!(preferences.read_with(panel, |v, _| matches!(v.sheet, Some(Sheet::Actions))));
+        panel.simulate_keystrokes("escape");
+        panel.simulate_click(point(px(630.), px(466.)), Default::default());
+        assert!(preferences.read_with(panel, |v, _| matches!(v.sheet, Some(Sheet::Advanced))));
+        panel.simulate_keystrokes("escape");
+        panel.simulate_click(point(px(86.), px(122.)), Default::default());
+        assert!(preferences.read_with(panel, |v, _| v.page == Page::General));
+        panel.simulate_click(point(px(630.), px(172.)), Default::default());
+        assert!(preferences.read_with(panel, |v, _| matches!(v.sheet, Some(Sheet::Data))));
+        panel.simulate_keystrokes("escape");
+        assert!(preferences.read_with(panel, |v, _| v.sheet.is_none() && v.page == Page::General));
+    }
 
     #[gpui::test]
     fn closing_the_app_picker_before_the_first_frame_cancels_loading(cx: &mut TestAppContext) {

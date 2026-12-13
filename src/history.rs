@@ -241,6 +241,11 @@ pub fn install(cx: &mut App, file: PathBuf) {
     .detach();
 }
 
+#[cfg(target_os = "macos")]
+pub fn file(cx: &App) -> Option<&std::path::Path> {
+    cx.try_global::<History>()?.file.as_deref()
+}
+
 pub fn entries(cx: &App) -> &[Arc<SavedShelf>] {
     cx.try_global::<History>()
         .map_or(&[], |history| &history.entries)

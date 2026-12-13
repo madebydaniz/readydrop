@@ -62,6 +62,8 @@ pub struct Activation {
     pub clipboard: Destination,
     pub ignored: BTreeMap<String, String>,
     pub shortcuts: Shortcuts,
+    pub interaction: super::interaction::Interaction,
+    pub language: String,
 }
 
 impl Default for Activation {
@@ -75,6 +77,8 @@ impl Default for Activation {
             clipboard: Destination::New,
             ignored: BTreeMap::new(),
             shortcuts: Shortcuts::default(),
+            interaction: Default::default(),
+            language: String::new(),
         }
     }
 }
@@ -82,6 +86,13 @@ impl Default for Activation {
 impl Global for Activation {}
 
 impl Activation {
+    pub fn load() -> Self {
+        NSUserDefaults::standardUserDefaults()
+            .stringForKey(ns_string!("ReadyDropActivation"))
+            .and_then(|s| serde_json::from_str(&s.to_string()).ok())
+            .unwrap_or_default()
+    }
+
     pub fn save(&self) {
         let json = serde_json::to_string(self).expect("serializable activation settings");
         // NSString is a property list value.
@@ -99,10 +110,7 @@ impl Activation {
 }
 
 pub fn install(cx: &mut App) {
-    let mut settings: Activation = NSUserDefaults::standardUserDefaults()
-        .stringForKey(ns_string!("ReadyDropActivation"))
-        .and_then(|s| serde_json::from_str(&s.to_string()).ok())
-        .unwrap_or_default();
+    let mut settings = Activation::load();
     super::shortcuts::install(&mut settings.shortcuts, cx);
     cx.set_global(settings);
     let app = cx.to_async();

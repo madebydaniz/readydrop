@@ -148,6 +148,12 @@ pub struct Popover {
     _target: Retained<ReadyDropSettingsTarget>,
 }
 
+impl Popover {
+    pub fn is_shown(&self) -> bool {
+        self.popover.isShown()
+    }
+}
+
 impl Drop for Popover {
     fn drop(&mut self) {
         self.popover.close();

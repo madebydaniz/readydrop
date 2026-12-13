@@ -67,6 +67,12 @@ pub fn system_locale() -> &'static str {
 }
 
 pub fn init() {
+    #[cfg(target_os = "macos")]
+    let catalog = resolve(
+        std::iter::once(crate::macos::activation::Activation::load().language)
+            .chain(sys_locale::get_locales()),
+    );
+    #[cfg(not(target_os = "macos"))]
     let catalog = resolve(sys_locale::get_locales());
     if catalog.0 != "en" {
         LOCAL.get_or_init(|| (catalog.0, bundle(catalog)));
