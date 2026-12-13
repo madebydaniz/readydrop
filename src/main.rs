@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod macos;
 mod preview;
 mod shelf;
 #[cfg(test)]
@@ -16,10 +18,19 @@ use preview::{icon, preview, stack};
 use shelf::{Item, Shelf};
 use transfer::{Batch, draggable};
 
+const RADIUS: f32 = 23.;
 const BLUE: u32 = 0x1675e5;
-const MUTED: u32 = 0x69696e;
-const INK: u32 = 0x333337;
-const PANEL: u32 = 0xfafafaf7;
+const MUTED: u32 = 0x47474b;
+const INK: u32 = 0x202023;
+fn panel_color(expanded: bool) -> u32 {
+    if !cfg!(target_os = "macos") {
+        0xfafafaeb
+    } else if expanded {
+        0xfafafab8
+    } else {
+        0xf4f4f67a
+    }
+}
 const CHEVRON: &str = "m9 6 6 6-6 6";
 
 fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
@@ -95,6 +106,8 @@ struct ShelfWindow {
     menu_open: bool,
     hovered: bool,
     focus: FocusHandle,
+    #[cfg(target_os = "macos")]
+    transition: Option<macos::Transition>,
 }
 
 impl ShelfWindow {
@@ -115,6 +128,8 @@ impl ShelfWindow {
             menu_open: false,
             hovered: false,
             focus,
+            #[cfg(target_os = "macos")]
+            transition: macos::Transition::new(window, panel_size(false), true),
         }
     }
 
@@ -202,7 +217,16 @@ impl ShelfWindow {
         for item in &mut self.shelf.items {
             item.selected = false;
         }
-        window.resize(panel_size(self.expanded));
+        let size = panel_size(self.expanded);
+        #[cfg(target_os = "macos")]
+        {
+            self.transition = macos::Transition::new(window, size, false);
+            if self.transition.is_some() {
+                cx.notify();
+                return;
+            }
+        }
+        window.resize(size);
         cx.notify();
     }
 
@@ -249,6 +273,7 @@ impl ShelfWindow {
 
     fn compact(&self, cx: &Context<Self>) -> Div {
         let items = &self.shelf.items;
+        let hovered = self.hovered;
         let grip = div()
             .absolute()
             .top(px(5.))
@@ -263,10 +288,7 @@ impl ShelfWindow {
                     "hide-grip"
                 },
                 motion(155),
-                {
-                    let hovered = self.hovered;
-                    move |el, t| el.opacity(if hovered { t } else { 1. - t })
-                },
+                move |el, t| el.opacity(if hovered { t } else { 1. - t }),
             );
         let panel = div()
             .size_full()
@@ -339,7 +361,16 @@ impl ShelfWindow {
                         .text_color(rgb(MUTED))
                         .text_size(px(12.))
                         .child("Choose files…")
-                        .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)))
+                        .with_animation(
+                            if hovered {
+                                "show-picker"
+                            } else {
+                                "hide-picker"
+                            },
+                            motion(155),
+                            move |el, t| el.opacity(if hovered { t } else { 1. - t }),
+                        ),
                 )
         }
     }
@@ -550,8 +581,17 @@ impl ShelfWindow {
 }
 
 impl Render for ShelfWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = if self.expanded {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        let previous = macos::Transition::previous_opacity(&mut self.transition, _window, cx);
+        #[cfg(not(target_os = "macos"))]
+        let previous: Option<f32> = None;
+        let expanded = if previous.is_some() && !self.shelf.items.is_empty() {
+            !self.expanded
+        } else {
+            self.expanded
+        };
+        let content = if expanded {
             self.expanded(cx)
         } else {
             self.compact(cx)
@@ -559,10 +599,13 @@ impl Render for ShelfWindow {
         div()
             .id("shelf")
             .track_focus(&self.focus)
+            .flex()
+            .items_center()
+            .justify_center()
             .size_full()
-            .rounded(px(23.))
+            .rounded(px(RADIUS))
             .overflow_hidden()
-            .bg(rgba(PANEL))
+            .bg(rgba(panel_color(expanded)))
             .border_1()
             .border_color(rgba(0x0000002a))
             .text_color(rgb(INK))
@@ -604,19 +647,36 @@ impl Render for ShelfWindow {
             }))
             .child(
                 content
+                    .when_some(previous, |s, _| {
+                        let size = panel_size(expanded);
+                        s.flex_none().w(size.width - px(2.)).h(size.height - px(2.))
+                    })
                     .drag_over::<Batch>(|s, _, _, _| s.opacity(0.25))
                     .with_animation(
-                        if self.expanded { "expand" } else { "compact" },
-                        motion(190),
-                        |el, t| el.opacity(t).top(px(5. * (1. - t))),
+                        if expanded { "expand" } else { "compact" },
+                        motion(170),
+                        move |el, t| el.opacity(previous.unwrap_or(t)),
                     ),
             )
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(22.))
+                    .rounded(px(RADIUS - 1.))
                     .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(rgb(BLUE))),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(RADIUS - 1.))
+                    .border_2()
+                    .border_color(rgb(BLUE))
+                    .with_animation(
+                        "opening",
+                        Animation::new(Duration::from_millis(780)),
+                        |el, t| el.opacity(0.68 * ((1. - t) * 3.).min(1.)),
+                    ),
             )
             .when(self.menu_open, |el| el.child(self.menu(cx)))
     }
@@ -630,7 +690,11 @@ fn main() {
             kind: WindowKind::PopUp,
             titlebar: None,
             app_owns_titlebar_drag: true,
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: if cfg!(target_os = "macos") {
+                WindowBackgroundAppearance::Blurred
+            } else {
+                WindowBackgroundAppearance::Transparent
+            },
             is_resizable: false,
             is_minimizable: false,
             app_id: Some("com.madebydaniz.readydrop".into()),
@@ -639,6 +703,8 @@ fn main() {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.open_window(options, |window, cx| {
             window.set_window_title("ReadyDrop");
+            #[cfg(target_os = "macos")]
+            macos::prepare(window);
             cx.new(|cx| ShelfWindow::new(window, cx))
         })
         .detach_and_log_err(cx);
