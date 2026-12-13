@@ -1,0 +1,100 @@
+use gpui::{
+    AnyElement, FontWeight, ObjectFit, StyledImage, div, img, prelude::*, px, rgb, rgba, svg,
+};
+
+use crate::shelf::Item;
+
+pub fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
+    let source = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+    );
+    svg()
+        .size(px(size))
+        .text_color(rgb(color))
+        .data(source.as_bytes())
+}
+
+pub fn preview(item: &Item, side: f32) -> AnyElement {
+    if item.directory {
+        return svg().size(px(side)).text_color(rgb(0x2989e4))
+            .data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M1 7V5a2 2 0 0 1 2-2h6l2 2h10a2 2 0 0 1 2 2zM1 8h22v11a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"/></svg>"#)
+            .into_any_element();
+    }
+
+    let ext = item
+        .path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let image = matches!(ext.as_str(), "PNG" | "JPG" | "JPEG" | "WEBP" | "BMP");
+    let color = match ext.as_str() {
+        "PDF" => 0xe25748,
+        "ZIP" | "RAR" | "7Z" | "GZ" | "TAR" => 0xe59021,
+        "MOV" | "MP4" | "MKV" | "MP3" | "WAV" => 0x855bd9,
+        "CSV" | "XLS" | "XLSX" => 0x209966,
+        _ => 0x377ce5,
+    };
+    let label = if ext.is_empty() || ext.len() > 5 {
+        "FILE".to_owned()
+    } else {
+        ext
+    };
+    let document = move || {
+        div()
+            .w(px(side * 0.76))
+            .h(px(side))
+            .rounded(px(side * 0.10))
+            .bg(rgb(0xffffff))
+            .shadow_sm()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(side * 0.08))
+            .child(
+                div()
+                    .w(px(side * 0.48))
+                    .h(px(side * 0.06))
+                    .rounded_full()
+                    .bg(rgb(0xc8d4e2)),
+            )
+            .child(
+                div()
+                    .w(px(side * 0.48))
+                    .h(px(side * 0.06))
+                    .rounded_full()
+                    .bg(rgb(0xc8d4e2)),
+            )
+            .child(
+                div()
+                    .mt(px(side * 0.06))
+                    .rounded(px(side * 0.045))
+                    .px(px(side * 0.055))
+                    .bg(rgb(color))
+                    .text_color(rgb(0xffffff))
+                    .text_size(px(side * 0.17))
+                    .font_weight(FontWeight::BOLD)
+                    .child(label.clone()),
+            )
+            .into_any_element()
+    };
+    if image {
+        return div()
+            .size(px(side))
+            .rounded(px(7.))
+            .shadow_sm()
+            .overflow_hidden()
+            .border_2()
+            .border_color(rgba(0xffffffeb))
+            .child(
+                img(item.path.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .with_loading(document.clone())
+                    .with_fallback(document),
+            )
+            .into_any_element();
+    }
+    document()
+}
