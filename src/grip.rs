@@ -2,92 +2,94 @@ use std::{f32::consts::TAU, time::Instant};
 
 use gpui::{Context, Window, div, prelude::*, px, rgb};
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum State {
+    #[default]
+    Hidden,
+    Hover,
+    Pressed,
+    Dragging,
+}
+
+impl State {
+    fn opacity(self, seconds: f32, reduced: bool) -> f32 {
+        let pulse = if reduced {
+            0.
+        } else {
+            (1. - (seconds * TAU / 1.8).cos()) / 2.
+        };
+        match self {
+            Self::Hidden => 0.,
+            Self::Hover => 0.30 + 0.10 * pulse,
+            Self::Pressed => 0.60,
+            Self::Dragging => 0.60 + 0.20 * pulse,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Grip {
     hovered: bool,
-    held: bool,
-    pressed: Option<Instant>,
-    moved: Option<Instant>,
-    started: Option<Instant>,
-    frame: Option<Instant>,
-    opacity: f32,
-    width: f32,
+    state: State,
+    since: Option<Instant>,
+    from: f32,
 }
 
 impl Grip {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_bounds(window, |grip, _, cx| {
-            if grip.held {
-                grip.moved = Some(Instant::now());
-                cx.notify();
+            if grip.state == State::Pressed {
+                grip.set_state(State::Dragging, cx);
             }
         })
         .detach();
         Self::default()
     }
 
-    pub fn hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        self.hovered = hovered;
-        cx.notify();
-    }
-
-    pub fn press(&mut self, cx: &mut Context<Self>) {
-        self.pressed = Some(Instant::now());
-        self.held = true;
-        cx.notify();
-    }
-
-    pub fn release(&mut self, cx: &mut Context<Self>) {
-        if self.held {
-            self.held = false;
+    fn set_state(&mut self, state: State, cx: &mut Context<Self>) {
+        if state != self.state {
+            let now = Instant::now();
+            self.from = self.opacity(now, cx.reduce_motion());
+            self.state = state;
+            self.since = Some(now);
             cx.notify();
         }
     }
 
-    fn advance(&mut self, now: Instant, reduced: bool) -> bool {
-        let recent =
-            |instant: Option<Instant>| instant.is_some_and(|t| (now - t).as_millis() < 240);
-        let moving = recent(self.moved);
-        let pressed = self.held || recent(self.pressed) || moving;
-        let visible = pressed || self.hovered;
-        if !visible && self.opacity < 0.003 {
-            *self = Self::default();
-            return false;
+    fn opacity(&self, now: Instant, reduced: bool) -> f32 {
+        let elapsed = self.since.map_or(0., |since| (now - since).as_secs_f32());
+        let target = self.state.opacity(elapsed, reduced);
+        if reduced || self.held() {
+            return target;
         }
-        let start = *self.started.get_or_insert(now);
-        let pulse = if reduced {
-            0.
-        } else {
-            ((now - start).as_secs_f32() * TAU / 1.8).sin()
-        };
-        let opacity = if pressed {
-            0.90 + 0.08 * pulse
-        } else if self.hovered {
-            0.30 + 0.08 * pulse
-        } else {
-            0.
-        };
-        let width = if moving {
-            46. + 6. * pulse
-        } else if pressed {
-            35.
-        } else if self.hovered {
-            24.
-        } else {
-            12.
-        };
-        let dt = self
-            .frame
-            .replace(now)
-            .map_or(1. / 60., |last| (now - last).as_secs_f32());
-        let factor = if reduced {
-            1.
-        } else {
-            1. - (-dt * if pressed { 20. } else { 13. }).exp()
-        };
-        self.opacity += (opacity - self.opacity) * factor;
-        self.width += (width - self.width) * factor;
-        !reduced || (!self.held && pressed) || moving
+        let fade = (elapsed / 0.15).min(1.);
+        self.from + (target - self.from) * fade * fade * (3. - 2. * fade)
+    }
+
+    fn held(&self) -> bool {
+        matches!(self.state, State::Pressed | State::Dragging)
+    }
+
+    pub fn hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.hovered = hovered;
+        if !self.held() {
+            self.release(cx);
+        }
+    }
+
+    pub fn press(&mut self, cx: &mut Context<Self>) {
+        self.set_state(State::Pressed, cx);
+    }
+
+    pub fn release(&mut self, cx: &mut Context<Self>) {
+        self.set_state(
+            if self.hovered {
+                State::Hover
+            } else {
+                State::Hidden
+            },
+            cx,
+        );
     }
 }
 
@@ -95,20 +97,28 @@ impl Render for Grip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // AppKit can consume mouse-up when it takes over a native window move.
         #[cfg(target_os = "macos")]
-        if self.held && objc2_app_kit::NSEvent::pressedMouseButtons() & 1 == 0 {
-            self.held = false;
+        if self.held() && objc2_app_kit::NSEvent::pressedMouseButtons() & 1 == 0 {
+            self.release(cx);
         }
-        if self.advance(Instant::now(), cx.reduce_motion()) {
+        let now = Instant::now();
+        let opacity = self.opacity(now, cx.reduce_motion());
+        let fading = self
+            .since
+            .is_some_and(|start| (now - start).as_millis() < 150);
+        let looping = matches!(self.state, State::Hover | State::Dragging);
+        if (!cx.reduce_motion() && (looping || fading))
+            || (cfg!(target_os = "macos") && self.held())
+        {
             window.request_animation_frame();
         }
         div()
             .absolute()
             .top(px(5.))
-            .w(px(self.width))
+            .w(px(24.))
             .h(px(4.))
             .rounded_full()
             .bg(rgb(0x26262a))
-            .opacity(self.opacity)
+            .opacity(opacity)
     }
 }
 
@@ -117,44 +127,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pulses_on_hover_brightens_on_press_and_stretches_during_movement() {
-        let start = Instant::now();
-        let at = |ms| start + std::time::Duration::from_millis(ms);
-        let mut grip = Grip {
-            hovered: true,
-            ..Default::default()
-        };
-        for ms in 0..=1800 {
-            grip.advance(at(ms), false);
-            if ms == 450 {
-                assert!(grip.opacity > 0.35);
-            }
-            if ms == 1350 {
-                assert!(grip.opacity < 0.25);
+    fn only_hover_and_drag_pulse_and_each_returns_to_its_start() {
+        for (state, low, high) in [
+            (State::Hidden, 0., 0.),
+            (State::Hover, 0.30, 0.40),
+            (State::Pressed, 0.60, 0.60),
+            (State::Dragging, 0.60, 0.80),
+        ] {
+            for (seconds, expected) in [(0., low), (0.9, high), (1.8, low), (2.7, high)] {
+                assert!((state.opacity(seconds, false) - expected).abs() < 0.001);
+                assert_eq!(state.opacity(seconds, true), low);
             }
         }
-        assert!((0.2..0.4).contains(&grip.opacity));
-        grip.held = true;
-        grip.advance(at(2000), false);
-        assert!(grip.opacity > 0.8);
-        let width = grip.width;
-        grip.moved = Some(at(2100));
-        grip.advance(at(2200), false);
-        assert!(grip.width > width);
-        grip.held = false;
-        grip.hovered = false;
-        grip.advance(at(3100), false);
-        assert!(!grip.advance(at(3200), false));
-        assert_eq!(grip.opacity, 0.);
     }
 
     #[test]
-    fn reduced_motion_uses_a_static_indicator() {
-        let mut grip = Grip {
-            hovered: true,
+    fn even_a_short_press_is_visible_at_full_press_opacity() {
+        let now = Instant::now();
+        let grip = Grip {
+            state: State::Pressed,
+            since: Some(now),
+            from: 0.3,
             ..Default::default()
         };
-        assert!(!grip.advance(Instant::now(), true));
-        assert_eq!(grip.opacity, 0.3);
+        assert_eq!(grip.opacity(now, false), 0.6);
+    }
+
+    #[test]
+    fn release_fades_back_to_hover_without_a_jump() {
+        let now = Instant::now();
+        let grip = Grip {
+            state: State::Hover,
+            since: Some(now),
+            from: 0.8,
+            ..Default::default()
+        };
+        assert_eq!(grip.opacity(now, false), 0.8);
+        let midway = grip.opacity(now + std::time::Duration::from_millis(75), false);
+        assert!((0.5..0.6).contains(&midway));
+        assert_eq!(grip.opacity(now, true), 0.3);
     }
 }
