@@ -961,7 +961,11 @@ fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
 
 fn main() {
     i18n::init();
-    let app = gpui_platform::application();
+    let platform = gpui_platform::current_platform(false);
+    #[cfg(target_os = "macos")]
+    platform.set_activation_policy(gpui::ActivationPolicy::Accessory);
+    let app = gpui::Application::with_platform(platform);
+    #[cfg(not(target_os = "macos"))]
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {
             open_shelf(cx);
@@ -971,7 +975,10 @@ fn main() {
         history::install(cx);
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
-        open_shelf(cx);
-        cx.activate(true);
+        #[cfg(not(target_os = "macos"))]
+        {
+            open_shelf(cx);
+            cx.activate(true);
+        }
     });
 }
