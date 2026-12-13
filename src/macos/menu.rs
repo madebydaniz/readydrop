@@ -3,7 +3,7 @@ use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::R
 use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength};
 use objc2_foundation::{MainThreadMarker, NSObject, NSPoint, NSString, ns_string};
 
-use crate::{ShelfAction, ShelfWindow, open_shelf};
+use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -84,14 +84,19 @@ pub fn install(cx: &App) {
     .detach();
 }
 
-pub fn popup(empty: bool, window: &Window, cx: &mut Context<ShelfWindow>) -> bool {
+pub fn popup(
+    shelf: &Shelf,
+    expanded: bool,
+    window: &Window,
+    cx: &mut Context<ShelfWindow>,
+) -> bool {
     let Some(view) = super::view(window) else {
         return false;
     };
     let view = view.retain();
     let app = window.to_async(cx);
     let this = cx.weak_entity();
-    let choices: Vec<_> = ShelfAction::menu(empty).collect();
+    let choices = ShelfAction::menu(shelf.items.is_empty(), expanded);
     let labels: Vec<_> = choices.iter().map(|(_, label)| *label).collect();
     let (menu, target) = menu(view.mtm(), labels, move |index| {
         if let Some(&(action, _)) = choices.get(index) {
@@ -104,6 +109,20 @@ pub fn popup(empty: bool, window: &Window, cx: &mut Context<ShelfWindow>) -> boo
             .detach();
         }
     });
+    if expanded {
+        if let Some((index, _)) = Sort::OPTIONS
+            .iter()
+            .enumerate()
+            .find(|(_, (sort, _))| *sort == shelf.sort)
+            && let Some(item) = menu.itemAtIndex(index as isize)
+        {
+            item.setState(1);
+        }
+        if objc2::available!(macos = 14.0) {
+            let title = NSMenuItem::sectionHeaderWithTitle(ns_string!("Sort by"), view.mtm());
+            menu.insertItem_atIndex(&title, 0);
+        }
+    }
     // NSMenu runs a nested event loop. Open it after the current GPUI update ends.
     cx.foreground_executor()
         .spawn(async move {
@@ -113,7 +132,7 @@ pub fn popup(empty: bool, window: &Window, cx: &mut Context<ShelfWindow>) -> boo
             } else {
                 size.height - 38.
             };
-            let anchor = NSPoint::new(size.width - 39., y);
+            let anchor = NSPoint::new(size.width - if expanded { 164. } else { 39. }, y);
             menu.popUpMenuPositioningItem_atLocation_inView(None, anchor, Some(&view));
             drop(target);
         })

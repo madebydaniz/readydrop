@@ -36,6 +36,16 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     cx.simulate_click(point(px(99.), px(182.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.expanded));
     cx.simulate_resize(panel_size(true));
+    cx.simulate_click(point(px(298.), px(26.)), Default::default());
+    assert!(view.read_with(cx, |view, _| view.menu_open));
+    cx.simulate_click(point(px(295.), px(145.)), Default::default());
+    assert!(
+        view.read_with(cx, |view, _| view.shelf.sort == Sort::NameDescending
+            && !view.menu_open)
+    );
+    cx.simulate_click(point(px(298.), px(26.)), Default::default());
+    cx.simulate_click(point(px(295.), px(84.)), Default::default());
+    assert!(view.read_with(cx, |view, _| view.shelf.sort == Sort::Added));
     cx.simulate_click(point(px(78.), px(70.)), Default::default());
     cx.simulate_click(point(px(340.), px(27.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.grid));

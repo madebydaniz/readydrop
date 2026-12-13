@@ -17,7 +17,7 @@ use gpui::{
 };
 use grip::Grip;
 use preview::{blurred, icon, preview, stack};
-use shelf::{Item, Shelf};
+use shelf::{Item, Shelf, Sort, file_size};
 use transfer::{Batch, draggable};
 
 const RADIUS: f32 = 23.;
@@ -81,10 +81,17 @@ enum ShelfAction {
     Review,
     Paste,
     Clear,
+    Sort(Sort),
 }
 
 impl ShelfAction {
-    fn menu(empty: bool) -> impl Iterator<Item = (Self, &'static str)> {
+    fn menu(empty: bool, expanded: bool) -> Vec<(Self, &'static str)> {
+        if expanded {
+            return Sort::OPTIONS
+                .into_iter()
+                .map(|(sort, label)| (Self::Sort(sort), label))
+                .collect();
+        }
         [
             (Self::Review, "Review items"),
             (Self::Paste, "Paste files"),
@@ -92,6 +99,7 @@ impl ShelfAction {
         ]
         .into_iter()
         .filter(move |(action, _)| !empty || matches!(action, Self::Paste))
+        .collect()
     }
 }
 
@@ -134,6 +142,7 @@ impl ShelfWindow {
     fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         match action {
+            ShelfAction::Sort(sort) => self.shelf.sort_by(sort),
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
                 let paths = cx.read_from_clipboard().and_then(|item| {
@@ -165,7 +174,7 @@ impl ShelfWindow {
 
     fn show_menu(&mut self, _window: &Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if macos::menu::popup(self.shelf.items.is_empty(), _window, cx) {
+        if macos::menu::popup(&self.shelf, self.expanded, _window, cx) {
             return;
         }
         self.menu_open = !self.menu_open;
@@ -173,34 +182,45 @@ impl ShelfWindow {
     }
 
     fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
-        let menu =
-            target("actions")
-                .absolute()
-                .right(px(7.))
-                .top(px(41.))
-                .w(px(166.))
-                .p_1()
-                .rounded(px(13.))
-                .bg(rgb(0xffffff))
-                .shadow_lg()
-                .border_1()
-                .border_color(rgba(0x00000014))
-                .children(
-                    ShelfAction::menu(self.shelf.items.is_empty()).map(|(action, label)| {
-                        target(label)
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .h(px(30.))
-                            .px_2()
-                            .rounded(px(8.))
-                            .hover(|s| s.bg(rgb(BLUE)).text_color(rgb(0xffffff)))
-                            .child(label)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.perform(action, window, cx)
-                            }))
-                    }),
-                );
+        let choices = ShelfAction::menu(self.shelf.items.is_empty(), self.expanded);
+        let rows = choices.into_iter().map(|(action, label)| {
+            let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);
+            target(label)
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .h(px(30.))
+                .px_2()
+                .rounded(px(8.))
+                .hover(|s| s.bg(rgb(BLUE)).text_color(rgb(0xffffff)))
+                .when(self.expanded, |s| {
+                    s.child(div().w(px(20.)).child(if checked { "✓" } else { "" }))
+                })
+                .child(label)
+                .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
+        });
+        let menu = target("actions")
+            .absolute()
+            .right(px(7.))
+            .w(px(if self.expanded { 188. } else { 166. }))
+            .p_1()
+            .rounded(px(13.))
+            .bg(rgb(0xffffff))
+            .shadow_lg()
+            .border_1()
+            .border_color(rgba(0x00000014))
+            .when(self.expanded, |el| {
+                el.child(
+                    div()
+                        .pl(px(28.))
+                        .py_1()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(MUTED))
+                        .child("Sort by"),
+                )
+            })
+            .children(rows);
         div()
             .absolute()
             .inset_0()
@@ -219,6 +239,7 @@ impl ShelfWindow {
     }
 
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_open = false;
         self.expanded = !self.expanded;
         for item in &mut self.shelf.items {
             item.selected = false;
@@ -373,6 +394,15 @@ impl ShelfWindow {
                         )
                     }),
             )
+            .when(!self.grid && !dragging, |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.))
+                        .text_color(rgb(MUTED))
+                        .child(item.bytes.map(file_size).unwrap_or_else(|| "Folder".into())),
+                )
+            })
             .when(item.selected && !self.grid, |s| {
                 s.child(
                     div()
@@ -442,9 +472,26 @@ impl ShelfWindow {
             .child(
                 div()
                     .flex_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(14.))
-                    .child(count_label(count)),
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(14.))
+                            .child(count_label(count)),
+                    )
+                    .when_some(self.shelf.total_size(), |el, bytes| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child(file_size(bytes)),
+                        )
+                    }),
+            )
+            .child(
+                control("Sort by", "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4")
+                    .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
             )
             .child(modes);
         let entries = div()
