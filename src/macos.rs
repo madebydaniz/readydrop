@@ -1,10 +1,18 @@
+mod about;
+pub mod activation;
+mod apps;
 mod incoming;
 pub mod menu;
+mod preferences;
 pub mod settings;
+mod shortcuts;
 
 use std::time::Instant;
 
-use gpui::{App, Pixels, Size, Window};
+use gpui::{
+    App, AppContext, Bounds, Context, Pixels, Render, Size, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, prelude::*,
+};
 use objc2_app_kit::{NSView, NSVisualEffectView, NSWindowStyleMask};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use objc2_quartz_core::CATransaction;
@@ -19,6 +27,45 @@ pub fn view(window: &Window) -> Option<&NSView> {
     Some(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
 }
 
+fn open_panel<T: Render>(
+    cx: &mut App,
+    size: Size<Pixels>,
+    build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
+) {
+    cx.activate(true);
+    if let Some(window) = cx
+        .windows()
+        .into_iter()
+        .find(|w| w.downcast::<T>().is_some())
+    {
+        let _ = window.update(cx, |_, window, _| window.activate_window());
+        return;
+    }
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("ReadyDrop".into()),
+            appears_transparent: true,
+            ..Default::default()
+        }),
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    };
+    cx.open_window(options, move |window, cx| {
+        handle_close(window, cx);
+        cx.new(|cx| build(window, cx))
+    })
+    .detach_and_log_err(cx);
+}
+
+fn handle_close(window: &Window, cx: &App) {
+    window.on_window_should_close(cx, |window, cx| {
+        close(window, cx);
+        false
+    });
+}
+
 pub fn prepare(window: &Window, cx: &App) {
     let Some(view) = view(window) else {
         return;
@@ -26,10 +73,7 @@ pub fn prepare(window: &Window, cx: &App) {
     let Some(native) = view.window() else {
         return;
     };
-    window.on_window_should_close(cx, |window, cx| {
-        close(window, cx);
-        false
-    });
+    handle_close(window, cx);
     // GPUI's titlebar-less panel still has a native title frame with a second corner radius.
     native.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
     if let Some(content) = native.contentView() {

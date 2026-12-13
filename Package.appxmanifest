@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         xmlns:systemai="http://schemas.microsoft.com/appx/manifest/systemai/windows10"
+         IgnorableNamespaces="uap rescap systemai">
+  <Identity Name="Madebydaniz.ReadyDrop" Publisher="CN=madebydaniz" Version="0.1.0.0" />
+  <Properties>
+    <DisplayName>ReadyDrop</DisplayName>
+    <PublisherDisplayName>madebydaniz</PublisherDisplayName>
+    <Logo>assets\readydrop.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+    <PackageDependency Name="Microsoft.WindowsAppRuntime.2" MinVersion="2.7.2.0"
+                       Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+  </Resources>
+  <Applications>
+    <Application Id="ReadyDrop" Executable="readydrop.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="ReadyDrop" Description="ReadyDrop"
+                          Square150x150Logo="assets\readydrop.png" Square44x44Logo="assets\readydrop.png"
+                          BackgroundColor="transparent" />
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <systemai:Capability Name="systemAIModels" />
+  </Capabilities>
+</Package>

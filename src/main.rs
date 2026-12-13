@@ -1,8 +1,12 @@
 mod grip;
 mod history;
 mod i18n;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(local_model, test))]
+mod naming;
 mod preview;
 mod settings;
 mod shelf;
@@ -10,7 +14,12 @@ mod shelf;
 mod tests;
 mod transfer;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    fs::{self, File, TryLockError},
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardEntry, Context, Div, ElementId, ExternalPaths,
@@ -20,7 +29,7 @@ use gpui::{
 };
 use grip::Grip;
 use i18n::{counted, tr};
-use preview::{blurred, icon, preview, stack};
+use preview::{blurred, icon, stack};
 use settings::Settings;
 use shelf::{Item, Shelf, Sort, file_size};
 use transfer::{Batch, draggable};
@@ -54,6 +63,23 @@ fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
         &[tr("ok").as_str()],
         cx,
     ));
+}
+
+fn clipboard_files(cx: &App) -> Option<ExternalPaths> {
+    #[cfg(target_os = "linux")]
+    if matches!(cx.compositor_name(), "X11" | "Wayland")
+        && let Some(paths) = linux::x11_clipboard()
+    {
+        return Some(paths);
+    }
+    cx.read_from_clipboard()?
+        .into_entries()
+        .find_map(|entry| match entry {
+            ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
+            #[cfg(target_os = "linux")]
+            ClipboardEntry::String(value) => linux::file_uris(value.text.lines()),
+            _ => None,
+        })
 }
 
 fn panel_size(expanded: bool) -> Size<Pixels> {
@@ -149,11 +175,29 @@ impl ShelfAction {
     }
 }
 
+struct MissingTooltip;
+
+impl Render for MissingTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded(px(7.))
+            .shadow_md()
+            .px_2()
+            .py_1()
+            .bg(rgb(INK))
+            .text_color(rgb(0xffffff))
+            .text_size(px(12.))
+            .child(tr("missing"))
+    }
+}
+
 struct ShelfWindow {
     shelf: Shelf,
-    history_id: Option<uuid::Uuid>,
+    history_id: uuid::Uuid,
+    scan_task: Option<gpui::Task<()>>,
     settings: Settings,
     title: String,
+    title_task: Option<gpui::Task<()>>,
     editor: Option<settings::Editor>,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
@@ -185,9 +229,11 @@ impl ShelfWindow {
         .detach();
         Self {
             shelf: Shelf::default(),
-            history_id: None,
+            history_id: uuid::Uuid::new_v4(),
+            scan_task: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
+            title_task: None,
             editor: None,
             #[cfg(target_os = "macos")]
             options: None,
@@ -206,20 +252,57 @@ impl ShelfWindow {
     }
 
     fn restore(&mut self, saved: history::SavedShelf, window: &mut Window, cx: &mut Context<Self>) {
-        self.shelf.sort = saved.sort;
+        self.history_id = saved.id;
         self.grid = saved.grid;
-        self.collect(&saved.paths, window, cx);
-        if !self.shelf.items.is_empty() {
-            self.history_id = Some(saved.id);
-            // A saved shelf keeps its title when the mix of files changes.
-            self.set_settings(
-                Settings {
-                    name: saved.title,
-                    ..saved.settings
-                },
-                window,
-                cx,
-            );
+        self.shelf.add(&saved.paths);
+        for index in saved.folders {
+            if let Some(item) = self.shelf.items.get_mut(index) {
+                item.directory = true;
+            }
+        }
+        self.shelf.sort_by(saved.sort);
+        self.title = saved.title;
+        self.set_settings(saved.settings, window, cx);
+        if saved.counted {
+            self.refresh_title(window, cx);
+        } else {
+            self.sync_title(window, cx);
+        }
+        self.watch_files(window, cx);
+    }
+
+    fn watch_files(&mut self, window: &Window, cx: &Context<Self>) {
+        let mut scan = self.shelf.scan();
+        self.scan_task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let results = cx.background_spawn(async move { scan() }).await;
+                let Ok(true) = this.update_in(cx, |view, window, cx| {
+                    let old_count = view.shelf.default_name();
+                    if view.shelf.apply_scan(results) {
+                        if view.settings.name.is_empty() && view.title == old_count {
+                            view.title = view.shelf.default_name();
+                            view.sync_title(window, cx);
+                        }
+                        cx.notify();
+                    }
+                    !view.shelf.items.is_empty()
+                }) else {
+                    break;
+                };
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let Ok(next) = this.read_with(cx, |v, _| v.shelf.scan()) else {
+                    break;
+                };
+                scan = next;
+            }
+        }));
+    }
+
+    fn paste(&mut self, files: Option<ExternalPaths>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(paths) = files.or_else(|| clipboard_files(cx)) {
+            self.collect(paths.paths(), window, cx);
+        } else {
+            warn(window, cx, "clipboard-empty", &tr("copy-first"));
         }
     }
 
@@ -229,17 +312,19 @@ impl ShelfWindow {
             ShelfAction::Sort(sort) => self.shelf.sort_by(sort),
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
-                let paths = cx.read_from_clipboard().and_then(|item| {
-                    item.into_entries().find_map(|entry| match entry {
-                        ClipboardEntry::ExternalPaths(paths) => Some(paths),
-                        _ => None,
+                #[cfg(target_os = "linux")]
+                if cx.compositor_name() == "Wayland" {
+                    let files = cx.background_spawn(async { linux::wayland_clipboard() });
+                    cx.spawn_in(window, async move |this, cx| {
+                        let paths = files.await;
+                        let _ =
+                            this.update_in(cx, |view, window, cx| view.paste(paths, window, cx));
                     })
-                });
-                if let Some(paths) = paths {
-                    self.collect(paths.paths(), window, cx);
-                } else {
-                    warn(window, cx, "clipboard-empty", &tr("copy-first"));
+                    .detach();
+                    cx.notify();
+                    return;
                 }
+                self.paste(None, window, cx);
             }
             ShelfAction::Clear => {
                 self.shelf.items.clear();
@@ -425,8 +510,12 @@ impl ShelfWindow {
     fn collect(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         self.editor = None;
+        let before = self.shelf.items.len();
         let skipped = self.shelf.add(paths);
-        self.refresh_title(window, cx);
+        if self.shelf.items.len() != before {
+            self.refresh_title(window, cx);
+            self.watch_files(window, cx);
+        }
         if skipped > 0 {
             warn(window, cx, "add-failed", &counted("skipped", skipped));
         }
@@ -435,6 +524,8 @@ impl ShelfWindow {
 
     fn show_settings(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         self.menu_open = false;
+        // Keep the title stable while the name field is being edited.
+        self.title_task = None;
         let mut displayed = self.settings.clone();
         displayed.name = self.title.clone();
         #[cfg(target_os = "macos")]
@@ -468,7 +559,12 @@ impl ShelfWindow {
                     .on_click(|_, window, cx| close_shelf(window, cx)),
             );
 
-        if let Some(item) = items.last() {
+        if let Some(item) = items
+            .iter()
+            .rev()
+            .find(|i| i.available())
+            .or_else(|| items.last())
+        {
             let panel = panel.child(
                 popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
                     .absolute()
@@ -530,7 +626,12 @@ impl ShelfWindow {
             .as_ref()
             .is_some_and(|paths| paths.contains(&item.path));
         let side = if self.grid { 54. } else { 34. };
+        let missing = item.availability == shelf::Availability::Unavailable;
         let row = target(("item", index))
+            .when(missing, |row| {
+                row.opacity(0.52)
+                    .tooltip(|_, cx| cx.new(|_| MissingTooltip).into())
+            })
             .flex()
             .items_center()
             .gap_2()
@@ -554,7 +655,7 @@ impl ShelfWindow {
                     .child(if dragging {
                         blurred(item, side)
                     } else {
-                        preview(&item.path, item.directory, side)
+                        preview::item_preview(item, side)
                     }),
             )
             .child(
@@ -565,7 +666,13 @@ impl ShelfWindow {
                     .when(!self.grid, |s| {
                         s.flex_1().when(i18n::rtl(), |s| s.text_right())
                     })
-                    .child(div().truncate().text_ellipsis_middle().child(item.name()))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .when(missing, |s| s.line_through())
+                            .child(item.name()),
+                    )
                     .when(!self.grid, |s| {
                         s.child(
                             div()
@@ -589,7 +696,11 @@ impl ShelfWindow {
                         .flex_none()
                         .text_size(px(11.))
                         .text_color(rgb(MUTED))
-                        .child(item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))),
+                        .child(if item.available() {
+                            item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))
+                        } else {
+                            "—".into()
+                        }),
                 )
             })
             .when(item.selected && !self.grid, |s| {
@@ -604,6 +715,9 @@ impl ShelfWindow {
                 item.selected = !item.selected;
                 cx.notify();
             }));
+        if !item.available() {
+            return row.cursor_pointer();
+        }
         let paths = if item.selected {
             batch.clone()
         } else {
@@ -616,6 +730,7 @@ impl ShelfWindow {
         let selected = self.shelf.selection_count();
         let count = self.shelf.items.len();
         let batch = Batch::new(self.shelf.batch());
+        let available = batch.len();
         let modes = div()
             .flex()
             .rounded_full()
@@ -646,18 +761,13 @@ impl ShelfWindow {
                         }))
                 }),
             );
-        let subtitle = div()
-            .flex()
-            .when(i18n::rtl(), |row| row.flex_row_reverse())
-            .items_center()
-            .gap_1()
-            .text_size(px(11.))
-            .text_color(rgb(MUTED))
-            .child(div().truncate().child(counted("item-count", count)))
-            .when_some(self.shelf.total_size(), |row, bytes| {
-                row.child("·")
-                    .child(div().flex_none().child(file_size(bytes)))
-            });
+        let mut subtitle = Vec::new();
+        if self.title != self.shelf.default_name() {
+            subtitle.push(counted("item-count", count));
+        }
+        if let Some(size) = self.shelf.total_size() {
+            subtitle.push(file_size(size));
+        }
         let header = div()
             .flex()
             .when(i18n::rtl(), |row| row.flex_row_reverse())
@@ -679,7 +789,15 @@ impl ShelfWindow {
                             .text_size(px(14.))
                             .child(self.title.clone()),
                     )
-                    .child(subtitle),
+                    .when(!subtitle.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child(subtitle.join(" · ")),
+                        )
+                    }),
             )
             .child(popup_control("settings", SLIDERS, cx, Self::show_settings))
             .child(popup_control(
@@ -722,10 +840,15 @@ impl ShelfWindow {
                 15.,
                 INK,
             ))
-            .child(if selected == 0 {
+            .when(available == 0, |s| s.opacity(0.45))
+            .child(if available == 0 {
+                tr("missing")
+            } else if selected == 0 && available < count {
+                format!("{} ({available})", tr("drag-files"))
+            } else if selected == 0 {
                 tr("drag-all")
             } else {
-                counted("drag-selected", selected)
+                counted("drag-selected", available)
             });
         let footer = div()
             .flex()
@@ -922,24 +1045,41 @@ fn close_shelf(window: &mut Window, _: &App) {
 }
 
 fn open_shelf(cx: &mut App) {
-    open_window(cx, None);
+    open_window(cx, None, None, false);
 }
 
-fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
+fn open_window(
+    cx: &mut App,
+    saved: Option<history::SavedShelf>,
+    files: Option<ExternalPaths>,
+    during_drag: bool,
+) {
     let size = panel_size(false);
-    let display = cx.active_display().or_else(|| cx.primary_display());
-    let bounds = if let Some(display) = &display {
-        let screen = display.visible_bounds();
-        let offset = px(16. + (cx.windows().len() % 6) as f32 * 28.);
-        Bounds::new(
-            gpui::point(screen.right() - size.width - offset, screen.top() + offset),
-            size,
-        )
-    } else {
-        Bounds::centered(None, size, cx)
-    };
+    let count = cx
+        .windows()
+        .iter()
+        .filter(|w| w.downcast::<ShelfWindow>().is_some())
+        .count();
+    let offset = px(16. + (count % 6) as f32 * 28.);
+    #[cfg(target_os = "macos")]
+    let (display_id, bounds) = macos::activation::placement(cx, size, offset, during_drag);
+    #[cfg(not(target_os = "macos"))]
+    let (display_id, bounds) =
+        if let Some(display) = cx.active_display().or_else(|| cx.primary_display()) {
+            let screen = display.visible_bounds();
+            (
+                Some(display.id()),
+                Bounds::new(
+                    gpui::point(screen.right() - size.width - offset, screen.top() + offset),
+                    size,
+                ),
+            )
+        } else {
+            (None, Bounds::centered(None, size, cx))
+        };
     let options = WindowOptions {
-        display_id: display.map(|display| display.id()),
+        display_id,
+        focus: !during_drag,
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         kind: WindowKind::PopUp,
         titlebar: None,
@@ -964,13 +1104,37 @@ fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
             if let Some(saved) = saved {
                 view.restore(saved, window, cx);
             }
+            if let Some(files) = files {
+                view.collect(files.paths(), window, cx);
+            }
             view
         })
     })
     .detach_and_log_err(cx);
 }
 
-fn main() {
+fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
+    fs::create_dir_all(dir)?;
+    // Keep the file in place. Only the OS lock, released on exit, signals a running app.
+    let file = File::options()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.join("readydrop.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(err)) => Err(err),
+    }
+}
+
+fn main() -> io::Result<()> {
+    let dir = dirs::data_local_dir()
+        .ok_or_else(|| io::Error::other("no local data directory"))?
+        .join("ReadyDrop");
+    let Some(_lock) = lock_instance(&dir)? else {
+        return Ok(());
+    };
     i18n::init();
     let platform = gpui_platform::current_platform(false);
     #[cfg(target_os = "macos")]
@@ -982,8 +1146,8 @@ fn main() {
             open_shelf(cx);
         }
     });
-    app.run(|cx| {
-        history::install(cx);
+    app.run(move |cx| {
+        history::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
         #[cfg(not(target_os = "macos"))]
@@ -992,4 +1156,5 @@ fn main() {
             cx.activate(true);
         }
     });
+    Ok(())
 }

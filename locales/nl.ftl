@@ -2,7 +2,21 @@ new-shelf = Nieuwe plank
 quit = Stop ReadyDrop
 recent-shelves = Recente planken
 all-shelves = Alle planken
+history-error = Plankgeschiedenis kon niet worden opgeslagen
 clear-history = Wis geschiedenis
+
+about = Over ReadyDrop…
+app-settings = Instellingen…
+version = Versie
+instance-id = Instantie-ID
+copy = Kopieer
+rate-app = Beoordeel ReadyDrop
+links = Links
+website = Website
+tips = Tips
+terms = Gebruiksvoorwaarden
+privacy = Privacybeleid
+acknowledgements = Dankbetuigingen
 
 drop-files = Zet hier bestanden neer
 close-shelf = Sluit plank
@@ -43,8 +57,6 @@ copy-first = Kopieer eerst bestanden of mappen.
 add-failed = Sommige onderdelen konden niet worden toegevoegd
 skipped = Niet beschikbaar of niet ondersteund: { $count }
 missing = Onderdeel niet meer beschikbaar
-wayland-required = Voor slepen naar buiten is Wayland vereist
-x11-unsupported = Deze versie van GPUI ondersteunt het naar buiten slepen van bestanden op X11 niet.
 drag-failed = Slepen kon niet worden gestart
 
 default = Standaard
@@ -58,20 +70,46 @@ coral = Koraal
 olive = Olijf
 sage = Salie
 
-folders = Mappen
-images = Afbeeldingen
-pdfs = Pdf’s
-videos = Video’s
-audio = Audio
-documents = Documenten
-spreadsheets = Spreadsheets
-archives = Archieven
-files = Bestanden
-items = Onderdelen
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } bestand
+       *[other] { $count } bestanden
+    }
 item-count =
     { $count ->
         [one] { $count } onderdeel
        *[other] { $count } onderdelen
     }
+
+activation = Plank activeren
+activation-help = Kies hoe je een plank opent door bestanden te slepen of via een sneltoets.
+shake = Schud de aanwijzer
+shake-help = Schud de aanwijzer tijdens het slepen.
+sensitivity-normal = Normale gevoeligheid
+sensitivity-high = Hoge gevoeligheid
+sensitivity-max = Maximale gevoeligheid
+modifier = Houd een speciale toets ingedrukt
+modifier-help = Houd de toets ingedrukt tijdens het slepen.
+shortcuts = Globale sneltoetsen
+edit = Wijzig…
+position = Standaardpositie
+position-help = Gebaren openen de plank bij de aanwijzer.
+top-right = Rechtsboven
+top-left = Linksboven
+bottom-right = Rechtsonder
+bottom-left = Linksonder
+screen-center = Midden van scherm
+at-pointer = Bij aanwijzer
+clipboard-shelf = Plank van klembord
+clipboard-target = Klembordbestemming
+clipboard-help = Als de plank niet beschikbaar is, opent er een nieuwe.
+visible-shelf = Zichtbare plank
+last-closed = Laatst gesloten
+reopen-last = Open laatste plank opnieuw
+ignored-apps = Genegeerde apps
+ignore-help = Negeer gebaren bij het slepen vanuit deze apps.
+add-app = Voeg app toe
+shortcut-help = Klik op een sneltoets en druk op twee speciale toetsen en een letter, cijfer of spatie. Esc annuleert.
+shortcut-error = Sneltoets niet beschikbaar. Probeer een andere.
+restore-defaults = Herstel standaardwaarden
+loading-apps = Apps laden…

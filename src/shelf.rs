@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Reverse,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -44,22 +44,26 @@ pub fn file_size(bytes: u64) -> String {
     format!("{bytes} B")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Availability {
+    Checking,
+    Available,
+    Unavailable,
+}
+
 #[derive(Debug)]
 pub struct Item {
     pub path: PathBuf,
     pub directory: bool,
     pub selected: bool,
+    pub availability: Availability,
     pub bytes: Option<u64>,
     added: usize,
 }
 
 impl Item {
-    fn group(&self) -> &'static str {
-        if self.directory {
-            "folders"
-        } else {
-            file_group(&self.path)
-        }
+    pub fn available(&self) -> bool {
+        self.availability == Availability::Available
     }
 
     pub fn name(&self) -> String {
@@ -68,37 +72,6 @@ impl Item {
             .unwrap_or(self.path.as_os_str())
             .to_string_lossy()
             .into_owned()
-    }
-}
-
-fn file_group(path: &Path) -> &'static str {
-    let ext = path
-        .extension()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    match ext.as_str() {
-        "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "heic" | "heif" | "avif" | "tif"
-        | "tiff" | "svg" | "dng" => "images",
-        "pdf" => "pdfs",
-        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "videos",
-        "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "audio",
-        "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "documents",
-        "csv" | "xls" | "xlsx" | "ods" | "numbers" => "spreadsheets",
-        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "archives",
-        _ => "files",
-    }
-}
-
-pub fn single_file_title(path: &Path) -> String {
-    suggested_title(path.parent(), file_group(path))
-}
-
-fn suggested_title(parent: Option<&Path>, kind: &str) -> String {
-    if let Some(folder) = parent.and_then(Path::file_name) {
-        crate::i18n::shelf_title(&folder.to_string_lossy(), kind)
-    } else {
-        crate::i18n::tr(kind)
     }
 }
 
@@ -118,19 +91,19 @@ impl Shelf {
             if !seen.insert(path) {
                 continue;
             }
-            match fs::metadata(path) {
-                Ok(metadata) if path.is_absolute() && (metadata.is_file() || metadata.is_dir()) => {
-                    added.push(Item {
-                        path: path.clone(),
-                        directory: metadata.is_dir(),
-                        selected: false,
-                        bytes: metadata.is_file().then_some(metadata.len()),
-                        added: self.next_id,
-                    });
-                    self.next_id += 1;
-                }
-                _ => skipped += 1,
+            if !path.is_absolute() {
+                skipped += 1;
+                continue;
             }
+            added.push(Item {
+                path: path.clone(),
+                directory: false,
+                selected: false,
+                availability: Availability::Checking,
+                bytes: None,
+                added: self.next_id,
+            });
+            self.next_id += 1;
         }
         if !added.is_empty() {
             self.items.extend(added);
@@ -141,27 +114,58 @@ impl Shelf {
         skipped
     }
 
-    pub fn default_name(&self) -> String {
-        let first = match self.items.as_slice() {
-            [] => return "ReadyDrop".into(),
-            [only] if !only.directory => return single_file_title(&only.path),
-            [first, ..] => first,
-        };
-        let group = first.group();
-        let kind = if self.items.iter().all(|item| item.group() == group) {
-            group
-        } else if self.items.iter().any(|item| item.directory) {
-            "items"
-        } else {
-            "files"
-        };
+    pub fn scan(&self) -> impl FnOnce() -> HashMap<usize, Option<fs::Metadata>> + Send + use<> {
+        let paths: Vec<_> = self
+            .items
+            .iter()
+            .map(|i| (i.added, i.path.clone()))
+            .collect();
+        move || {
+            paths
+                .into_iter()
+                .map(|(id, path)| {
+                    let metadata = fs::metadata(path)
+                        .ok()
+                        .filter(|m| m.is_file() || m.is_dir());
+                    (id, metadata)
+                })
+                .collect()
+        }
+    }
 
-        let parent = first.path.parent().filter(|parent| {
-            self.items
-                .iter()
-                .all(|item| item.path.parent() == Some(*parent))
-        });
-        suggested_title(parent, kind)
+    pub fn apply_scan(&mut self, results: HashMap<usize, Option<fs::Metadata>>) -> bool {
+        let mut changed = false;
+        for item in &mut self.items {
+            let Some(result) = results.get(&item.added) else {
+                continue;
+            };
+            let old = (item.availability, item.directory, item.bytes);
+            if let Some(meta) = result {
+                item.availability = Availability::Available;
+                item.directory = meta.is_dir();
+                item.bytes = meta.is_file().then_some(meta.len());
+            } else {
+                item.availability = Availability::Unavailable;
+                item.bytes = None;
+            }
+            changed |= old != (item.availability, item.directory, item.bytes);
+        }
+        if changed && matches!(self.sort, Sort::Kind | Sort::Largest) {
+            self.sort_by(self.sort);
+        }
+        changed
+    }
+
+    pub fn default_name(&self) -> String {
+        if self.items.is_empty() {
+            return "ReadyDrop".into();
+        }
+        let key = if self.items.iter().any(|item| item.directory) {
+            "item-count"
+        } else {
+            "file-count"
+        };
+        crate::i18n::counted(key, self.items.len())
     }
 
     pub fn sort_by(&mut self, sort: Sort) {
@@ -205,17 +209,17 @@ impl Shelf {
         self.items.retain(|item| !item.selected);
     }
 
-    pub fn paths_in_added_order(&self) -> Vec<PathBuf> {
+    pub fn in_added_order(&self) -> Vec<&Item> {
         let mut items: Vec<_> = self.items.iter().collect();
         items.sort_unstable_by_key(|item| item.added);
-        items.into_iter().map(|item| item.path.clone()).collect()
+        items
     }
 
     pub fn batch(&self) -> Vec<(PathBuf, bool)> {
         let all = !self.items.iter().any(|item| item.selected);
         self.items
             .iter()
-            .filter(|item| all || item.selected)
+            .filter(|item| item.available() && (all || item.selected))
             .map(|item| (item.path.clone(), item.directory))
             .collect()
     }
@@ -224,6 +228,12 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn add(shelf: &mut Shelf, paths: &[PathBuf]) -> usize {
+        let skipped = shelf.add(paths);
+        shelf.apply_scan(shelf.scan()());
+        skipped
+    }
 
     #[test]
     fn combines_drops_in_order_by_path_and_keeps_folders_intact() {
@@ -237,14 +247,17 @@ mod tests {
         fs::create_dir(&folder).unwrap();
 
         let mut shelf = Shelf::default();
-        assert_eq!(shelf.add(std::slice::from_ref(&first)), 0);
+        assert_eq!(add(&mut shelf, std::slice::from_ref(&first)), 0);
         assert_eq!(
-            shelf.add(&[
-                second.clone(),
-                first.clone(),
-                folder.clone(),
-                folder.clone()
-            ]),
+            add(
+                &mut shelf,
+                &[
+                    second.clone(),
+                    first.clone(),
+                    folder.clone(),
+                    folder.clone()
+                ]
+            ),
             0
         );
         assert_eq!(
@@ -277,7 +290,7 @@ mod tests {
             fs::write(path, vec![0; i + 1]).unwrap();
         }
         let mut shelf = Shelf::default();
-        shelf.add(&paths[..3]);
+        add(&mut shelf, &paths[..3]);
         shelf.items[1].selected = true;
         let names = |s: &Shelf| s.items.iter().map(Item::name).collect::<Vec<_>>();
         shelf.sort_by(Sort::Name);
@@ -287,7 +300,7 @@ mod tests {
         shelf.sort_by(Sort::Kind);
         assert_eq!(names(&shelf), ["z.png", "a.txt", "Beta.txt"]);
         shelf.sort_by(Sort::Largest);
-        shelf.add(&paths[3..]);
+        add(&mut shelf, &paths[3..]);
         assert_eq!(names(&shelf), ["Other.png", "a.txt", "Beta.txt", "z.png"]);
         assert_eq!(shelf.total_size(), Some(10));
         assert_eq!(shelf.batch(), [(paths[1].clone(), false)]);
@@ -295,12 +308,12 @@ mod tests {
         shelf.sort_by(Sort::Added);
         assert_eq!(names(&shelf), ["z.png", "a.txt", "Other.png"]);
         assert_eq!(file_size(481_123), "481 KB");
-        shelf.add(&[dir.path().to_owned()]);
+        add(&mut shelf, &[dir.path().to_owned()]);
         assert_eq!(shelf.total_size(), None);
     }
 
     #[test]
-    fn default_names_use_the_shared_source_and_type_without_depending_on_sort() {
+    fn count_titles_use_items_for_folders_and_files_otherwise() {
         let dir = tempfile::tempdir().unwrap();
         let desktop = dir.path().join("Desktop");
         let other = dir.path().join("Backup/Desktop");
@@ -317,25 +330,45 @@ mod tests {
         }
         let mut shelf = Shelf::default();
         assert_eq!(shelf.default_name(), "ReadyDrop");
-        shelf.add(&paths[..1]);
-        assert_eq!(shelf.default_name(), "Desktop Images");
-        shelf.add(&paths[1..2]);
+        add(&mut shelf, &paths[..1]);
+        assert_eq!(shelf.default_name(), "1 file");
+        add(&mut shelf, &paths[1..2]);
         shelf.sort_by(Sort::Name);
-        assert_eq!(shelf.default_name(), "Desktop Images");
-        shelf.add(&paths[2..3]);
-        assert_eq!(shelf.default_name(), "Images");
-        shelf.add(&paths[3..]);
-        assert_eq!(shelf.default_name(), "Files");
-        shelf.add(&[desktop]);
-        assert_eq!(shelf.default_name(), "Items");
+        assert_eq!(shelf.default_name(), "2 files");
+        add(&mut shelf, &paths[2..3]);
+        assert_eq!(shelf.default_name(), "3 files");
+        add(&mut shelf, &paths[3..]);
+        assert_eq!(shelf.default_name(), "4 files");
+        add(&mut shelf, &[desktop]);
+        assert_eq!(shelf.default_name(), "5 items");
     }
 
     #[test]
-    fn skips_missing_paths_without_losing_valid_items() {
+    fn missing_items_stay_selectable_and_recover_without_a_new_drop() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().to_owned();
         let mut shelf = Shelf::default();
-        assert_eq!(shelf.add(&[path.join("missing"), path.clone()]), 1);
+        let missing = path.join("missing");
+        assert_eq!(add(&mut shelf, &[missing.clone(), path.clone()]), 0);
+        assert_eq!(shelf.items.len(), 2);
         assert_eq!(shelf.batch(), [(path, true)]);
+        shelf.items[0].selected = true;
+        assert!(shelf.batch().is_empty());
+        fs::write(&missing, "test").unwrap();
+        assert!(shelf.apply_scan(shelf.scan()()));
+        assert_eq!(shelf.batch(), [(missing, false)]);
+        assert_eq!(shelf.items[0].bytes, Some(4));
+    }
+
+    #[test]
+    fn old_scan_cannot_apply_to_a_replacement_item() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut shelf = Shelf::default();
+        shelf.add(&[dir.path().to_owned()]);
+        let stale = shelf.scan()();
+        shelf.items.clear();
+        shelf.add(&[dir.path().join("different")]);
+        assert!(!shelf.apply_scan(stale));
+        assert!(shelf.batch().is_empty());
     }
 }

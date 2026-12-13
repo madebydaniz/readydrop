@@ -61,6 +61,11 @@ fn bundle((tag, source): Catalog) -> Bundle {
     bundle
 }
 
+#[cfg(all(test, local_model))]
+pub fn system_locale() -> &'static str {
+    resolve(sys_locale::get_locales()).0
+}
+
 pub fn init() {
     let catalog = resolve(sys_locale::get_locales());
     if catalog.0 != "en" {
@@ -99,13 +104,6 @@ pub fn counted(key: &str, count: usize) -> String {
     let mut args = FluentArgs::new();
     args.set("count", count);
     translate(key, Some(&args))
-}
-
-pub fn shelf_title(folder: &str, kind: &str) -> String {
-    let mut args = FluentArgs::new();
-    args.set("folder", folder);
-    args.set("kind", tr(kind));
-    translate("shelf-title", Some(&args))
 }
 
 #[cfg(test)]
@@ -149,11 +147,9 @@ mod tests {
             for &key in &expected {
                 let mut args = FluentArgs::new();
                 match key {
-                    "shelf-title" => {
-                        args.set("folder", "Desktop");
-                        args.set("kind", "Images");
+                    "file-count" | "item-count" | "skipped" | "drag-selected" => {
+                        args.set("count", 3)
                     }
-                    "item-count" | "skipped" | "drag-selected" => args.set("count", 3),
                     _ => {}
                 }
                 let value =
@@ -182,24 +178,20 @@ mod tests {
     }
 
     #[test]
-    fn localizes_counts_and_keeps_folder_names_literal() {
-        let german = bundle(resolve(["de-AT"]));
-        let mut args = FluentArgs::new();
-        args.set("count", 1);
-        assert_eq!(
-            lookup(&german, "item-count", Some(&args)).unwrap(),
-            "1 Objekt"
-        );
-        args.set("count", 2);
-        assert_eq!(
-            lookup(&german, "item-count", Some(&args)).unwrap(),
-            "2 Objekte"
-        );
-        args.set("folder", "Desktop");
-        args.set("kind", lookup(&german, "images", None).unwrap());
-        assert_eq!(
-            lookup(&german, "shelf-title", Some(&args)).unwrap(),
-            "Desktop Bilder"
-        );
+    fn file_titles_follow_the_app_language_and_plural_rules() {
+        for (locale, count, expected) in [
+            ("de-AT", 1, "1 Datei"),
+            ("de", 4, "4 Dateien"),
+            ("en", 1, "1 file"),
+            ("pl", 2, "2 pliki"),
+            ("pl", 12, "12 plików"),
+        ] {
+            let mut args = FluentArgs::new();
+            args.set("count", count);
+            assert_eq!(
+                lookup(&bundle(resolve([locale])), "file-count", Some(&args)).unwrap(),
+                expected
+            );
+        }
     }
 }

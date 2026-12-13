@@ -11,6 +11,10 @@ impl Batch {
         Self(std::rc::Rc::new(FileDragPaths::new(paths)))
     }
 
+    pub fn len(&self) -> usize {
+        self.0.entries().len()
+    }
+
     pub fn contains(&self, path: &std::path::Path) -> bool {
         self.0.entries().iter().any(|(entry, _)| entry == path)
     }
@@ -50,19 +54,23 @@ impl Render for DragPreview {
 }
 
 pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
+    if batch.len() == 0 {
+        return element;
+    }
     let source =
         element
             .cursor(CursorStyle::OpenHand)
             .on_drag(batch, |batch, offset, window, cx| {
+                #[cfg(target_os = "linux")]
                 if cx.compositor_name() == "X11" {
-                    window.defer(cx, |window, cx| {
+                    let paths = batch.clone();
+                    window.defer(cx, move |window, cx| {
                         cx.stop_active_drag(window);
-                        super::warn(
-                            window,
-                            cx,
-                            "wayland-required",
-                            &crate::i18n::tr("x11-unsupported"),
-                        );
+                        if paths.available(window, cx)
+                            && let Err(error) = crate::linux::start_drag(&paths.0, window, cx)
+                        {
+                            super::warn(window, cx, "drag-failed", &error.to_string());
+                        }
                     });
                 }
                 #[cfg(windows)]
@@ -115,6 +123,10 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
     }
     #[cfg(not(windows))]
     source.external_drag_payload(|batch: &Batch, window, cx| {
+        #[cfg(target_os = "linux")]
+        if cx.compositor_name() == "X11" {
+            return None;
+        }
         batch
             .available(window, cx)
             .then(|| gpui::ExternalDragPayload::Files((*batch.0).clone()))

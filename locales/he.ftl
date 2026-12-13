@@ -2,7 +2,21 @@ new-shelf = מדף חדש
 quit = יציאה מ־ReadyDrop
 recent-shelves = מדפים אחרונים
 all-shelves = כל המדפים
+history-error = לא ניתן לשמור את היסטוריית המדפים
 clear-history = ניקוי ההיסטוריה
+
+about = אודות ReadyDrop…
+app-settings = הגדרות…
+version = גרסה
+instance-id = מזהה מופע
+copy = העתקה
+rate-app = דירוג ReadyDrop
+links = קישורים
+website = אתר אינטרנט
+tips = טיפים
+terms = תנאי שימוש
+privacy = מדיניות פרטיות
+acknowledgements = תודות
 
 drop-files = אפשר לשחרר קבצים כאן
 close-shelf = סגירת המדף
@@ -43,8 +57,6 @@ copy-first = יש להעתיק תחילה קבצים או תיקיות.
 add-failed = לא ניתן להוסיף חלק מהפריטים
 skipped = פריטים לא זמינים או לא נתמכים: { $count }
 missing = הפריט אינו זמין עוד
-wayland-required = גרירת קבצים החוצה דורשת Wayland
-x11-unsupported = גרסה זו של GPUI אינה תומכת בגרירת קבצים החוצה ב־X11.
 drag-failed = לא ניתן להתחיל בגרירה
 
 default = ברירת מחדל
@@ -58,20 +70,46 @@ coral = אלמוג
 olive = זית
 sage = מרווה
 
-folders = תיקיות
-images = תמונות
-pdfs = קובצי PDF
-videos = סרטונים
-audio = שמע
-documents = מסמכים
-spreadsheets = גיליונות אלקטרוניים
-archives = ארכיונים
-files = קבצים
-items = פריטים
-
-shelf-title = { $kind } · { $folder }
+file-count =
+    { $count ->
+        [one] קובץ אחד
+       *[other] { $count } קבצים
+    }
 item-count =
     { $count ->
         [one] פריט אחד
        *[other] { $count } פריטים
     }
+
+activation = הפעלת מדף
+activation-help = בחרו כיצד לפתוח מדף בעת גרירת קבצים או באמצעות קיצור מקשים.
+shake = ניעור המצביע
+shake-help = נערו את המצביע בעת גרירת קבצים.
+sensitivity-normal = רגישות רגילה
+sensitivity-high = רגישות גבוהה
+sensitivity-max = רגישות מרבית
+modifier = החזקת מקש צירוף
+modifier-help = החזיקו את המקש בעת גרירת קבצים.
+shortcuts = קיצורים כלליים
+edit = עריכה…
+position = מיקום ברירת מחדל
+position-help = מחוות פותחות את המדף ליד המצביע.
+top-right = ימין למעלה
+top-left = שמאל למעלה
+bottom-right = ימין למטה
+bottom-left = שמאל למטה
+screen-center = מרכז המסך
+at-pointer = ליד המצביע
+clipboard-shelf = מדף מהלוח
+clipboard-target = יעד הלוח
+clipboard-help = אם המדף לא זמין ייפתח מדף חדש.
+visible-shelf = מדף גלוי
+last-closed = האחרון שנסגר
+reopen-last = פתיחת המדף האחרון מחדש
+ignored-apps = יישומים מוחרגים
+ignore-help = התעלמות ממחוות בעת גרירה מיישומים אלה.
+add-app = הוספת יישום
+shortcut-help = לחצו על קיצור ואז על שני מקשי צירוף ואות, ספרה או רווח. לחצו Esc לביטול.
+shortcut-error = הקיצור לא זמין. נסו צירוף אחר.
+restore-defaults = שחזור ברירות המחדל
+loading-apps = טוען יישומים…
