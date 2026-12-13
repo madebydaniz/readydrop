@@ -1,9 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent,
-    Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowOptions, div, img,
-    prelude::*, px, rgb, rgba, size,
+    App, ClipboardItem, Context, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent, Task,
+    Window, WindowAppearance, div, img, prelude::*, px, rgb, rgba, size,
 };
 use objc2_foundation::{NSBundle, NSString, NSUserDefaults, ns_string};
 use uuid::Uuid;
@@ -14,37 +13,20 @@ use crate::{
     icon, target,
 };
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LINKS: [&str; 5] = ["website", "tips", "terms", "privacy", "acknowledgements"];
 
 pub fn open(cx: &mut App) {
-    cx.activate(true);
-    if let Some(window) = cx
-        .windows()
-        .into_iter()
-        .find(|w| w.downcast::<About>().is_some())
-    {
-        let _ = window.update(cx, |_, window, _| window.activate_window());
-        return;
-    }
+    super::open_panel(cx, size(px(400.), px(606.)), |window, cx| {
+        About::new(instance_id(), window, cx)
+    });
+}
 
-    let bounds = Bounds::centered(None, size(px(400.), px(606.)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("ReadyDrop".into()),
-            appears_transparent: true,
-            ..Default::default()
-        }),
-        is_resizable: false,
-        is_minimizable: false,
-        ..Default::default()
-    };
-    cx.open_window(options, |window, cx| {
-        super::handle_close(window, cx);
-        cx.new(|cx| About::new(instance_id(), window, cx))
-    })
-    .detach_and_log_err(cx);
+pub(super) fn logo() -> Arc<Image> {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../../assets/readydrop.png").to_vec(),
+    ))
 }
 
 fn instance_id() -> String {
@@ -60,8 +42,8 @@ fn instance_id() -> String {
     id
 }
 
-struct About {
-    focus: FocusHandle,
+pub(super) struct About {
+    focus: Option<FocusHandle>,
     logo: Arc<Image>,
     version: String,
     id: String,
@@ -73,6 +55,17 @@ impl About {
     fn new(id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        Self {
+            focus: Some(focus),
+            ..Self::embedded(id, logo())
+        }
+    }
+
+    pub(super) fn sheet(logo: Arc<Image>) -> Self {
+        Self::embedded(instance_id(), logo)
+    }
+
+    fn embedded(id: String, logo: Arc<Image>) -> Self {
         let build =
             NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleVersion"));
         let version = build
@@ -80,11 +73,8 @@ impl About {
             .and_then(|b| b.downcast_ref::<NSString>())
             .map_or_else(|| VERSION.to_string(), |b| format!("{VERSION} ({b})"));
         Self {
-            focus,
-            logo: Arc::new(Image::from_bytes(
-                ImageFormat::Png,
-                include_bytes!("../../assets/readydrop.png").to_vec(),
-            )),
+            focus: None,
+            logo,
             version,
             id,
             copied: None,
@@ -108,6 +98,7 @@ impl About {
 
 impl Render for About {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sheet = self.focus.is_none();
         let dark = matches!(
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
@@ -220,32 +211,35 @@ impl Render for About {
             .flex()
             .flex_col()
             .px(px(20.))
-            .pt(px(60.))
-            .bg(rgb(bg))
+            .pt(px(if sheet { 20. } else { 60. }))
+            .when(!sheet, |s| s.bg(rgb(bg)))
             .text_color(rgb(text))
             .text_size(px(13.))
             .line_height(px(18.))
-            .track_focus(&self.focus)
-            .on_key_down(|event: &KeyDownEvent, window, cx| {
-                let key = &event.keystroke;
-                let command = key.modifiers.platform && key.modifiers.number_of_modifiers() == 1;
-                if key.key == "escape" || (command && key.key == "w") {
-                    super::close(window, cx);
-                } else if command {
-                    super::menu::dispatch_shortcut(&key.key, cx);
-                }
+            .when_some(self.focus.as_ref(), |s, focus| {
+                s.track_focus(focus)
+                    .on_key_down(|event: &KeyDownEvent, window, cx| {
+                        let key = &event.keystroke;
+                        let command =
+                            key.modifiers.platform && key.modifiers.number_of_modifiers() == 1;
+                        if key.key == "escape" || (command && key.key == "w") {
+                            super::close(window, cx);
+                        } else if command {
+                            super::menu::dispatch_shortcut(&key.key, cx);
+                        }
+                    })
             })
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .child(img(self.logo.clone()).size(px(100.)))
+                    .child(img(self.logo.clone()).size(px(if sheet { 82. } else { 100. })))
                     .child(
                         div()
                             .flex()
                             .mt(px(12.))
-                            .mb(px(25.))
+                            .mb(px(if sheet { 18. } else { 25. }))
                             .gap(px(6.))
                             .text_size(px(17.))
                             .line_height(px(22.))
@@ -257,7 +251,7 @@ impl Render for About {
             .child(links(&["rate-app"]).mt(px(10.)))
             .child(
                 div()
-                    .mt(px(30.))
+                    .mt(px(if sheet { 20. } else { 30. }))
                     .mb(px(10.))
                     .px(px(10.))
                     .when(rtl(), |s| s.text_right())

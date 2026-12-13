@@ -13,6 +13,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSArray, NSNumber, NSString, NSUserDefaults, ns_string};
 use serde::{Deserialize, Serialize};
 
+use super::shortcuts::Shortcuts;
 use crate::{ShelfWindow, clipboard_files, history, i18n::tr, open_window};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -60,6 +61,7 @@ pub struct Activation {
     pub position: Position,
     pub clipboard: Destination,
     pub ignored: BTreeMap<String, String>,
+    pub shortcuts: Shortcuts,
 }
 
 impl Default for Activation {
@@ -72,6 +74,7 @@ impl Default for Activation {
             position: Position::TopRight,
             clipboard: Destination::New,
             ignored: BTreeMap::new(),
+            shortcuts: Shortcuts::default(),
         }
     }
 }
@@ -79,16 +82,28 @@ impl Default for Activation {
 impl Global for Activation {}
 
 impl Activation {
+    pub fn save(&self) {
+        let json = serde_json::to_string(self).expect("serializable activation settings");
+        // NSString is a property list value.
+        unsafe {
+            NSUserDefaults::standardUserDefaults().setObject_forKey(
+                Some(&NSString::from_str(&json)),
+                ns_string!("ReadyDropActivation"),
+            )
+        }
+    }
+
     fn watches(&self, source: &str) -> bool {
         (self.shake || self.hold) && !self.ignored.contains_key(source)
     }
 }
 
 pub fn install(cx: &mut App) {
-    let settings: Activation = NSUserDefaults::standardUserDefaults()
+    let mut settings: Activation = NSUserDefaults::standardUserDefaults()
         .stringForKey(ns_string!("ReadyDropActivation"))
         .and_then(|s| serde_json::from_str(&s.to_string()).ok())
         .unwrap_or_default();
+    super::shortcuts::install(&mut settings.shortcuts, cx);
     cx.set_global(settings);
     let app = cx.to_async();
     let pending = RefCell::new(None);
@@ -410,6 +425,7 @@ mod tests {
         prefs
             .ignored
             .insert("com.example.editor".into(), "Editor".into());
+        prefs.shortcuts.0[1].enabled = true;
         let saved: Activation =
             serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
         assert_eq!(prefs, saved);
