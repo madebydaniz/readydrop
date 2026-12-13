@@ -66,6 +66,7 @@ struct About {
     version: String,
     id: String,
     copied: Option<Task<()>>,
+    hovered_link: Option<&'static str>,
 }
 
 impl About {
@@ -87,6 +88,7 @@ impl About {
             version,
             id,
             copied: None,
+            hovered_link: None,
         }
     }
 
@@ -131,17 +133,34 @@ impl Render for About {
         let card = || div().bg(rgb(group)).rounded(radius);
         let links = |keys: &[&'static str]| {
             card().children(keys.iter().enumerate().map(|(index, &key)| {
+                // Each divider is drawn once, at the top of the lower row.
+                let full = index > 0
+                    && self
+                        .hovered_link
+                        .is_some_and(|active| active == key || active == keys[index - 1]);
+                let divider = if full {
+                    if dark { 0x515153ff } else { 0xd9d9dbff }
+                } else {
+                    hover
+                };
                 target(key)
                     .when(index == 0, |s| s.rounded_t(radius))
                     .when(index + 1 == keys.len(), |s| s.rounded_b(radius))
                     .aria_label(tr(key))
                     .cursor_pointer()
-                    .px(px(10.))
+                    .when(!full, |s| s.px(px(10.)))
                     .hover(|s| s.bg(rgba(hover)))
                     .active(|s| s.bg(rgba(pressed)))
+                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                        if *over || this.hovered_link == Some(key) {
+                            this.hovered_link = over.then_some(key);
+                            cx.notify();
+                        }
+                    }))
                     .child(
                         row()
-                            .when(index > 0, |s| s.border_t_1().border_color(rgba(hover)))
+                            .when(full, |s| s.px(px(10.)))
+                            .when(index > 0, |s| s.border_t_1().border_color(rgba(divider)))
                             .child(tr(key))
                             .child(icon(if rtl() { LEFT } else { RIGHT }, 15., muted)),
                     )
