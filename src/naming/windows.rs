@@ -4,8 +4,11 @@ use ::windows::{
         Globalization::{GetLocaleInfoEx, LOCALE_SENGLISHLANGUAGENAME},
         System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
     },
-    core::HSTRING,
+    core::{HSTRING, Interface},
 };
+
+use std::time::{Duration, Instant};
+use windows_future::{AsyncStatus, IAsyncInfo};
 
 #[allow(
     non_snake_case,
@@ -44,14 +47,34 @@ fn generate_in_apartment(names: &str, locale: &str) -> Option<String> {
     }
     let language = String::from_utf16(&buffer[..len as usize - 1]).ok()?;
     let prompt = format!("{}\n{names}", super::instructions(&language));
-    let model = ai::LanguageModel::CreateAsync().ok()?.join().ok()?;
-    let response = model
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let load = ai::LanguageModel::CreateAsync().ok()?;
+    wait_for(&load, deadline)?;
+    let model = load.GetResults().ok()?;
+    let result = model
         .GenerateResponseAsync(&HSTRING::from(prompt))
-        .and_then(|op| op.join());
+        .ok()
+        .and_then(|op| {
+            wait_for(&op, deadline)?;
+            op.GetResults().ok()
+        });
     let _ = model.Close();
-    let result = response.ok()?;
+    let result = result?;
     if result.Status().ok()? != ai::LanguageModelResponseStatus::Complete {
         return None;
     }
     Some(result.Text().ok()?.to_string())
+}
+
+// A stalled OS request must not keep a background worker indefinitely.
+fn wait_for(operation: &impl Interface, deadline: Instant) -> Option<()> {
+    let info = operation.cast::<IAsyncInfo>().ok()?;
+    while info.Status().ok()? == AsyncStatus::Started {
+        if Instant::now() >= deadline {
+            let _ = info.Cancel();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Some(())
 }

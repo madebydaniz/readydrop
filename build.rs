@@ -82,7 +82,7 @@ fn windows_model() {
     println!("cargo::rerun-if-changed={}", metadata.display());
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("windows_ai.rs");
     // Omit unsupported overloads and their dependencies, including model installation.
-    windows_bindgen::bindgen([
+    let _skipped_overloads = windows_bindgen::bindgen([
         "--in",
         "default",
         metadata.to_str().unwrap(),
