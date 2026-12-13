@@ -1,5 +1,8 @@
 new-shelf = Rak Baharu
 quit = Keluar daripada ReadyDrop
+recent-shelves = Rak terkini
+all-shelves = Semua rak
+clear-history = Kosongkan sejarah
 
 drop-files = Lepaskan fail di sini
 close-shelf = Tutup rak

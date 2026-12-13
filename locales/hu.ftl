@@ -1,5 +1,8 @@
 new-shelf = Új polc
 quit = Kilépés a ReadyDropból
+recent-shelves = Legutóbbi polcok
+all-shelves = Összes polc
+clear-history = Előzmények törlése
 
 drop-files = Húzza ide a fájlokat
 close-shelf = Polc bezárása

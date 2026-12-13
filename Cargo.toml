@@ -9,10 +9,14 @@ repository = "https://github.com/madebydaniz/readydrop"
 include = ["src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
+dirs = "6"
 fluent-bundle = "0.16"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sys-locale = "0.3.2"
+tempfile = "3"
 unic-langid = "0.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -26,7 +30,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-image", "objc2-quartz-core",
 ] }
 objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIImage", "objc2-core-graphics", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSNotification", "NSObject", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDate", "NSDateFormatter", "NSFormatter", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSString", "NSURL"] }
 raw-window-handle = "0.6.2"
 
 [target.'cfg(windows)'.dependencies]
@@ -34,4 +38,3 @@ drag = "2.1.1"
 
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
-tempfile = "3"

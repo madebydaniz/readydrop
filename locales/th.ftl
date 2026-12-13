@@ -1,5 +1,8 @@
 new-shelf = ชั้นวางใหม่
 quit = ออกจาก ReadyDrop
+recent-shelves = ชั้นวางล่าสุด
+all-shelves = ชั้นวางทั้งหมด
+clear-history = ล้างประวัติ
 
 drop-files = วางไฟล์ที่นี่
 close-shelf = ปิดชั้นวาง

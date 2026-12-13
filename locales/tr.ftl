@@ -1,5 +1,8 @@
 new-shelf = Yeni Raf
 quit = ReadyDrop’tan Çık
+recent-shelves = Son raflar
+all-shelves = Tüm raflar
+clear-history = Geçmişi temizle
 
 drop-files = Dosyaları buraya bırakın
 close-shelf = Rafı kapat

@@ -1,5 +1,8 @@
 new-shelf = 新規シェルフ
 quit = ReadyDrop を終了
+recent-shelves = 最近のシェルフ
+all-shelves = すべてのシェルフ
+clear-history = 履歴を消去
 
 drop-files = ここにファイルをドロップ
 close-shelf = シェルフを閉じる

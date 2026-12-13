@@ -1,5 +1,8 @@
 new-shelf = Nuovo ripiano
 quit = Esci da ReadyDrop
+recent-shelves = Ripiani recenti
+all-shelves = Tutti i ripiani
+clear-history = Cancella cronologia
 
 drop-files = Rilascia qui i file
 close-shelf = Chiudi ripiano

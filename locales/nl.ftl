@@ -1,5 +1,8 @@
 new-shelf = Nieuwe plank
 quit = Stop ReadyDrop
+recent-shelves = Recente planken
+all-shelves = Alle planken
+clear-history = Wis geschiedenis
 
 drop-files = Zet hier bestanden neer
 close-shelf = Sluit plank

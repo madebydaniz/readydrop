@@ -15,7 +15,8 @@ pub const COLORS: [u32; 10] = [
     0x608e57,
 ];
 
-#[derive(Default, Clone, PartialEq, Eq)]
+#[derive(Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub name: String,
     pub color: usize,

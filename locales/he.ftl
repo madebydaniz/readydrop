@@ -1,5 +1,8 @@
 new-shelf = מדף חדש
 quit = יציאה מ־ReadyDrop
+recent-shelves = מדפים אחרונים
+all-shelves = כל המדפים
+clear-history = ניקוי ההיסטוריה
 
 drop-files = אפשר לשחרר קבצים כאן
 close-shelf = סגירת המדף

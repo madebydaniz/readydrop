@@ -1,5 +1,8 @@
 new-shelf = Nová polička
 quit = Ukončit ReadyDrop
+recent-shelves = Nedávné poličky
+all-shelves = Všechny poličky
+clear-history = Vymazat historii
 
 drop-files = Sem přetáhněte soubory
 close-shelf = Zavřít poličku

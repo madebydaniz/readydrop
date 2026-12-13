@@ -1,5 +1,8 @@
 new-shelf = New Shelf
 quit = Quit ReadyDrop
+recent-shelves = Recent Shelves
+all-shelves = All Shelves
+clear-history = Clear History
 
 drop-files = Drop files here
 close-shelf = Close shelf

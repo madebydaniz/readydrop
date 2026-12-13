@@ -1,5 +1,8 @@
 new-shelf = Kệ mới
 quit = Thoát ReadyDrop
+recent-shelves = Kệ gần đây
+all-shelves = Tất cả kệ
+clear-history = Xóa lịch sử
 
 drop-files = Thả tệp vào đây
 close-shelf = Đóng kệ

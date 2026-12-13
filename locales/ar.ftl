@@ -1,5 +1,8 @@
 new-shelf = رف جديد
 quit = إنهاء ReadyDrop
+recent-shelves = الرفوف الأخيرة
+all-shelves = كل الرفوف
+clear-history = مسح السجل
 
 drop-files = أفلت الملفات هنا
 close-shelf = إغلاق الرف

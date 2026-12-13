@@ -1,5 +1,8 @@
 new-shelf = Ny hylde
 quit = Slut ReadyDrop
+recent-shelves = Seneste hylder
+all-shelves = Alle hylder
+clear-history = Ryd historik
 
 drop-files = Slip filer her
 close-shelf = Luk hylden

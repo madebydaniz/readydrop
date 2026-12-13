@@ -1,5 +1,8 @@
 new-shelf = Neue Ablage
 quit = ReadyDrop beenden
+recent-shelves = Letzte Ablagen
+all-shelves = Alle Ablagen
+clear-history = Verlauf löschen
 
 drop-files = Dateien hier ablegen
 close-shelf = Ablage schließen
