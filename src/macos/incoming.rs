@@ -5,44 +5,114 @@ use std::{
 };
 
 use block2::StackBlock;
+use gpui::{App, AsyncWindowContext, MouseButton, MouseUpEvent, PlatformInput, Window, point, px};
 use objc2::{
-    AnyThread, ClassType, ffi,
+    AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send,
     rc::Retained,
-    runtime::{Bool, Imp, ProtocolObject, Sel},
-    sel,
+    runtime::{Bool, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSCIImageRep, NSDraggingFormation, NSDraggingInfo, NSDraggingItem,
-    NSDraggingItemEnumerationOptions, NSImage, NSWindow, NSWorkspace,
+    NSCIImageRep, NSDragOperation, NSDraggingDestination, NSDraggingFormation, NSDraggingInfo,
+    NSDraggingItem, NSDraggingItemEnumerationOptions, NSImage, NSPasteboardTypeFileURL, NSView,
+    NSWorkspace,
 };
 use objc2_core_image::CIImage;
-use objc2_foundation::{NSArray, NSDictionary, NSPoint, NSRect, NSSize, NSURL};
+use objc2_foundation::{NSArray, NSDictionary, NSObjectProtocol, NSPoint, NSRect, NSSize, NSURL};
 
 type DragInfo = ProtocolObject<dyn NSDraggingInfo>;
-type Update = extern "C-unwind" fn(&NSWindow, Sel, Option<&DragInfo>);
 
-pub(super) fn install(window: &NSWindow) {
-    // GPUI handles the drop on its panel but doesn't expose AppKit's preview callback.
-    let class = window.class();
-    if class.name() != c"GPUIPanel" {
-        return;
+define_class!(
+    #[unsafe(super = NSView)]
+    #[ivars = AsyncWindowContext]
+    struct ReadyDropDestination;
+
+    unsafe impl NSObjectProtocol for ReadyDropDestination {}
+
+    // Keep GPUI's file decoding, hover handling and drag cleanup on its panel.
+    unsafe impl NSDraggingDestination for ReadyDropDestination {
+        #[unsafe(method(draggingEntered:))]
+        fn entered(&self, sender: &DragInfo) -> NSDragOperation {
+            self.window().map_or(NSDragOperation::None, |panel| unsafe {
+                msg_send![&*panel, draggingEntered: sender]
+            })
+        }
+
+        #[unsafe(method(draggingUpdated:))]
+        fn moved(&self, sender: &DragInfo) -> NSDragOperation {
+            self.window().map_or(NSDragOperation::None, |panel| unsafe {
+                msg_send![&*panel, draggingUpdated: sender]
+            })
+        }
+
+        #[unsafe(method(draggingExited:))]
+        fn exited(&self, sender: Option<&DragInfo>) {
+            if let Some(panel) = self.window() {
+                unsafe {
+                    let _: () = msg_send![&*panel, draggingExited: sender];
+                }
+            }
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn dropped(&self, sender: &DragInfo) -> bool {
+            let location = self.convertPoint_fromView(sender.draggingLocation(), None);
+            self.ivars()
+                .clone()
+                .update(|window, cx| submit(window, cx, location))
+                .unwrap_or(false)
+        }
+
+        #[unsafe(method(concludeDragOperation:))]
+        fn concluded(&self, sender: Option<&DragInfo>) {
+            self.draggingExited(sender);
+        }
+
+        #[unsafe(method(updateDraggingItemsForDrag:))]
+        fn preview(&self, sender: Option<&DragInfo>) {
+            if let Some(sender) = sender {
+                update(self, sender);
+            }
+        }
     }
-    // Only add this optional selector to GPUI's panel class in our process. class_addMethod
-    // leaves existing handlers alone. The IMP signature matches void (id, SEL, id).
-    unsafe {
-        ffi::class_addMethod(
-            ptr::from_ref(class).cast_mut(),
-            sel!(updateDraggingItemsForDrag:),
-            std::mem::transmute::<Update, Imp>(update),
-            c"v@:@".as_ptr(),
-        );
+);
+
+pub(super) fn install(view: &NSView, content: &NSView, cx: AsyncWindowContext) {
+    // An ancestor receives file drags without covering GPUI's mouse and keyboard target.
+    let target = ReadyDropDestination::alloc(view.mtm()).set_ivars(cx);
+    let target: Retained<ReadyDropDestination> =
+        unsafe { msg_send![super(target), initWithFrame: view.frame()] };
+    target.setAutoresizingMask(view.autoresizingMask());
+    target.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
+    content.addSubview(&target);
+    target.addSubview(view);
+    if let Some(panel) = view.window() {
+        panel.makeFirstResponder(Some(view));
     }
 }
 
-extern "C-unwind" fn update(window: &NSWindow, _: Sel, sender: Option<&DragInfo>) {
-    let (Some(sender), Some(view)) = (sender, window.contentView()) else {
-        return;
-    };
+// GPUI 0.3 activates the entire app on FileDropEvent::Submit. Dispatch its equivalent
+// mouse release directly so Finder stays active and the normal on_drop handler runs.
+fn submit(window: &mut Window, cx: &mut App, location: NSPoint) -> bool {
+    if !cx.has_active_drag() {
+        return false;
+    }
+    let position = point(
+        px(location.x as f32),
+        window.viewport_size().height - px(location.y as f32),
+    );
+    window.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Default::default(),
+            click_count: 1,
+        }),
+        cx,
+    );
+    true
+}
+
+fn update(view: &NSView, sender: &DragInfo) {
     if sender.draggingSource().is_some() {
         return;
     }
@@ -69,7 +139,7 @@ extern "C-unwind" fn update(window: &NSWindow, _: Sel, sender: Option<&DragInfo>
     unsafe {
         sender.enumerateDraggingItemsWithOptions_forView_classes_searchOptions_usingBlock(
             NSDraggingItemEnumerationOptions::empty(),
-            Some(&view),
+            Some(view),
             &NSArray::from_slice(&[NSURL::class()]),
             &NSDictionary::new(),
             &block,
@@ -117,10 +187,42 @@ fn softened(icon: &NSImage, size: NSSize) -> Option<Retained<NSImage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ShelfWindow, panel_size};
+    use gpui::{ExternalPaths, FileDropEvent, TestAppContext};
     use objc2_app_kit::{
         NSDraggingImageComponent, NSDraggingImageComponentIconKey, NSDraggingImageComponentLabelKey,
     };
     use objc2_foundation::ns_string;
+
+    #[gpui::test]
+    fn consecutive_external_drops_release_each_drag_once(cx: &mut TestAppContext) {
+        let (shelf, cx) = cx.add_window_view(ShelfWindow::new);
+        cx.simulate_resize(panel_size(false));
+        let first = tempfile::NamedTempFile::new().unwrap();
+        let second = tempfile::NamedTempFile::new().unwrap();
+        let position = point(px(90.), px(60.));
+        let location = NSPoint::new(90., panel_size(false).height.as_f32() as f64 - 60.);
+        let enter = |file: &tempfile::NamedTempFile| FileDropEvent::Entered {
+            position,
+            paths: ExternalPaths([file.path().to_owned()].into_iter().collect()),
+        };
+
+        cx.simulate_event(enter(&first));
+        cx.simulate_event(FileDropEvent::Exited);
+        assert!(!cx.update(|window, cx| submit(window, cx, location)));
+        assert!(shelf.read_with(cx, |s, _| s.shelf.items.is_empty()));
+        for file in [&first, &second] {
+            cx.simulate_event(enter(file));
+            cx.simulate_event(FileDropEvent::Pending { position });
+            assert!(cx.update(|window, cx| submit(window, cx, location)));
+            assert!(!cx.update(|_, cx| cx.has_active_drag()));
+            cx.simulate_event(FileDropEvent::Exited);
+        }
+        assert_eq!(
+            shelf.read_with(cx, |s, _| s.shelf.batch()),
+            [first, second].map(|f| (f.path().to_owned(), false))
+        );
+    }
 
     #[test]
     fn finder_preview_replaces_the_label_and_keeps_the_file_url() {
