@@ -1,17 +1,81 @@
 use std::{
+    cmp::Reverse,
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Sort {
+    #[default]
+    Added,
+    Name,
+    NameDescending,
+    Kind,
+    Largest,
+}
+
+impl Sort {
+    pub const OPTIONS: [(Self, &'static str); 5] = [
+        (Self::Added, "Date added"),
+        (Self::Name, "Name (A–Z)"),
+        (Self::NameDescending, "Name (Z–A)"),
+        (Self::Kind, "Kind"),
+        (Self::Largest, "Size (largest first)"),
+    ];
+}
+
+pub fn file_size(bytes: u64) -> String {
+    if bytes < 1000 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64;
+    for unit in ["KB", "MB", "GB", "TB", "PB", "EB"] {
+        value /= 1000.;
+        if value < 999.5 {
+            return if value < 10. {
+                format!("{value:.1} {unit}")
+            } else {
+                format!("{value:.0} {unit}")
+            };
+        }
+    }
+    format!("{bytes} B")
+}
 
 #[derive(Debug)]
 pub struct Item {
     pub path: PathBuf,
     pub directory: bool,
     pub selected: bool,
+    pub bytes: Option<u64>,
+    added: usize,
 }
 
 impl Item {
+    fn group(&self) -> &'static str {
+        if self.directory {
+            return "Folders";
+        }
+        let ext = self
+            .path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "heic" | "heif" | "avif" | "tif"
+            | "tiff" | "svg" | "dng" => "Images",
+            "pdf" => "PDFs",
+            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "Videos",
+            "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "Audio",
+            "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "Documents",
+            "csv" | "xls" | "xlsx" | "ods" | "numbers" => "Spreadsheets",
+            "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "Archives",
+            _ => "Files",
+        }
+    }
+
     pub fn name(&self) -> String {
         self.path
             .file_name()
@@ -24,6 +88,8 @@ impl Item {
 #[derive(Default)]
 pub struct Shelf {
     pub items: Vec<Item>,
+    pub sort: Sort,
+    next_id: usize,
 }
 
 impl Shelf {
@@ -41,13 +107,82 @@ impl Shelf {
                         path: path.clone(),
                         directory: metadata.is_dir(),
                         selected: false,
+                        bytes: metadata.is_file().then_some(metadata.len()),
+                        added: self.next_id,
                     });
+                    self.next_id += 1;
                 }
                 _ => skipped += 1,
             }
         }
-        self.items.extend(added);
+        if !added.is_empty() {
+            self.items.extend(added);
+            if self.sort != Sort::Added {
+                self.sort_by(self.sort);
+            }
+        }
         skipped
+    }
+
+    pub fn default_name(&self) -> String {
+        let first = match self.items.as_slice() {
+            [] => return "ReadyDrop".into(),
+            [only] => return only.name(),
+            [first, ..] => first,
+        };
+        let group = first.group();
+        let kind = if self.items.iter().all(|item| item.group() == group) {
+            group
+        } else if self.items.iter().any(|item| item.directory) {
+            "Items"
+        } else {
+            "Files"
+        };
+
+        if let Some(parent) = first.path.parent()
+            && self
+                .items
+                .iter()
+                .all(|item| item.path.parent() == Some(parent))
+            && let Some(folder) = parent.file_name()
+        {
+            format!("{} {kind}", folder.to_string_lossy())
+        } else {
+            kind.into()
+        }
+    }
+
+    pub fn sort_by(&mut self, sort: Sort) {
+        self.sort = sort;
+        let name = |item: &Item| item.name().to_lowercase();
+        match sort {
+            Sort::Added => self.items.sort_by_key(|item| item.added),
+            Sort::Name => self
+                .items
+                .sort_by_cached_key(|item| (name(item), item.added)),
+            Sort::NameDescending => self
+                .items
+                .sort_by_cached_key(|item| (Reverse(name(item)), item.added)),
+            Sort::Kind => self.items.sort_by_cached_key(|item| {
+                let kind = (!item.directory).then(|| {
+                    item.path
+                        .extension()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_lowercase()
+                });
+                (kind, name(item), item.added)
+            }),
+            Sort::Largest => self
+                .items
+                .sort_by_key(|item| (Reverse(item.bytes), item.added)),
+        }
+    }
+
+    pub fn total_size(&self) -> Option<u64> {
+        self.items
+            .iter()
+            .try_fold(0_u64, |sum, item| sum.checked_add(item.bytes?))
     }
 
     pub fn selection_count(&self) -> usize {
@@ -114,6 +249,67 @@ mod tests {
         assert_eq!(fs::read_to_string(first).unwrap(), "one");
         assert_eq!(fs::read_to_string(second).unwrap(), "two");
         assert!(folder.is_dir());
+    }
+
+    #[test]
+    fn sorting_keeps_selection_and_restores_drop_order_after_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["z.png", "Beta.txt", "a.txt", "Other.png"].map(|name| dir.path().join(name));
+        for (i, path) in paths.iter().enumerate() {
+            fs::write(path, vec![0; i + 1]).unwrap();
+        }
+        let mut shelf = Shelf::default();
+        shelf.add(&paths[..3]);
+        shelf.items[1].selected = true;
+        let names = |s: &Shelf| s.items.iter().map(Item::name).collect::<Vec<_>>();
+        shelf.sort_by(Sort::Name);
+        assert_eq!(names(&shelf), ["a.txt", "Beta.txt", "z.png"]);
+        shelf.sort_by(Sort::NameDescending);
+        assert_eq!(names(&shelf), ["z.png", "Beta.txt", "a.txt"]);
+        shelf.sort_by(Sort::Kind);
+        assert_eq!(names(&shelf), ["z.png", "a.txt", "Beta.txt"]);
+        shelf.sort_by(Sort::Largest);
+        shelf.add(&paths[3..]);
+        assert_eq!(names(&shelf), ["Other.png", "a.txt", "Beta.txt", "z.png"]);
+        assert_eq!(shelf.total_size(), Some(10));
+        assert_eq!(shelf.batch(), [(paths[1].clone(), false)]);
+        shelf.remove_selection();
+        shelf.sort_by(Sort::Added);
+        assert_eq!(names(&shelf), ["z.png", "a.txt", "Other.png"]);
+        assert_eq!(file_size(481_123), "481 KB");
+        shelf.add(&[dir.path().to_owned()]);
+        assert_eq!(shelf.total_size(), None);
+    }
+
+    #[test]
+    fn default_names_use_the_shared_source_and_type_without_depending_on_sort() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = dir.path().join("Desktop");
+        let other = dir.path().join("Backup/Desktop");
+        fs::create_dir(&desktop).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let paths = [
+            desktop.join("z.PNG"),
+            desktop.join("a.jpg"),
+            other.join("b.heic"),
+            other.join("notes.txt"),
+        ];
+        for path in &paths {
+            fs::write(path, []).unwrap();
+        }
+        let mut shelf = Shelf::default();
+        assert_eq!(shelf.default_name(), "ReadyDrop");
+        shelf.add(&paths[..1]);
+        assert_eq!(shelf.default_name(), "z.PNG");
+        shelf.add(&paths[1..2]);
+        shelf.sort_by(Sort::Name);
+        assert_eq!(shelf.default_name(), "Desktop Images");
+        shelf.add(&paths[2..3]);
+        assert_eq!(shelf.default_name(), "Images");
+        shelf.add(&paths[3..]);
+        assert_eq!(shelf.default_name(), "Files");
+        shelf.add(&[desktop]);
+        assert_eq!(shelf.default_name(), "Items");
     }
 
     #[test]

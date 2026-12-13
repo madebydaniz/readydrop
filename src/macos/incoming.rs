@@ -1,4 +1,8 @@
-use std::ptr::{self, NonNull};
+use std::{
+    cell::Cell,
+    ptr::{self, NonNull},
+    rc::Rc,
+};
 
 use block2::StackBlock;
 use objc2::{
@@ -43,8 +47,10 @@ extern "C-unwind" fn update(window: &NSWindow, _: Sel, sender: Option<&DragInfo>
         return;
     }
     let center = view.convertPoint_fromView(sender.draggingLocation(), None);
+    let count = Rc::new(Cell::new(0));
+    let files = count.clone();
     let block = StackBlock::new(
-        move |item: NonNull<NSDraggingItem>, index: isize, _: NonNull<Bool>| {
+        move |item: NonNull<NSDraggingItem>, _: isize, _: NonNull<Bool>| {
             // AppKit owns the item for the duration of this synchronous enumeration.
             let item = unsafe { item.as_ref() };
             if let Some(url) = item
@@ -52,7 +58,9 @@ extern "C-unwind" fn update(window: &NSWindow, _: Sel, sender: Option<&DragInfo>
                 .downcast_ref::<NSURL>()
                 .filter(|url| url.isFileURL())
             {
+                let index = files.get();
                 show_icon(item, url, center, index);
+                files.set(index + 1);
             }
         },
     );
@@ -67,20 +75,24 @@ extern "C-unwind" fn update(window: &NSWindow, _: Sel, sender: Option<&DragInfo>
             &block,
         );
     }
+    // AppKit draws the cursor badge independently of the visible preview layers.
+    if count.get() > 1 {
+        sender.setNumberOfValidItemsForDrop(count.get());
+    }
 }
 
 fn show_icon(item: &NSDraggingItem, url: &NSURL, center: NSPoint, index: isize) {
     // Only the front three icons are visible. Keep every file in the drop payload.
     if index >= 3 {
-        unsafe { item.setDraggingFrame_contents(item.draggingFrame(), None) };
+        unsafe { item.setImageComponentsProvider(None) };
         return;
     }
     let Some(path) = url.path() else { return };
     // Reading imageComponents here can cache Finder's label even after replacing the provider.
     let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
     let side = 96.;
-    let offset = index as f64 * 4.;
-    let origin = NSPoint::new(center.x - side / 2. + offset, center.y - side / 2. - offset);
+    let offset = index as f64 * 8.;
+    let origin = NSPoint::new(center.x - side / 2., center.y - side / 2. - offset);
     let frame = NSRect::new(origin, NSSize::new(side, side));
     let image = softened(&icon, frame.size).unwrap_or(icon);
     // A single icon component lets AppKit fade out Finder's separate filename component.
@@ -137,6 +149,10 @@ mod tests {
         assert_eq!(frame.size, NSSize::new(96., 96.));
         assert_eq!(frame.origin, NSPoint::new(22., 32.));
         assert_eq!(item.item().downcast_ref::<NSURL>(), Some(&*url));
+        assert_blurred_icon(&item);
+    }
+
+    fn assert_blurred_icon(item: &NSDraggingItem) {
         let parts = item.imageComponents().unwrap();
         assert_eq!(parts.len(), 1);
         let part = parts.firstObject().unwrap();
@@ -148,5 +164,28 @@ mod tests {
                 .iter()
                 .any(|rep| rep.downcast_ref::<NSCIImageRep>().is_some())
         );
+    }
+
+    #[test]
+    fn multi_file_preview_stacks_blurred_icons_without_dropping_urls() {
+        let center = NSPoint::new(70., 80.);
+        for index in 0..5 {
+            let url = NSURL::fileURLWithPath(ns_string!("/tmp/Example.png"));
+            let item = NSDraggingItem::initWithPasteboardWriter(
+                NSDraggingItem::alloc(),
+                ProtocolObject::from_ref(&*url),
+            );
+            show_icon(&item, &url, center, index);
+            assert_eq!(item.item().downcast_ref::<NSURL>(), Some(&*url));
+            if index < 3 {
+                assert_eq!(
+                    item.draggingFrame().origin,
+                    NSPoint::new(22., 32. - 8. * index as f64)
+                );
+                assert_blurred_icon(&item);
+            } else {
+                assert!(item.imageComponents().is_none_or(|parts| parts.is_empty()));
+            }
+        }
     }
 }

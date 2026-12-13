@@ -2,6 +2,7 @@ mod grip;
 #[cfg(target_os = "macos")]
 mod macos;
 mod preview;
+mod settings;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -17,7 +18,8 @@ use gpui::{
 };
 use grip::Grip;
 use preview::{blurred, icon, preview, stack};
-use shelf::{Item, Shelf};
+use settings::Settings;
+use shelf::{Item, Shelf, Sort, file_size};
 use transfer::{Batch, draggable};
 
 const RADIUS: f32 = 23.;
@@ -29,6 +31,10 @@ const PANEL: u32 = if cfg!(target_os = "macos") {
 } else {
     0xfafafac9
 };
+const PIN: &str = "M8 3h8m-7 0v7l-4 4v1h14v-1l-4-4V3m-3 12v6";
+const SLIDERS: &str = "M3 5h9m4 0h5M3 12h4m4 0h10M3 19h8m4 0h6\
+    M12 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0\
+    M11 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0";
 const CHEVRON: &str = "m9 6 6 6-6 6";
 
 fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
@@ -81,10 +87,17 @@ enum ShelfAction {
     Review,
     Paste,
     Clear,
+    Sort(Sort),
 }
 
 impl ShelfAction {
-    fn menu(empty: bool) -> impl Iterator<Item = (Self, &'static str)> {
+    fn menu(empty: bool, expanded: bool) -> Vec<(Self, &'static str)> {
+        if expanded {
+            return Sort::OPTIONS
+                .into_iter()
+                .map(|(sort, label)| (Self::Sort(sort), label))
+                .collect();
+        }
         [
             (Self::Review, "Review items"),
             (Self::Paste, "Paste files"),
@@ -92,11 +105,19 @@ impl ShelfAction {
         ]
         .into_iter()
         .filter(move |(action, _)| !empty || matches!(action, Self::Paste))
+        .collect()
     }
 }
 
 struct ShelfWindow {
     shelf: Shelf,
+    settings: Settings,
+    title: String,
+    editor: Option<settings::Editor>,
+    #[cfg(target_os = "macos")]
+    options: Option<macos::settings::Popover>,
+    #[cfg(target_os = "macos")]
+    pin: Option<macos::menu::Pin>,
     expanded: bool,
     grid: bool,
     menu_open: bool,
@@ -112,7 +133,8 @@ impl ShelfWindow {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() && this.menu_open {
+            if !window.is_window_active() && (this.menu_open || this.editor.is_some()) {
+                this.editor = None;
                 this.menu_open = false;
                 cx.notify();
             }
@@ -120,6 +142,13 @@ impl ShelfWindow {
         .detach();
         Self {
             shelf: Shelf::default(),
+            settings: Settings::default(),
+            title: "ReadyDrop".into(),
+            editor: None,
+            #[cfg(target_os = "macos")]
+            options: None,
+            #[cfg(target_os = "macos")]
+            pin: None,
             expanded: false,
             grid: false,
             menu_open: false,
@@ -134,6 +163,7 @@ impl ShelfWindow {
     fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         match action {
+            ShelfAction::Sort(sort) => self.shelf.sort_by(sort),
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
                 let paths = cx.read_from_clipboard().and_then(|item| {
@@ -155,6 +185,7 @@ impl ShelfWindow {
             }
             ShelfAction::Clear => {
                 self.shelf.items.clear();
+                self.refresh_title(window, cx);
                 if self.expanded {
                     self.toggle(window, cx);
                 }
@@ -165,7 +196,7 @@ impl ShelfWindow {
 
     fn show_menu(&mut self, _window: &Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if macos::menu::popup(self.shelf.items.is_empty(), _window, cx) {
+        if macos::menu::popup(&self.shelf, self.expanded, _window, cx) {
             return;
         }
         self.menu_open = !self.menu_open;
@@ -173,34 +204,50 @@ impl ShelfWindow {
     }
 
     fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
-        let menu =
-            target("actions")
-                .absolute()
-                .right(px(7.))
-                .top(px(41.))
-                .w(px(166.))
-                .p_1()
-                .rounded(px(13.))
-                .bg(rgb(0xffffff))
-                .shadow_lg()
-                .border_1()
-                .border_color(rgba(0x00000014))
-                .children(
-                    ShelfAction::menu(self.shelf.items.is_empty()).map(|(action, label)| {
-                        target(label)
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .h(px(30.))
-                            .px_2()
-                            .rounded(px(8.))
-                            .hover(|s| s.bg(rgb(BLUE)).text_color(rgb(0xffffff)))
-                            .child(label)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.perform(action, window, cx)
-                            }))
-                    }),
-                );
+        let choices = ShelfAction::menu(self.shelf.items.is_empty(), self.expanded);
+        let rows = choices.into_iter().map(|(action, label)| {
+            let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);
+            target(label)
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .h(px(30.))
+                .px_2()
+                .rounded(px(8.))
+                .hover(|s| s.bg(rgb(BLUE)).text_color(rgb(0xffffff)))
+                .when(self.expanded, |s| {
+                    s.child(div().w(px(20.)).child(if checked { "✓" } else { "" }))
+                })
+                .child(label)
+                .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
+        });
+        let menu = target("actions")
+            .absolute()
+            .right(px(7.))
+            .w(px(if self.expanded { 188. } else { 166. }))
+            .p_1()
+            .rounded(px(13.))
+            .bg(rgb(0xffffff))
+            .shadow_lg()
+            .border_1()
+            .border_color(rgba(0x00000014))
+            .when(self.expanded, |el| {
+                el.child(
+                    div()
+                        .pl(px(28.))
+                        .py_1()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(MUTED))
+                        .child("Sort by"),
+                )
+            })
+            .children(rows)
+            .when(!self.expanded, |el| {
+                el.max_h(px(150.))
+                    .overflow_y_scroll()
+                    .children(self.pinned_shelves(cx))
+            });
         div()
             .absolute()
             .inset_0()
@@ -219,6 +266,7 @@ impl ShelfWindow {
     }
 
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_open = false;
         self.expanded = !self.expanded;
         for item in &mut self.shelf.items {
             item.selected = false;
@@ -238,7 +286,9 @@ impl ShelfWindow {
 
     fn collect(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
+        self.editor = None;
         let skipped = self.shelf.add(paths);
+        self.refresh_title(window, cx);
         if skipped > 0 {
             warn(
                 window,
@@ -247,6 +297,21 @@ impl ShelfWindow {
                 &format!("{} unavailable or unsupported.", count_label(skipped)),
             );
         }
+        cx.notify();
+    }
+
+    fn show_settings(&mut self, _window: &Window, cx: &mut Context<Self>) {
+        self.menu_open = false;
+        let mut displayed = self.settings.clone();
+        displayed.name = self.title.clone();
+        #[cfg(target_os = "macos")]
+        {
+            self.options = macos::settings::show(&displayed, _window, cx);
+            if self.options.is_some() {
+                return;
+            }
+        }
+        self.editor = Some(settings::Editor::new(&displayed));
         cx.notify();
     }
 
@@ -259,6 +324,9 @@ impl ShelfWindow {
             .items_center()
             .justify_center()
             .child(self.grip.clone())
+            .when(self.settings.pinned, |s| {
+                s.child(div().absolute().top(px(18.)).child(icon(PIN, 14., MUTED)))
+            })
             .child(
                 control("Close shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
                     .absolute()
@@ -299,13 +367,13 @@ impl ShelfWindow {
                         .bg(rgba(0x00000016))
                         .gap(px(2.))
                         .text_size(px(12.))
-                        .child(div().min_w_0().truncate().text_ellipsis_middle().child(
-                            if items.len() == 1 {
-                                item.name()
-                            } else {
-                                count_label(items.len())
-                            },
-                        ))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_ellipsis_middle()
+                                .child(self.title.clone()),
+                        )
                         .child(icon(CHEVRON, 12., MUTED))
                         .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
@@ -373,6 +441,15 @@ impl ShelfWindow {
                         )
                     }),
             )
+            .when(!self.grid && !dragging, |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.))
+                        .text_color(rgb(MUTED))
+                        .child(item.bytes.map(file_size).unwrap_or_else(|| "Folder".into())),
+                )
+            })
             .when(item.selected && !self.grid, |s| {
                 s.child(
                     div()
@@ -431,6 +508,10 @@ impl ShelfWindow {
                         }))
                 }),
             );
+        let subtitle = match self.shelf.total_size() {
+            Some(bytes) => format!("{} · {}", count_label(count), file_size(bytes)),
+            None => count_label(count),
+        };
         let header = div()
             .flex()
             .items_center()
@@ -442,9 +523,29 @@ impl ShelfWindow {
             .child(
                 div()
                     .flex_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(14.))
-                    .child(count_label(count)),
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(14.))
+                            .child(self.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(MUTED))
+                            .truncate()
+                            .child(subtitle),
+                    ),
+            )
+            .child(
+                control("Shelf settings", SLIDERS)
+                    .on_click(cx.listener(|this, _, window, cx| this.show_settings(window, cx))),
+            )
+            .child(
+                control("Sort by", "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4")
+                    .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
             )
             .child(modes);
         let entries = div()
@@ -508,6 +609,7 @@ impl ShelfWindow {
                         } else {
                             this.shelf.remove_selection();
                         }
+                        this.refresh_title(window, cx);
                         if this.shelf.items.is_empty() {
                             this.toggle(window, cx);
                         } else {
@@ -569,6 +671,9 @@ impl Render for ShelfWindow {
             .bg(rgba(PANEL))
             .border_1()
             .border_color(rgba(0x0000002a))
+            .when_some(self.settings.accent(), |el, color| {
+                el.border_color(rgb(color)).bg(rgba((color << 8) | 0x40))
+            })
             .text_color(rgb(INK))
             .text_size(px(13.))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
@@ -605,6 +710,11 @@ impl Render for ShelfWindow {
             )
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
+                if this.editor.is_some() {
+                    this.edit_settings(key, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if key.key == "escape" {
                     if this.menu_open {
                         this.menu_open = false;
@@ -648,6 +758,9 @@ impl Render for ShelfWindow {
                     ),
             )
             .when(self.menu_open, |el| el.child(self.menu(cx)))
+            .when_some(self.editor.as_ref(), |el, editor| {
+                el.child(editor.panel(cx))
+            })
     }
 }
 

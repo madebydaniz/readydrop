@@ -36,6 +36,16 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     cx.simulate_click(point(px(99.), px(182.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.expanded));
     cx.simulate_resize(panel_size(true));
+    cx.simulate_click(point(px(298.), px(26.)), Default::default());
+    assert!(view.read_with(cx, |view, _| view.menu_open));
+    cx.simulate_click(point(px(295.), px(145.)), Default::default());
+    assert!(
+        view.read_with(cx, |view, _| view.shelf.sort == Sort::NameDescending
+            && !view.menu_open)
+    );
+    cx.simulate_click(point(px(298.), px(26.)), Default::default());
+    cx.simulate_click(point(px(295.), px(84.)), Default::default());
+    assert!(view.read_with(cx, |view, _| view.shelf.sort == Sort::Added));
     cx.simulate_click(point(px(78.), px(70.)), Default::default());
     cx.simulate_click(point(px(340.), px(27.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.grid));
@@ -122,4 +132,72 @@ fn pasting_files_and_folders_adds_each_path_once(cx: &mut TestAppContext) {
         view.read_with(cx, |v, _| v.shelf.batch()),
         [(paths[0].clone(), false), (paths[1].clone(), true)]
     );
+}
+
+#[gpui::test]
+fn shelf_settings_apply_only_to_their_owner_and_escape_cancels(cx: &mut TestAppContext) {
+    let (other, _) = cx.add_window_view(ShelfWindow::new);
+    let (view, cx) = cx.add_window_view(ShelfWindow::new);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.collect(&[file.path().to_owned()], window, cx);
+            view.toggle(window, cx);
+        });
+    });
+    cx.simulate_resize(panel_size(true));
+    let button = point(px(258.), px(30.));
+    cx.simulate_click(button, Default::default());
+    assert!(view.read_with(cx, |v, _| v.editor.is_some()));
+    cx.simulate_keystrokes("a b c");
+    cx.simulate_click(point(px(208.), px(119.)), Default::default());
+    cx.simulate_click(point(px(306.), px(190.)), Default::default());
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.settings.name, "abc");
+        assert_eq!(v.settings.color, 1);
+        assert!(v.settings.pinned);
+        assert!(v.editor.is_none());
+    });
+    cx.simulate_click(button, Default::default());
+    cx.simulate_keystrokes("x escape");
+    assert_eq!(view.read_with(cx, |v, _| v.settings.name.clone()), "abc");
+    assert!(other.read_with(cx, |v, _| v.settings == Settings::default()));
+}
+
+#[gpui::test]
+fn pinning_keeps_names_automatic_until_the_user_overrides_them(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(ShelfWindow::new);
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Downloads");
+    std::fs::create_dir(&folder).unwrap();
+    let paths = ["A.pdf", "B.PDF", "C.jpg", "D.png"].map(|file| folder.join(file));
+    for path in &paths {
+        std::fs::write(path, []).unwrap();
+    }
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.collect(&paths[..2], window, cx);
+            assert_eq!(view.title, "Downloads PDFs");
+            let mut settings = Settings {
+                name: view.title.clone(),
+                pinned: true,
+                color: 2,
+                #[cfg(target_os = "macos")]
+                own_space: false,
+            };
+            view.apply_settings(settings.clone(), window, cx);
+            view.collect(&paths[2..3], window, cx);
+            assert_eq!(view.title, "Downloads Files");
+            settings.name = "Invoices".into();
+            view.apply_settings(settings.clone(), window, cx);
+            view.collect(&paths[3..], window, cx);
+            assert_eq!(view.title, "Invoices");
+            settings.name.clear();
+            view.apply_settings(settings, window, cx);
+            assert_eq!(view.title, "Downloads Files");
+            view.perform(ShelfAction::Clear, window, cx);
+            assert_eq!(view.title, "ReadyDrop");
+        })
+    });
 }
