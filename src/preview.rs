@@ -30,6 +30,31 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
     )
 }
 
+pub fn blurred(item: &Item, side: f32) -> AnyElement {
+    // GPUI has no element blur filter. Sample the cached thumbnail with a
+    // small binomial kernel only while the original is being dragged.
+    let taps = [(-1., 0.25), (0., 0.5), (1., 0.25)];
+    let spacing = px(side * 0.045);
+    div()
+        .relative()
+        .size(px(side))
+        .children(taps.into_iter().flat_map(|(x, wx)| {
+            taps.into_iter().map(move |(y, wy)| {
+                div()
+                    .absolute()
+                    .size_full()
+                    .left(spacing * x)
+                    .top(spacing * y)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.5 * wx * wy)
+                    .child(preview(&item.path, item.directory, side))
+            })
+        }))
+        .into_any_element()
+}
+
 pub fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
     let source = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#

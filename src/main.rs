@@ -16,7 +16,7 @@ use gpui::{
     rgba, size,
 };
 use grip::Grip;
-use preview::{icon, preview, stack};
+use preview::{blurred, icon, preview, stack};
 use shelf::{Item, Shelf};
 use transfer::{Batch, draggable};
 
@@ -100,6 +100,7 @@ struct ShelfWindow {
     expanded: bool,
     grid: bool,
     menu_open: bool,
+    outgoing: Option<Batch>,
     grip: gpui::Entity<Grip>,
     focus: FocusHandle,
     #[cfg(target_os = "macos")]
@@ -122,6 +123,7 @@ impl ShelfWindow {
             expanded: false,
             grid: false,
             menu_open: false,
+            outgoing: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
             #[cfg(target_os = "macos")]
@@ -266,6 +268,16 @@ impl ShelfWindow {
             );
 
         if let Some(item) = items.last() {
+            let panel = panel.child(
+                control("Shelf actions", "m6 9 6 6 6-6")
+                    .absolute()
+                    .right(px(7.))
+                    .top(px(7.))
+                    .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
+            );
+            if self.outgoing.is_some() {
+                return panel.child(div().absolute().top(px(50.)).child(blurred(item, 86.)));
+            }
             let pill = target("review")
                 .absolute()
                 .bottom(px(9.))
@@ -281,13 +293,6 @@ impl ShelfWindow {
                 .hover(|s| s.bg(rgba(0x00000022)));
 
             panel
-                .child(
-                    control("Shelf actions", "m6 9 6 6 6-6")
-                        .absolute()
-                        .right(px(7.))
-                        .top(px(7.))
-                        .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
-                )
                 .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
                 .child(
                     pill.aria_label("Review items")
@@ -316,6 +321,11 @@ impl ShelfWindow {
     }
 
     fn entry(&self, index: usize, item: &Item, batch: &Batch, cx: &Context<Self>) -> Stateful<Div> {
+        let dragging = self
+            .outgoing
+            .as_ref()
+            .is_some_and(|paths| paths.contains(&item.path));
+        let side = if self.grid { 54. } else { 34. };
         let row = target(("item", index))
             .flex()
             .items_center()
@@ -330,19 +340,20 @@ impl ShelfWindow {
             .when(!item.selected, |s| s.hover(|s| s.bg(rgba(0x3049660f))))
             .child(
                 div()
-                    .w(px(if self.grid { 54. } else { 34. }))
+                    .w(px(side))
                     .flex()
                     .justify_center()
-                    .child(preview(
-                        &item.path,
-                        item.directory,
-                        if self.grid { 54. } else { 34. },
-                    )),
+                    .child(if dragging {
+                        blurred(item, side)
+                    } else {
+                        preview(&item.path, item.directory, side)
+                    }),
             )
             .child(
                 div()
                     .min_w_0()
                     .max_w_full()
+                    .when(dragging, |s| s.invisible())
                     .when(!self.grid, |s| s.flex_1())
                     .child(div().truncate().text_ellipsis_middle().child(item.name()))
                     .when(!self.grid, |s| {
@@ -532,7 +543,6 @@ impl ShelfWindow {
                 let size = panel_size(expanded);
                 s.flex_none().w(size.width - px(2.)).h(size.height - px(2.))
             })
-            .drag_over::<Batch>(|s, _, _, _| s.opacity(0.25))
             .with_animation(
                 if expanded { "expand" } else { "compact" },
                 motion(170),

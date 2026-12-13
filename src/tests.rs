@@ -76,8 +76,21 @@ fn dragging_the_icon_does_not_open_or_clear_the_shelf(cx: &mut TestAppContext) {
     let moved = point(px(80.), px(98.));
     cx.simulate_mouse_move(moved, MouseButton::Left, Default::default());
     assert!(cx.update(|_, cx| cx.has_active_drag()));
+    assert!(view.read_with(cx, |v, _| {
+        v.outgoing
+            .as_ref()
+            .is_some_and(|batch| batch.contains(dir.path()))
+    }));
     cx.simulate_mouse_up(moved, MouseButton::Left, Default::default());
-    assert!(view.read_with(cx, |v, _| !v.expanded && v.shelf.items.len() == 1));
+    assert!(view.read_with(cx, |v, _| v.outgoing.is_none()));
+
+    cx.simulate_mouse_down(icon, MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(moved, MouseButton::Left, Default::default());
+    assert!(cx.update(|window, cx| cx.stop_active_drag(window)));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| !v.expanded
+        && v.outgoing.is_none()
+        && v.shelf.items.len() == 1));
 }
 
 #[gpui::test]

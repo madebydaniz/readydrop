@@ -1,4 +1,4 @@
-use crate::preview::preview;
+use crate::{ShelfWindow, preview::preview};
 use gpui::{
     App, CursorStyle, Div, FileDragPaths, Pixels, Point, Stateful, Window, div, prelude::*, px,
 };
@@ -9,6 +9,10 @@ pub struct Batch(std::rc::Rc<FileDragPaths>);
 impl Batch {
     pub fn new(paths: impl IntoIterator<Item = (std::path::PathBuf, bool)>) -> Self {
         Self(std::rc::Rc::new(FileDragPaths::new(paths)))
+    }
+
+    pub fn contains(&self, path: &std::path::Path) -> bool {
+        self.0.entries().iter().any(|(entry, _)| entry == path)
     }
 
     fn available(&self, window: &mut Window, cx: &mut App) -> bool {
@@ -91,10 +95,24 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                         }
                     });
                 }
-                cx.new(|_| DragPreview {
+                let preview = cx.new(|_| DragPreview {
                     paths: batch.0.clone(),
                     offset,
-                })
+                });
+                // The platform retains the preview when it takes over the drag, even
+                // while GPUI has no active drag inside the source window.
+                if let Some(owner) = window.root::<ShelfWindow>().flatten() {
+                    owner.update(cx, |shelf, cx| {
+                        shelf.outgoing = Some(batch.clone());
+                        cx.observe_release(&preview, |shelf, _, cx| {
+                            shelf.outgoing = None;
+                            cx.notify();
+                        })
+                        .detach();
+                        cx.notify();
+                    });
+                }
+                preview
             });
     #[cfg(windows)]
     {
