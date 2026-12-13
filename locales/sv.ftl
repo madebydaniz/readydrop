@@ -4,6 +4,19 @@ recent-shelves = Senaste hyllor
 all-shelves = Alla hyllor
 clear-history = Rensa historik
 
+about = Om ReadyDrop…
+app-settings = Inställningar…
+version = Version
+instance-id = Instans-ID
+copy = Kopiera
+rate-app = Betygsätt ReadyDrop
+links = Länkar
+website = Webbplats
+tips = Tips
+terms = Användarvillkor
+privacy = Integritetspolicy
+acknowledgements = Tack
+
 drop-files = Släpp filer här
 close-shelf = Stäng hyllan
 shelf-actions = Hyllåtgärder

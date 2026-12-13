@@ -4,6 +4,19 @@ recent-shelves = Legutóbbi polcok
 all-shelves = Összes polc
 clear-history = Előzmények törlése
 
+about = A ReadyDrop névjegye…
+app-settings = Beállítások…
+version = Verzió
+instance-id = Példányazonosító
+copy = Másolás
+rate-app = A ReadyDrop értékelése
+links = Hivatkozások
+website = Webhely
+tips = Tippek
+terms = Felhasználási feltételek
+privacy = Adatvédelmi szabályzat
+acknowledgements = Köszönetnyilvánítás
+
 drop-files = Húzza ide a fájlokat
 close-shelf = Polc bezárása
 shelf-actions = Polcműveletek

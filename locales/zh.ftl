@@ -4,6 +4,19 @@ recent-shelves = 最近的暂存架
 all-shelves = 所有暂存架
 clear-history = 清除历史记录
 
+about = 关于 ReadyDrop…
+app-settings = 设置…
+version = 版本
+instance-id = 实例 ID
+copy = 拷贝
+rate-app = 为 ReadyDrop 评分
+links = 链接
+website = 网站
+tips = 使用技巧
+terms = 使用条款
+privacy = 隐私政策
+acknowledgements = 致谢
+
 drop-files = 将文件拖放到这里
 close-shelf = 关闭暂存架
 shelf-actions = 暂存架操作

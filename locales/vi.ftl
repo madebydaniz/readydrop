@@ -4,6 +4,19 @@ recent-shelves = Kệ gần đây
 all-shelves = Tất cả kệ
 clear-history = Xóa lịch sử
 
+about = Giới thiệu về ReadyDrop…
+app-settings = Cài đặt…
+version = Phiên bản
+instance-id = ID bản cài đặt
+copy = Sao chép
+rate-app = Đánh giá ReadyDrop
+links = Liên kết
+website = Trang web
+tips = Mẹo
+terms = Điều khoản sử dụng
+privacy = Chính sách quyền riêng tư
+acknowledgements = Lời cảm ơn
+
 drop-files = Thả tệp vào đây
 close-shelf = Đóng kệ
 shelf-actions = Tác vụ trên kệ

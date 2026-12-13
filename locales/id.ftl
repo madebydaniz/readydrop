@@ -4,6 +4,19 @@ recent-shelves = Rak terbaru
 all-shelves = Semua rak
 clear-history = Hapus riwayat
 
+about = Tentang ReadyDrop…
+app-settings = Pengaturan…
+version = Versi
+instance-id = ID instans
+copy = Salin
+rate-app = Nilai ReadyDrop
+links = Tautan
+website = Situs web
+tips = Kiat
+terms = Ketentuan penggunaan
+privacy = Kebijakan privasi
+acknowledgements = Ucapan terima kasih
+
 drop-files = Letakkan file di sini
 close-shelf = Tutup rak
 shelf-actions = Tindakan rak

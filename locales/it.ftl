@@ -4,6 +4,19 @@ recent-shelves = Ripiani recenti
 all-shelves = Tutti i ripiani
 clear-history = Cancella cronologia
 
+about = Informazioni su ReadyDrop…
+app-settings = Impostazioni…
+version = Versione
+instance-id = ID istanza
+copy = Copia
+rate-app = Valuta ReadyDrop
+links = Link
+website = Sito web
+tips = Suggerimenti
+terms = Condizioni d’uso
+privacy = Informativa sulla privacy
+acknowledgements = Ringraziamenti
+
 drop-files = Rilascia qui i file
 close-shelf = Chiudi ripiano
 shelf-actions = Azioni del ripiano

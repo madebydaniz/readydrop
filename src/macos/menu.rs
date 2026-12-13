@@ -34,6 +34,8 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         return None;
     }
     let symbol = match key {
+        "about" => "info.circle",
+        "app-settings" => "gearshape",
         "quit" => "power",
         "pin" => "pin",
         "history" => "doc.on.doc",
@@ -142,11 +144,12 @@ pub fn install(cx: &mut App) {
         button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
-    let (menu, target) = menu(mtm, ["new-shelf", "quit"], move |index| {
+    let (menu, target) = menu(mtm, ["new-shelf", "about", "quit"], move |index| {
         app.spawn(async move |cx| {
             cx.update(|cx| match index {
                 0 => open_shelf(cx),
-                1 => cx.quit(),
+                1 => super::about::open(cx),
+                2 => cx.quit(),
                 _ => {}
             });
         })
@@ -162,11 +165,20 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     });
+    let about = menu.itemAtIndex(1).unwrap();
+    let settings = NSMenuItem::new(mtm);
+    settings.setTitle(&NSString::from_str(&tr("app-settings")));
+    set_menu_image(&settings, menu_symbol("app-settings").as_deref());
+    settings.setKeyEquivalent(ns_string!(","));
+    settings.setEnabled(false);
+    menu.insertItem_atIndex(&settings, 2);
+    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 3);
     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 1);
     assign_shortcuts(&menu);
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu {
         menu,
+        about,
         history_target,
     });
     refresh_history(cx);
@@ -180,6 +192,7 @@ pub fn install(cx: &mut App) {
 
 struct StatusMenu {
     menu: Retained<NSMenu>,
+    about: Retained<NSMenuItem>,
     history_target: Retained<ReadyDropMenuTarget>,
 }
 impl Global for StatusMenu {}
@@ -209,14 +222,14 @@ pub fn refresh_history(cx: &App) {
     let menu = &status.menu;
     let mtm = menu.mtm();
     let start = pin_end(menu) as isize + 1;
-    while menu.numberOfItems() > start + 1 {
+    for _ in start..menu.indexOfItem(&status.about) {
         menu.removeItemAtIndex(start);
     }
     let entries = history::entries(cx);
     if entries.is_empty() {
         return;
     }
-    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.numberOfItems() - 1);
+    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(&status.about));
     if objc2::available!(macos = 14.0) {
         insert(&NSMenuItem::sectionHeaderWithTitle(
             &NSString::from_str(&tr("recent-shelves")),
@@ -295,7 +308,7 @@ pub fn dispatch_shortcut(key: &str, cx: &App) -> bool {
             .menu
             .itemArray()
             .iter()
-            .position(|item| item.keyEquivalent().to_string() == key)
+            .position(|item| item.isEnabled() && item.keyEquivalent().to_string() == key)
     {
         status.menu.performActionForItemAtIndex(i as isize);
         return true;
@@ -423,6 +436,8 @@ mod tests {
                 .map(|(_, key)| key);
             for key in actions.chain([
                 "new-shelf",
+                "about",
+                "app-settings",
                 "quit",
                 "pin",
                 "history",

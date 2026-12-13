@@ -4,6 +4,19 @@ recent-shelves = 最近のシェルフ
 all-shelves = すべてのシェルフ
 clear-history = 履歴を消去
 
+about = ReadyDropについて…
+app-settings = 設定…
+version = バージョン
+instance-id = インスタンスID
+copy = コピー
+rate-app = ReadyDropを評価
+links = リンク
+website = ウェブサイト
+tips = ヒント
+terms = 利用規約
+privacy = プライバシーポリシー
+acknowledgements = 謝辞
+
 drop-files = ここにファイルをドロップ
 close-shelf = シェルフを閉じる
 shelf-actions = シェルフの操作

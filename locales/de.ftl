@@ -4,6 +4,19 @@ recent-shelves = Letzte Ablagen
 all-shelves = Alle Ablagen
 clear-history = Verlauf löschen
 
+about = Über ReadyDrop …
+app-settings = Einstellungen …
+version = Version
+instance-id = Instanz-ID
+copy = Kopieren
+rate-app = ReadyDrop bewerten
+links = Links
+website = Website
+tips = Tipps
+terms = Allgemeine Geschäftsbedingungen
+privacy = Datenschutzbestimmungen
+acknowledgements = Danksagungen
+
 drop-files = Dateien hier ablegen
 close-shelf = Ablage schließen
 shelf-actions = Ablageaktionen

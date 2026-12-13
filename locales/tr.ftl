@@ -4,6 +4,19 @@ recent-shelves = Son raflar
 all-shelves = Tüm raflar
 clear-history = Geçmişi temizle
 
+about = ReadyDrop Hakkında…
+app-settings = Ayarlar…
+version = Sürüm
+instance-id = Örnek kimliği
+copy = Kopyala
+rate-app = ReadyDrop’u değerlendir
+links = Bağlantılar
+website = Web sitesi
+tips = İpuçları
+terms = Kullanım koşulları
+privacy = Gizlilik politikası
+acknowledgements = Teşekkürler
+
 drop-files = Dosyaları buraya bırakın
 close-shelf = Rafı kapat
 shelf-actions = Raf işlemleri

@@ -4,6 +4,19 @@ recent-shelves = Seneste hylder
 all-shelves = Alle hylder
 clear-history = Ryd historik
 
+about = Om ReadyDrop…
+app-settings = Indstillinger…
+version = Version
+instance-id = Instans-id
+copy = Kopiér
+rate-app = Bedøm ReadyDrop
+links = Links
+website = Websted
+tips = Tip
+terms = Brugsvilkår
+privacy = Anonymitetspolitik
+acknowledgements = Tak
+
 drop-files = Slip filer her
 close-shelf = Luk hylden
 shelf-actions = Hyldehandlinger

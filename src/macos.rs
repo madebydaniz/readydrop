@@ -1,3 +1,4 @@
+mod about;
 mod incoming;
 pub mod menu;
 pub mod settings;
@@ -19,6 +20,13 @@ pub fn view(window: &Window) -> Option<&NSView> {
     Some(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
 }
 
+fn handle_close(window: &Window, cx: &App) {
+    window.on_window_should_close(cx, |window, cx| {
+        close(window, cx);
+        false
+    });
+}
+
 pub fn prepare(window: &Window, cx: &App) {
     let Some(view) = view(window) else {
         return;
@@ -26,10 +34,7 @@ pub fn prepare(window: &Window, cx: &App) {
     let Some(native) = view.window() else {
         return;
     };
-    window.on_window_should_close(cx, |window, cx| {
-        close(window, cx);
-        false
-    });
+    handle_close(window, cx);
     // GPUI's titlebar-less panel still has a native title frame with a second corner radius.
     native.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
     if let Some(content) = native.contentView() {

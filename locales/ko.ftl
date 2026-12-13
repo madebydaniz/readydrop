@@ -4,6 +4,19 @@ recent-shelves = 최근 선반
 all-shelves = 모든 선반
 clear-history = 기록 지우기
 
+about = ReadyDrop에 관하여…
+app-settings = 설정…
+version = 버전
+instance-id = 인스턴스 ID
+copy = 복사
+rate-app = ReadyDrop 평가하기
+links = 링크
+website = 웹사이트
+tips = 팁
+terms = 이용 약관
+privacy = 개인정보 처리방침
+acknowledgements = 감사의 말
+
 drop-files = 여기에 파일 놓기
 close-shelf = 선반 닫기
 shelf-actions = 선반 동작

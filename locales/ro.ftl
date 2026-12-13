@@ -4,6 +4,19 @@ recent-shelves = Rafturi recente
 all-shelves = Toate rafturile
 clear-history = Șterge istoricul
 
+about = Despre ReadyDrop…
+app-settings = Configurări…
+version = Versiune
+instance-id = ID instanță
+copy = Copiază
+rate-app = Evaluează ReadyDrop
+links = Linkuri
+website = Site web
+tips = Sfaturi
+terms = Condiții de utilizare
+privacy = Politica de confidențialitate
+acknowledgements = Mulțumiri
+
 drop-files = Plasează fișierele aici
 close-shelf = Închide raftul
 shelf-actions = Acțiuni raft

@@ -4,6 +4,19 @@ recent-shelves = Recent Shelves
 all-shelves = All Shelves
 clear-history = Clear History
 
+about = About ReadyDrop…
+app-settings = Settings…
+version = Version
+instance-id = Instance ID
+copy = Copy
+rate-app = Rate ReadyDrop
+links = Links
+website = Website
+tips = Tips
+terms = Terms of Use
+privacy = Privacy Policy
+acknowledgements = Acknowledgements
+
 drop-files = Drop files here
 close-shelf = Close shelf
 shelf-actions = Shelf actions

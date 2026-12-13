@@ -4,6 +4,19 @@ recent-shelves = Recente planken
 all-shelves = Alle planken
 clear-history = Wis geschiedenis
 
+about = Over ReadyDrop…
+app-settings = Instellingen…
+version = Versie
+instance-id = Instantie-ID
+copy = Kopieer
+rate-app = Beoordeel ReadyDrop
+links = Links
+website = Website
+tips = Tips
+terms = Gebruiksvoorwaarden
+privacy = Privacybeleid
+acknowledgements = Dankbetuigingen
+
 drop-files = Zet hier bestanden neer
 close-shelf = Sluit plank
 shelf-actions = Plankacties

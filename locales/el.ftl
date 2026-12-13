@@ -4,6 +4,19 @@ recent-shelves = Πρόσφατα ράφια
 all-shelves = Όλα τα ράφια
 clear-history = Εκκαθάριση ιστορικού
 
+about = Πληροφορίες για το ReadyDrop…
+app-settings = Ρυθμίσεις…
+version = Έκδοση
+instance-id = ID εγκατάστασης
+copy = Αντιγραφή
+rate-app = Αξιολόγηση του ReadyDrop
+links = Σύνδεσμοι
+website = Ιστότοπος
+tips = Συμβουλές
+terms = Όροι χρήσης
+privacy = Πολιτική απορρήτου
+acknowledgements = Ευχαριστίες
+
 drop-files = Αποθέστε αρχεία εδώ
 close-shelf = Κλείσιμο ραφιού
 shelf-actions = Ενέργειες ραφιού

@@ -4,6 +4,19 @@ recent-shelves = Viimeisimmät hyllyt
 all-shelves = Kaikki hyllyt
 clear-history = Tyhjennä historia
 
+about = Tietoja ReadyDropista…
+app-settings = Asetukset…
+version = Versio
+instance-id = Instanssin ID
+copy = Kopioi
+rate-app = Arvostele ReadyDrop
+links = Linkit
+website = Verkkosivusto
+tips = Vinkit
+terms = Käyttöehdot
+privacy = Tietosuojakäytäntö
+acknowledgements = Kiitokset
+
 drop-files = Pudota tiedostot tähän
 close-shelf = Sulje hylly
 shelf-actions = Hyllyn toiminnot

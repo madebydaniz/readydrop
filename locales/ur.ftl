@@ -4,6 +4,19 @@ recent-shelves = حالیہ شیلف
 all-shelves = تمام شیلف
 clear-history = سابقہ ریکارڈ صاف کریں
 
+about = ReadyDrop کے بارے میں…
+app-settings = ترتیبات…
+version = ورژن
+instance-id = انسٹینس آئی ڈی
+copy = کاپی کریں
+rate-app = ReadyDrop کی درجہ بندی کریں
+links = روابط
+website = ویب سائٹ
+tips = تجاویز
+terms = استعمال کی شرائط
+privacy = رازداری کی پالیسی
+acknowledgements = تشکر
+
 drop-files = فائلیں یہاں چھوڑیں
 close-shelf = شیلف بند کریں
 shelf-actions = شیلف کے اختیارات

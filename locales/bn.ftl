@@ -4,6 +4,19 @@ recent-shelves = সাম্প্রতিক শেলফ
 all-shelves = সব শেলফ
 clear-history = ইতিহাস মুছুন
 
+about = ReadyDrop সম্পর্কে…
+app-settings = সেটিংস…
+version = সংস্করণ
+instance-id = ইনস্ট্যান্স আইডি
+copy = কপি করুন
+rate-app = ReadyDrop-কে রেট করুন
+links = লিঙ্ক
+website = ওয়েবসাইট
+tips = পরামর্শ
+terms = ব্যবহারের শর্তাবলি
+privacy = গোপনীয়তা নীতি
+acknowledgements = কৃতজ্ঞতা
+
 drop-files = ফাইল এখানে ছাড়ুন
 close-shelf = শেলফ বন্ধ করুন
 shelf-actions = শেলফের বিকল্প

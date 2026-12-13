@@ -4,6 +4,19 @@ recent-shelves = ชั้นวางล่าสุด
 all-shelves = ชั้นวางทั้งหมด
 clear-history = ล้างประวัติ
 
+about = เกี่ยวกับ ReadyDrop…
+app-settings = การตั้งค่า…
+version = เวอร์ชัน
+instance-id = ID อินสแตนซ์
+copy = คัดลอก
+rate-app = ให้คะแนน ReadyDrop
+links = ลิงก์
+website = เว็บไซต์
+tips = เคล็ดลับ
+terms = ข้อตกลงการใช้งาน
+privacy = นโยบายความเป็นส่วนตัว
+acknowledgements = กิตติกรรมประกาศ
+
 drop-files = วางไฟล์ที่นี่
 close-shelf = ปิดชั้นวาง
 shelf-actions = ตัวเลือกชั้นวาง

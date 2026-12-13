@@ -4,6 +4,19 @@ recent-shelves = قفسه‌های اخیر
 all-shelves = همهٔ قفسه‌ها
 clear-history = پاک کردن سابقه
 
+about = دربارهٔ ReadyDrop…
+app-settings = تنظیمات…
+version = نسخه
+instance-id = شناسهٔ نصب
+copy = کپی
+rate-app = امتیاز به ReadyDrop
+links = پیوندها
+website = وب‌سایت
+tips = نکته‌ها
+terms = شرایط استفاده
+privacy = سیاست حریم خصوصی
+acknowledgements = سپاسگزاری
+
 drop-files = فایل‌ها را اینجا رها کنید
 close-shelf = بستن قفسه
 shelf-actions = گزینه‌های قفسه

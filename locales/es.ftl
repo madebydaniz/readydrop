@@ -4,6 +4,19 @@ recent-shelves = Estantes recientes
 all-shelves = Todos los estantes
 clear-history = Borrar historial
 
+about = Acerca de ReadyDrop…
+app-settings = Ajustes…
+version = Versión
+instance-id = ID de instancia
+copy = Copiar
+rate-app = Valorar ReadyDrop
+links = Enlaces
+website = Sitio web
+tips = Consejos
+terms = Condiciones de uso
+privacy = Política de privacidad
+acknowledgements = Agradecimientos
+
 drop-files = Suelta los archivos aquí
 close-shelf = Cerrar estante
 shelf-actions = Acciones del estante

@@ -4,6 +4,19 @@ recent-shelves = Ostatnie półki
 all-shelves = Wszystkie półki
 clear-history = Wyczyść historię
 
+about = O ReadyDrop…
+app-settings = Ustawienia…
+version = Wersja
+instance-id = ID instancji
+copy = Kopiuj
+rate-app = Oceń ReadyDrop
+links = Łącza
+website = Strona internetowa
+tips = Porady
+terms = Warunki użytkowania
+privacy = Polityka prywatności
+acknowledgements = Podziękowania
+
 drop-files = Upuść pliki tutaj
 close-shelf = Zamknij półkę
 shelf-actions = Opcje półki

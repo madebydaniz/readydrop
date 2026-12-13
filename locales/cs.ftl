@@ -4,6 +4,19 @@ recent-shelves = Nedávné poličky
 all-shelves = Všechny poličky
 clear-history = Vymazat historii
 
+about = O aplikaci ReadyDrop…
+app-settings = Nastavení…
+version = Verze
+instance-id = ID instance
+copy = Kopírovat
+rate-app = Ohodnotit ReadyDrop
+links = Odkazy
+website = Webové stránky
+tips = Tipy
+terms = Podmínky použití
+privacy = Zásady ochrany osobních údajů
+acknowledgements = Poděkování
+
 drop-files = Sem přetáhněte soubory
 close-shelf = Zavřít poličku
 shelf-actions = Akce poličky

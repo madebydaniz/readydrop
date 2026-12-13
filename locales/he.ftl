@@ -4,6 +4,19 @@ recent-shelves = מדפים אחרונים
 all-shelves = כל המדפים
 clear-history = ניקוי ההיסטוריה
 
+about = אודות ReadyDrop…
+app-settings = הגדרות…
+version = גרסה
+instance-id = מזהה מופע
+copy = העתקה
+rate-app = דירוג ReadyDrop
+links = קישורים
+website = אתר אינטרנט
+tips = טיפים
+terms = תנאי שימוש
+privacy = מדיניות פרטיות
+acknowledgements = תודות
+
 drop-files = אפשר לשחרר קבצים כאן
 close-shelf = סגירת המדף
 shelf-actions = פעולות מדף

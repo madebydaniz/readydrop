@@ -4,6 +4,19 @@ recent-shelves = الرفوف الأخيرة
 all-shelves = كل الرفوف
 clear-history = مسح السجل
 
+about = حول ReadyDrop…
+app-settings = الإعدادات…
+version = الإصدار
+instance-id = معرّف النسخة
+copy = نسخ
+rate-app = تقييم ReadyDrop
+links = الروابط
+website = الموقع الإلكتروني
+tips = نصائح
+terms = شروط الاستخدام
+privacy = سياسة الخصوصية
+acknowledgements = شكر وتقدير
+
 drop-files = أفلت الملفات هنا
 close-shelf = إغلاق الرف
 shelf-actions = خيارات الرف
