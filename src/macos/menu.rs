@@ -1,7 +1,11 @@
 use gpui::{App, Context, Global, Window};
-use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel};
-use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength};
-use objc2_foundation::{MainThreadMarker, NSObject, NSPoint, NSString, ns_string};
+use objc2::{
+    AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel,
+};
+use objc2_app_kit::{
+    NSApplication, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength,
+};
+use objc2_foundation::{MainThreadMarker, NSData, NSObject, NSPoint, NSString, ns_string};
 
 use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf};
 
@@ -61,6 +65,11 @@ pub fn install(cx: &mut App) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    let data = NSData::with_bytes(include_bytes!("../../assets/readydrop.png"));
+    if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
+        // Cargo runs the executable without an app bundle to supply its Dock icon.
+        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&icon)) };
+    }
     let status = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = status.button(mtm) {
         let title = ns_string!("ReadyDrop");

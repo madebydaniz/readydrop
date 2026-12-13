@@ -6,7 +6,7 @@ rust-version = "1.100"
 license = "MIT"
 description = "A cross-platform desktop shelf for collecting, converting, compressing, and moving files."
 repository = "https://github.com/madebydaniz/readydrop"
-include = ["src/**", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+include = ["src/**", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
 gpui = "0.3.0"
@@ -16,14 +16,14 @@ gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", 
 block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSButton", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
+    "std", "block2", "NSApplication", "NSButton", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
     "NSEvent", "NSFont", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
     "NSPasteboard", "NSPopover", "NSResponder", "NSScreen", "NSSwitch", "NSTextField", "NSViewController",
     "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
     "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-image", "objc2-quartz-core",
 ] }
 objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIImage", "objc2-core-graphics", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSNotification", "NSObject", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSNotification", "NSObject", "NSString", "NSURL"] }
 raw-window-handle = "0.6.2"
 
 [target.'cfg(windows)'.dependencies]
