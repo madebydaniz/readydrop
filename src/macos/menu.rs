@@ -4,8 +4,8 @@ use objc2::{
     AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSBezierPath, NSColor, NSImage, NSMenu, NSMenuItem, NSStatusBar,
-    NSVariableStatusItemLength,
+    NSApplication, NSBezierPath, NSColor, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
+    NSStatusBar, NSVariableStatusItemLength,
 };
 use objc2_foundation::{
     MainThreadMarker, NSData, NSObject, NSPoint, NSRect, NSSize, NSString, ns_string,
@@ -109,6 +109,7 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     });
+    assign_shortcuts(&menu);
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu(menu));
     cx.on_app_quit(move |_| {
@@ -122,6 +123,37 @@ pub fn install(cx: &mut App) {
 struct StatusMenu(Retained<NSMenu>);
 impl Global for StatusMenu {}
 
+fn status_key(index: usize, count: usize) -> &'static str {
+    match index {
+        0 => "n",
+        i if i + 1 == count => "q",
+        1..=9 => ["1", "2", "3", "4", "5", "6", "7", "8", "9"][index - 1],
+        _ => "",
+    }
+}
+
+fn assign_shortcuts(menu: &NSMenu) {
+    let items = menu.itemArray();
+    for (i, item) in items.iter().enumerate() {
+        item.setKeyEquivalent(&NSString::from_str(status_key(i, items.len())));
+        item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+    }
+}
+
+pub fn dispatch_shortcut(key: &str, cx: &App) -> bool {
+    let Some(status) = cx.try_global::<StatusMenu>() else {
+        return false;
+    };
+    let count = status.0.numberOfItems() as usize;
+    if !key.is_empty()
+        && let Some(i) = (0..count).find(|&i| status_key(i, count) == key)
+    {
+        status.0.performActionForItemAtIndex(i as isize);
+        return true;
+    }
+    false
+}
+
 pub struct Pin {
     menu: Retained<NSMenu>,
     item: Retained<NSMenuItem>,
@@ -131,6 +163,7 @@ pub struct Pin {
 impl Drop for Pin {
     fn drop(&mut self) {
         self.menu.removeItem(&self.item);
+        assign_shortcuts(&self.menu);
     }
 }
 
@@ -157,7 +190,10 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
     };
     let target = menu_target(mtm, select);
     let item = menu_item(&title, &target);
-    status.0.insertItem_atIndex(&item, 1);
+    status
+        .0
+        .insertItem_atIndex(&item, status.0.numberOfItems() - 1);
+    assign_shortcuts(&status.0);
     *pin = Some(Pin {
         menu: status.0.clone(),
         item,
@@ -220,4 +256,20 @@ pub fn popup(
         })
         .detach();
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::status_key;
+
+    #[test]
+    fn status_keys_reserve_new_and_quit_around_the_first_nine_pins() {
+        let keys = |size| (0..size).map(|i| status_key(i, size)).collect::<Vec<_>>();
+        assert_eq!(keys(2), ["n", "q"]);
+        assert_eq!(keys(3), ["n", "1", "q"]);
+        assert_eq!(
+            keys(12),
+            ["n", "1", "2", "3", "4", "5", "6", "7", "8", "9", "", "q"]
+        );
+    }
 }

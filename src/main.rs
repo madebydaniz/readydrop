@@ -722,7 +722,14 @@ impl Render for ShelfWindow {
                     } else if this.expanded {
                         this.toggle(window, cx);
                     }
-                } else if key.modifiers.platform || key.modifiers.control {
+                } else if key.modifiers.number_of_modifiers() == 1
+                    && (key.modifiers.platform || key.modifiers.control)
+                {
+                    #[cfg(target_os = "macos")]
+                    if key.modifiers.platform && macos::menu::dispatch_shortcut(&key.key, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     match key.key.as_str() {
                         "v" => this.perform(ShelfAction::Paste, window, cx),
                         "n" => cx.defer(open_shelf),
