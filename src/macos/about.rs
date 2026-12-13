@@ -1,14 +1,9 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, Entity, FocusHandle, FontWeight, Image, ImageFormat,
-    KeyDownEvent, Pixels, Point, Task, TitlebarOptions, Window, WindowAppearance, WindowBounds,
-    WindowOptions, div, img, prelude::*, px, rgb, rgba, size, svg,
+    App, Bounds, ClipboardItem, Context, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent,
+    Task, TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowOptions, div, img,
+    prelude::*, px, rgb, rgba, size,
 };
 use objc2_foundation::{NSBundle, NSString, NSUserDefaults, ns_string};
 use uuid::Uuid;
@@ -65,105 +60,9 @@ fn instance_id() -> String {
     id
 }
 
-const SHINE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">
-    <defs><radialGradient id="light">
-        <stop stop-color="white" stop-opacity=".48"/>
-        <stop offset=".55" stop-color="white" stop-opacity=".18"/>
-        <stop offset="1" stop-color="white" stop-opacity="0"/>
-    </radialGradient></defs>
-    <circle cx="24" cy="24" r="24" fill="url(#light)"/>
-</svg>"##;
-
-struct Logo {
-    image: Arc<Image>,
-    center: Rc<Cell<Point<Pixels>>>,
-    hovered: bool,
-    light: Point<Pixels>,
-    progress: f32,
-    last_frame: Option<Instant>,
-}
-
-impl Logo {
-    fn new() -> Self {
-        Self {
-            image: Arc::new(Image::from_bytes(
-                ImageFormat::Png,
-                include_bytes!("../../assets/readydrop.png").to_vec(),
-            )),
-            center: Default::default(),
-            hovered: false,
-            light: Point::default(),
-            progress: 0.,
-            last_frame: None,
-        }
-    }
-
-    fn advance(&mut self, now: Instant, reduced: bool) {
-        let target = if self.hovered && !reduced { 1. } else { 0. };
-        let dt = self
-            .last_frame
-            .map_or(0., |last| (now - last).as_secs_f32());
-        self.progress = target + (self.progress - target) * (-dt / 0.055).exp();
-        if reduced || (self.progress - target).abs() < 0.005 {
-            self.progress = target;
-            self.last_frame = None;
-        } else {
-            self.last_frame = Some(now);
-        }
-    }
-}
-
-impl Render for Logo {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.advance(Instant::now(), cx.reduce_motion());
-        if self.last_frame.is_some() {
-            window.request_animation_frame();
-        }
-        if self.hovered {
-            let delta = window.mouse_position() - self.center.get();
-            self.light = delta.map(|v| (v * 0.55).clamp(px(-19.), px(19.)));
-        }
-        let center = self.center.clone();
-        let extra = px(2.5 * self.progress);
-        div()
-            .relative()
-            .size(px(100.))
-            .on_children_prepainted(move |bounds, _, _| center.set(bounds[0].center()))
-            .id("about-logo")
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.hovered = *hovered;
-                cx.notify();
-            }))
-            .on_mouse_move(cx.listener(|_, _, _, cx| {
-                if !cx.reduce_motion() {
-                    cx.notify();
-                }
-            }))
-            .child(
-                img(self.image.clone())
-                    .absolute()
-                    .top(-extra)
-                    .left(-extra)
-                    .size(px(100.) + extra * 2.),
-            )
-            .when(self.progress > 0., |s| {
-                s.child(
-                    svg()
-                        .data(SHINE)
-                        .absolute()
-                        .size(px(48.))
-                        .left(px(26.) + self.light.x)
-                        .top(px(26.) + self.light.y)
-                        .text_color(rgb(0xffffff))
-                        .opacity(self.progress),
-                )
-            })
-    }
-}
-
 struct About {
     focus: FocusHandle,
-    logo: Entity<Logo>,
+    logo: Arc<Image>,
     version: String,
     id: String,
     copied: Option<Task<()>>,
@@ -181,7 +80,10 @@ impl About {
             .map_or_else(|| VERSION.to_string(), |b| format!("{VERSION} ({b})"));
         Self {
             focus,
-            logo: cx.new(|_| Logo::new()),
+            logo: Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!("../../assets/readydrop.png").to_vec(),
+            )),
             version,
             id,
             copied: None,
@@ -319,7 +221,7 @@ impl Render for About {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .child(self.logo.clone())
+                    .child(img(self.logo.clone()).size(px(100.)))
                     .child(
                         div()
                             .flex()
@@ -351,29 +253,6 @@ impl Render for About {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, point};
-
-    #[test]
-    fn logo_reverses_smoothly_and_stops_requesting_frames() {
-        let mut logo = Logo::new();
-        let start = Instant::now();
-        logo.hovered = true;
-        logo.advance(start, false);
-        logo.advance(start + Duration::from_millis(55), false);
-        let peak = logo.progress;
-        assert!(peak > 0. && peak < 1.);
-
-        logo.hovered = false;
-        logo.advance(start + Duration::from_millis(80), false);
-        assert!(logo.progress > 0. && logo.progress < peak);
-        logo.advance(start + Duration::from_secs(1), false);
-        assert_eq!(logo.progress, 0.);
-        assert!(logo.last_frame.is_none());
-
-        logo.hovered = true;
-        logo.advance(start + Duration::from_secs(2), true);
-        assert_eq!(logo.progress, 0.);
-        assert!(logo.last_frame.is_none());
-    }
 
     #[gpui::test]
     fn about_copies_only_the_local_id_and_opens_the_project(cx: &mut TestAppContext) {
