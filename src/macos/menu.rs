@@ -78,15 +78,21 @@ fn new_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
 
 pub(super) fn choice_label(label: &str) -> String {
     match label {
-        "shift" => "⇧ Shift".into(),
-        "command" => "⌘ Command".into(),
-        "control" => "⌃ Control".into(),
+        "shift" => "Shift".into(),
+        "command" => "Command".into(),
+        "control" => "Control".into(),
         _ => tr(label),
     }
 }
 
+enum MenuKind {
+    Actions,
+    Settings,
+}
+
 fn menu(
     mtm: MainThreadMarker,
+    kind: MenuKind,
     labels: impl IntoIterator<Item = &'static str>,
     on_select: impl Fn(usize) + 'static,
 ) -> (Retained<NSMenu>, Retained<ReadyDropMenuTarget>) {
@@ -94,7 +100,9 @@ fn menu(
     let menu = new_menu(mtm);
     for (index, label) in labels.into_iter().enumerate() {
         let item = menu_item(&NSString::from_str(&choice_label(label)), &target);
-        set_menu_image(&item, menu_symbol(label).as_deref());
+        if let MenuKind::Actions = kind {
+            set_menu_image(&item, menu_symbol(label).as_deref());
+        }
         item.setTag(index as isize);
         menu.addItem(&item);
     }
@@ -156,6 +164,7 @@ pub fn install(cx: &mut App) {
     let app = cx.to_async();
     let (menu, target) = menu(
         mtm,
+        MenuKind::Actions,
         [
             "new-shelf",
             "clipboard-shelf",
@@ -415,7 +424,7 @@ pub(super) fn choose<T: Copy + PartialEq + 'static>(
     let view = view.retain();
     let app = window.to_async(cx);
     let labels = choices.iter().map(|(_, key)| *key);
-    let (menu, target) = menu(view.mtm(), labels, move |index| {
+    let (menu, target) = menu(view.mtm(), MenuKind::Settings, labels, move |index| {
         let value = choices[index].0;
         app.spawn(async move |cx| {
             let _ = cx.update(|window, cx| {
@@ -480,7 +489,7 @@ pub fn popup(
     let this = cx.weak_entity();
     let choices = ShelfAction::menu(shelf.items.is_empty(), expanded);
     let labels: Vec<_> = choices.iter().map(|(_, label)| *label).collect();
-    let (menu, target) = menu(view.mtm(), labels, move |index| {
+    let (menu, target) = menu(view.mtm(), MenuKind::Actions, labels, move |index| {
         if let Some(&(action, _)) = choices.get(index) {
             let this = this.clone();
             app.spawn(async move |cx| {
@@ -514,6 +523,13 @@ pub fn popup(
 #[cfg(test)]
 mod tests {
     use super::{NSDate, history_dates, status_key};
+
+    #[test]
+    fn modifier_choices_are_plain_text() {
+        for key in ["Shift", "Command", "Control"] {
+            assert_eq!(super::choice_label(&key.to_lowercase()), key);
+        }
+    }
 
     #[test]
     fn native_menu_actions_have_symbols() {
