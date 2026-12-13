@@ -35,7 +35,8 @@ const PANEL: u32 = if cfg!(target_os = "macos") {
     0xfafafac9
 };
 const GRID: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
-const HISTORY: &str = "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2";
+const HISTORY: &str = "M9 7V4Q9 2 11 2H16L21 7V15Q21 17 19 17H15M16 2V7H21\
+    M5 7H10L15 12V20Q15 22 13 22H5Q3 22 3 20V9Q3 7 5 7ZM10 7V12H15";
 const STACK: &str = "M3 5h18v10H3zM6 19h12";
 const TRASH: &str = "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7";
 const PIN: &str = "M8 3h8m-7 0v7l-4 4v1h14v-1l-4-4V3m-3 12v6";

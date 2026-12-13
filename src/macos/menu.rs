@@ -38,7 +38,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     let symbol = match key {
         "quit" => "power",
         "pin" => "pin",
-        "history" => "clock.arrow.circlepath",
+        "history" => "doc.on.doc",
         "all-shelves" => "rectangle.stack",
         "clear-history" => "trash",
         "review" => "square.grid.2x2",
