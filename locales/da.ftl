@@ -71,18 +71,11 @@ coral = Koral
 olive = Oliven
 sage = Salvie
 
-folders = Mapper
-images = Billeder
-pdfs = PDF-filer
-videos = Videoer
-audio = Lyd
-documents = Dokumenter
-spreadsheets = Regneark
-archives = Arkiver
-files = Filer
-items = Emner
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } fil
+       *[other] { $count } filer
+    }
 item-count =
     { $count ->
         [one] { $count } emne

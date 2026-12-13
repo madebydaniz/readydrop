@@ -71,18 +71,12 @@ coral = Korálová
 olive = Olivová
 sage = Šalvějová
 
-folders = Složky
-images = Obrázky
-pdfs = PDF
-videos = Videa
-audio = Zvuk
-documents = Dokumenty
-spreadsheets = Tabulky
-archives = Archivy
-files = Soubory
-items = Položky
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } soubor
+        [few] { $count } soubory
+       *[other] { $count } souborů
+    }
 item-count =
     { $count ->
         [one] { $count } položka

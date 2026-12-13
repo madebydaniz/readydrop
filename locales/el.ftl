@@ -71,18 +71,11 @@ coral = Κοραλλί
 olive = Λαδί
 sage = Φασκόμηλο
 
-folders = Φάκελοι
-images = Εικόνες
-pdfs = PDF
-videos = Βίντεο
-audio = Ήχος
-documents = Έγγραφα
-spreadsheets = Υπολογιστικά φύλλα
-archives = Συμπιεσμένα αρχεία
-files = Αρχεία
-items = Στοιχεία
-
-shelf-title = { $kind } · { $folder }
+file-count =
+    { $count ->
+        [one] { $count } αρχείο
+       *[other] { $count } αρχεία
+    }
 item-count =
     { $count ->
         [one] { $count } στοιχείο

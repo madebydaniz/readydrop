@@ -71,18 +71,7 @@ coral = Mercan
 olive = Zeytin
 sage = Adaçayı
 
-folders = Klasörler
-images = Görseller
-pdfs = PDF’ler
-videos = Videolar
-audio = Ses
-documents = Belgeler
-spreadsheets = Hesap tabloları
-archives = Arşivler
-files = Dosyalar
-items = Öğeler
-
-shelf-title = { $folder } · { $kind }
+file-count = { $count } dosya
 item-count = { $count } öğe
 
 activation = Rafı etkinleştir

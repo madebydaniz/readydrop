@@ -71,18 +71,13 @@ coral = Кораловий
 olive = Оливковий
 sage = Шавлієвий
 
-folders = Папки
-images = Зображення
-pdfs = PDF
-videos = Відео
-audio = Аудіо
-documents = Документи
-spreadsheets = Таблиці
-archives = Архіви
-files = Файли
-items = Об’єкти
-
-shelf-title = { $kind } · { $folder }
+file-count =
+    { $count ->
+        [one] { $count } файл
+        [few] { $count } файли
+        [many] { $count } файлів
+       *[other] { $count } файла
+    }
 item-count =
     { $count ->
         [one] { $count } об’єкт

@@ -71,18 +71,15 @@ coral = مرجاني
 olive = زيتوني
 sage = أخضر مريمي
 
-folders = مجلدات
-images = صور
-pdfs = ملفات PDF
-videos = مقاطع فيديو
-audio = صوتيات
-documents = مستندات
-spreadsheets = جداول بيانات
-archives = أرشيفات
-files = ملفات
-items = عناصر
-
-shelf-title = { $kind } · { $folder }
+file-count =
+    { $count ->
+        [zero] لا ملفات
+        [one] ملف واحد
+        [two] ملفان
+        [few] { $count } ملفات
+        [many] { $count } ملفًا
+       *[other] { $count } ملف
+    }
 item-count =
     { $count ->
         [zero] لا عناصر

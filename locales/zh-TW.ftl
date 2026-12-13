@@ -71,18 +71,7 @@ coral = 珊瑚色
 olive = 橄欖綠
 sage = 鼠尾草綠
 
-folders = 資料夾
-images = 影像
-pdfs = PDF 檔案
-videos = 影片
-audio = 音訊
-documents = 文件
-spreadsheets = 試算表
-archives = 壓縮檔
-files = 檔案
-items = 項目
-
-shelf-title = { $folder } · { $kind }
+file-count = { $count } 個檔案
 item-count = { $count } 個項目
 
 activation = 啟用暫存架

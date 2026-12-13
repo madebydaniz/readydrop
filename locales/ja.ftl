@@ -71,18 +71,7 @@ coral = コーラル
 olive = オリーブ
 sage = セージ
 
-folders = フォルダ
-images = 画像
-pdfs = PDF
-videos = ビデオ
-audio = オーディオ
-documents = 書類
-spreadsheets = スプレッドシート
-archives = アーカイブ
-files = ファイル
-items = 項目
-
-shelf-title = { $folder } の { $kind }
+file-count = { $count } ファイル
 item-count = { $count } 項目
 
 activation = シェルフの起動

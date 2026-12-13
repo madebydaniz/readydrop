@@ -71,18 +71,11 @@ coral = Koraal
 olive = Olijf
 sage = Salie
 
-folders = Mappen
-images = Afbeeldingen
-pdfs = Pdf’s
-videos = Video’s
-audio = Audio
-documents = Documenten
-spreadsheets = Spreadsheets
-archives = Archieven
-files = Bestanden
-items = Onderdelen
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } bestand
+       *[other] { $count } bestanden
+    }
 item-count =
     { $count ->
         [one] { $count } onderdeel

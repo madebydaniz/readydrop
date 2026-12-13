@@ -71,18 +71,7 @@ coral = ปะการัง
 olive = เขียวมะกอก
 sage = เขียวเสจ
 
-folders = โฟลเดอร์
-images = รูปภาพ
-pdfs = PDF
-videos = วิดีโอ
-audio = เสียง
-documents = เอกสาร
-spreadsheets = สเปรดชีต
-archives = ไฟล์บีบอัด
-files = ไฟล์
-items = รายการ
-
-shelf-title = { $kind } · { $folder }
+file-count = { $count } ไฟล์
 item-count = { $count } รายการ
 
 activation = เปิดชั้นวาง

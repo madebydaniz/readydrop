@@ -71,18 +71,7 @@ coral = مرجانی
 olive = زیتونی
 sage = سبز مریم‌گلی
 
-folders = پوشه‌ها
-images = تصاویر
-pdfs = فایل‌های PDF
-videos = ویدیوها
-audio = صداها
-documents = اسناد
-spreadsheets = صفحه‌گسترده‌ها
-archives = بایگانی‌ها
-files = فایل‌ها
-items = موارد
-
-shelf-title = { $kind } · { $folder }
+file-count = { $count } فایل
 item-count = { $count } مورد
 
 activation = فعال‌سازی قفسه

@@ -18,6 +18,8 @@ pub struct SavedShelf {
     #[serde(default = "Uuid::new_v4")]
     pub id: Uuid,
     pub title: String,
+    #[serde(default)]
+    pub counted: bool,
     pub paths: Vec<PathBuf>,
     pub settings: Settings,
     pub sort: Sort,
@@ -30,6 +32,7 @@ impl SavedShelf {
         Self {
             id: view.history_id.unwrap_or_else(Uuid::new_v4),
             title: view.title.clone(),
+            counted: view.settings.name.is_empty() && view.title == view.shelf.default_name(),
             paths: view.shelf.paths_in_added_order(),
             settings: view.settings.clone(),
             sort: view.shelf.sort,
@@ -66,7 +69,8 @@ impl History {
                     .file_name()
                     .is_some_and(|name| name == entry.title.as_str())
             {
-                entry.title = crate::shelf::single_file_title(path);
+                entry.title = crate::i18n::counted("file-count", 1);
+                entry.counted = true;
             }
             if entry.settings.color >= COLORS.len() {
                 entry.settings.color = 0;
@@ -97,9 +101,11 @@ impl History {
             .iter()
             .position(|old| old.id == shelf.id)
             .or_else(|| {
-                self.entries
-                    .iter()
-                    .position(|old| old.paths == shelf.paths && old.title == shelf.title)
+                self.entries.iter().position(|old| {
+                    old.paths == shelf.paths
+                        && (old.title == shelf.title
+                            || (old.settings.name.is_empty() && shelf.settings.name.is_empty()))
+                })
             });
         if let Some(index) = previous {
             shelf.id = self.entries.remove(index).id;
@@ -279,7 +285,7 @@ mod tests {
         fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
         let history = History::load(file.clone()).unwrap();
         let id = history.entries[1].id;
-        assert!(history.entries.iter().all(|e| e.title == "Desktop Images"));
+        assert!(history.entries.iter().all(|e| e.title == "1 file"));
         cx.set_global(history);
         cx.update(|cx| {
             reopen(1, cx);
@@ -293,7 +299,7 @@ mod tests {
             handle
                 .update(cx, |view, window, cx| {
                     view.collect(std::slice::from_ref(&extra), window, cx);
-                    assert_eq!(view.title, "Desktop Images");
+                    assert_eq!(view.title, "2 files");
                     window.remove_window();
                 })
                 .unwrap();
@@ -303,7 +309,7 @@ mod tests {
         let history = History::load(file).unwrap();
         assert_eq!(history.entries.len(), 2);
         assert_eq!(history.entries[0].id, id);
-        assert_eq!(history.entries[0].title, "Desktop Images");
+        assert_eq!(history.entries[0].title, "2 files");
         assert_eq!(history.entries[0].paths, [second, extra]);
         assert_eq!(history.entries[1].paths, [first]);
     }

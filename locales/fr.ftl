@@ -71,18 +71,11 @@ coral = Corail
 olive = Olive
 sage = Sauge
 
-folders = Dossiers
-images = Images
-pdfs = PDF
-videos = Vidéos
-audio = Audio
-documents = Documents
-spreadsheets = Feuilles de calcul
-archives = Archives
-files = Fichiers
-items = Éléments
-
-shelf-title = { $kind } · { $folder }
+file-count =
+    { $count ->
+        [one] { $count } fichier
+       *[other] { $count } fichiers
+    }
 item-count =
     { $count ->
         [one] { $count } élément

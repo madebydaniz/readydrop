@@ -71,18 +71,11 @@ coral = مرجانی
 olive = زیتونی
 sage = ہلکا سبز
 
-folders = فولڈر
-images = تصاویر
-pdfs = پی ڈی ایف فائلیں
-videos = ویڈیوز
-audio = آڈیو
-documents = دستاویزات
-spreadsheets = اسپریڈ شیٹس
-archives = آرکائیوز
-files = فائلیں
-items = اشیا
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } فائل
+       *[other] { $count } فائلیں
+    }
 item-count =
     { $count ->
         [one] { $count } شے

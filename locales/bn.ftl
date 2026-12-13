@@ -71,18 +71,7 @@ coral = প্রবাল
 olive = জলপাই
 sage = সেজ
 
-folders = ফোল্ডার
-images = ছবি
-pdfs = পিডিএফ
-videos = ভিডিও
-audio = অডিও
-documents = নথি
-spreadsheets = স্প্রেডশিট
-archives = আর্কাইভ
-files = ফাইল
-items = আইটেম
-
-shelf-title = { $folder } · { $kind }
+file-count = { $count }টি ফাইল
 item-count = { $count }টি আইটেম
 
 activation = শেলফ খোলা

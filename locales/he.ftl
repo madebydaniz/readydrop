@@ -71,18 +71,11 @@ coral = אלמוג
 olive = זית
 sage = מרווה
 
-folders = תיקיות
-images = תמונות
-pdfs = קובצי PDF
-videos = סרטונים
-audio = שמע
-documents = מסמכים
-spreadsheets = גיליונות אלקטרוניים
-archives = ארכיונים
-files = קבצים
-items = פריטים
-
-shelf-title = { $kind } · { $folder }
+file-count =
+    { $count ->
+        [one] קובץ אחד
+       *[other] { $count } קבצים
+    }
 item-count =
     { $count ->
         [one] פריט אחד

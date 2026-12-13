@@ -71,18 +71,11 @@ coral = Koralli
 olive = Oliivi
 sage = Salvia
 
-folders = Kansiot
-images = Kuvat
-pdfs = PDF-tiedostot
-videos = Videot
-audio = Ääni
-documents = Dokumentit
-spreadsheets = Laskentataulukot
-archives = Arkistot
-files = Tiedostot
-items = Kohteet
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } tiedosto
+       *[other] { $count } tiedostoa
+    }
 item-count =
     { $count ->
         [one] { $count } kohde

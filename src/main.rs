@@ -225,15 +225,11 @@ impl ShelfWindow {
         self.collect(&saved.paths, window, cx);
         if !self.shelf.items.is_empty() {
             self.history_id = Some(saved.id);
-            // A saved shelf keeps its title when the mix of files changes.
-            self.set_settings(
-                Settings {
-                    name: saved.title,
-                    ..saved.settings
-                },
-                window,
-                cx,
-            );
+            let mut settings = saved.settings;
+            if !saved.counted {
+                settings.name = saved.title;
+            }
+            self.set_settings(settings, window, cx);
         }
     }
 
@@ -654,18 +650,13 @@ impl ShelfWindow {
                         }))
                 }),
             );
-        let subtitle = div()
-            .flex()
-            .when(i18n::rtl(), |row| row.flex_row_reverse())
-            .items_center()
-            .gap_1()
-            .text_size(px(11.))
-            .text_color(rgb(MUTED))
-            .child(div().truncate().child(counted("item-count", count)))
-            .when_some(self.shelf.total_size(), |row, bytes| {
-                row.child("·")
-                    .child(div().flex_none().child(file_size(bytes)))
-            });
+        let mut subtitle = Vec::new();
+        if self.title != self.shelf.default_name() {
+            subtitle.push(counted("item-count", count));
+        }
+        if let Some(size) = self.shelf.total_size() {
+            subtitle.push(file_size(size));
+        }
         let header = div()
             .flex()
             .when(i18n::rtl(), |row| row.flex_row_reverse())
@@ -687,7 +678,15 @@ impl ShelfWindow {
                             .text_size(px(14.))
                             .child(self.title.clone()),
                     )
-                    .child(subtitle),
+                    .when(!subtitle.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child(subtitle.join(" · ")),
+                        )
+                    }),
             )
             .child(popup_control("settings", SLIDERS, cx, Self::show_settings))
             .child(popup_control(

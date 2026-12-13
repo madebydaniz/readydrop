@@ -71,18 +71,7 @@ coral = Korall
 olive = Olíva
 sage = Zsálya
 
-folders = Mappák
-images = Képek
-pdfs = PDF-ek
-videos = Videók
-audio = Hangok
-documents = Dokumentumok
-spreadsheets = Táblázatok
-archives = Archívumok
-files = Fájlok
-items = Elemek
-
-shelf-title = { $folder } · { $kind }
+file-count = { $count } fájl
 item-count = { $count } elem
 
 activation = Polc megnyitása

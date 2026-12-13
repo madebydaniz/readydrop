@@ -54,51 +54,12 @@ pub struct Item {
 }
 
 impl Item {
-    fn group(&self) -> &'static str {
-        if self.directory {
-            "folders"
-        } else {
-            file_group(&self.path)
-        }
-    }
-
     pub fn name(&self) -> String {
         self.path
             .file_name()
             .unwrap_or(self.path.as_os_str())
             .to_string_lossy()
             .into_owned()
-    }
-}
-
-fn file_group(path: &Path) -> &'static str {
-    let ext = path
-        .extension()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    match ext.as_str() {
-        "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "heic" | "heif" | "avif" | "tif"
-        | "tiff" | "svg" | "dng" => "images",
-        "pdf" => "pdfs",
-        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "videos",
-        "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "audio",
-        "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "documents",
-        "csv" | "xls" | "xlsx" | "ods" | "numbers" => "spreadsheets",
-        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "archives",
-        _ => "files",
-    }
-}
-
-pub fn single_file_title(path: &Path) -> String {
-    suggested_title(path.parent(), file_group(path))
-}
-
-fn suggested_title(parent: Option<&Path>, kind: &str) -> String {
-    if let Some(folder) = parent.and_then(Path::file_name) {
-        crate::i18n::shelf_title(&folder.to_string_lossy(), kind)
-    } else {
-        crate::i18n::tr(kind)
     }
 }
 
@@ -142,26 +103,15 @@ impl Shelf {
     }
 
     pub fn default_name(&self) -> String {
-        let first = match self.items.as_slice() {
-            [] => return "ReadyDrop".into(),
-            [only] if !only.directory => return single_file_title(&only.path),
-            [first, ..] => first,
-        };
-        let group = first.group();
-        let kind = if self.items.iter().all(|item| item.group() == group) {
-            group
-        } else if self.items.iter().any(|item| item.directory) {
-            "items"
+        if self.items.is_empty() {
+            return "ReadyDrop".into();
+        }
+        let key = if self.items.iter().any(|item| item.directory) {
+            "item-count"
         } else {
-            "files"
+            "file-count"
         };
-
-        let parent = first.path.parent().filter(|parent| {
-            self.items
-                .iter()
-                .all(|item| item.path.parent() == Some(*parent))
-        });
-        suggested_title(parent, kind)
+        crate::i18n::counted(key, self.items.len())
     }
 
     pub fn sort_by(&mut self, sort: Sort) {
@@ -300,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn default_names_use_the_shared_source_and_type_without_depending_on_sort() {
+    fn count_titles_use_items_for_folders_and_files_otherwise() {
         let dir = tempfile::tempdir().unwrap();
         let desktop = dir.path().join("Desktop");
         let other = dir.path().join("Backup/Desktop");
@@ -318,16 +268,16 @@ mod tests {
         let mut shelf = Shelf::default();
         assert_eq!(shelf.default_name(), "ReadyDrop");
         shelf.add(&paths[..1]);
-        assert_eq!(shelf.default_name(), "Desktop Images");
+        assert_eq!(shelf.default_name(), "1 file");
         shelf.add(&paths[1..2]);
         shelf.sort_by(Sort::Name);
-        assert_eq!(shelf.default_name(), "Desktop Images");
+        assert_eq!(shelf.default_name(), "2 files");
         shelf.add(&paths[2..3]);
-        assert_eq!(shelf.default_name(), "Images");
+        assert_eq!(shelf.default_name(), "3 files");
         shelf.add(&paths[3..]);
-        assert_eq!(shelf.default_name(), "Files");
+        assert_eq!(shelf.default_name(), "4 files");
         shelf.add(&[desktop]);
-        assert_eq!(shelf.default_name(), "Items");
+        assert_eq!(shelf.default_name(), "5 items");
     }
 
     #[test]

@@ -71,18 +71,7 @@ coral = 珊瑚色
 olive = 橄榄色
 sage = 鼠尾草绿
 
-folders = 文件夹
-images = 图片
-pdfs = PDF 文件
-videos = 视频
-audio = 音频
-documents = 文档
-spreadsheets = 电子表格
-archives = 压缩包
-files = 文件
-items = 项目
-
-shelf-title = { $folder } · { $kind }
+file-count = { $count } 个文件
 item-count = { $count } 个项目
 
 activation = 激活暂存架

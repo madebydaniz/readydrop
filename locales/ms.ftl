@@ -71,18 +71,7 @@ coral = Karang
 olive = Zaitun
 sage = Sage
 
-folders = Folder
-images = Imej
-pdfs = PDF
-videos = Video
-audio = Audio
-documents = Dokumen
-spreadsheets = Hamparan
-archives = Arkib
-files = Fail
-items = Item
-
-shelf-title = { $kind } · { $folder }
+file-count = { $count } fail
 item-count = { $count } item
 
 activation = Aktifkan rak

@@ -71,18 +71,11 @@ coral = Korall
 olive = Oliv
 sage = Salvia
 
-folders = Mappar
-images = Bilder
-pdfs = PDF-filer
-videos = Videor
-audio = Ljud
-documents = Dokument
-spreadsheets = Kalkylblad
-archives = Arkiv
-files = Filer
-items = Objekt
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } fil
+       *[other] { $count } filer
+    }
 item-count = { $count } objekt
 
 activation = Aktivera hylla

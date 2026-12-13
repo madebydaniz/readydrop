@@ -71,18 +71,7 @@ coral = 산호색
 olive = 올리브색
 sage = 세이지색
 
-folders = 폴더
-images = 이미지
-pdfs = PDF
-videos = 동영상
-audio = 오디오
-documents = 문서
-spreadsheets = 스프레드시트
-archives = 압축 파일
-files = 파일
-items = 항목
-
-shelf-title = { $folder } { $kind }
+file-count = 파일 { $count }개
 item-count = 항목 { $count }개
 
 activation = 선반 활성화

@@ -71,18 +71,7 @@ coral = San hô
 olive = Ô liu
 sage = Xanh xô thơm
 
-folders = Thư mục
-images = Hình ảnh
-pdfs = PDF
-videos = Video
-audio = Âm thanh
-documents = Tài liệu
-spreadsheets = Bảng tính
-archives = Tệp nén
-files = Tệp
-items = Mục
-
-shelf-title = { $kind } · { $folder }
+file-count = { $count } tệp
 item-count = { $count } mục
 
 activation = Kích hoạt kệ

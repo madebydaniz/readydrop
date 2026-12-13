@@ -71,18 +71,12 @@ coral = Coral
 olive = Măsliniu
 sage = Salvie
 
-folders = Dosare
-images = Imagini
-pdfs = PDF-uri
-videos = Videoclipuri
-audio = Audio
-documents = Documente
-spreadsheets = Foi de calcul
-archives = Arhive
-files = Fișiere
-items = Elemente
-
-shelf-title = { $kind } · { $folder }
+file-count =
+    { $count ->
+        [one] { $count } fișier
+        [few] { $count } fișiere
+       *[other] { $count } de fișiere
+    }
 item-count =
     { $count ->
         [one] { $count } element

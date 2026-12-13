@@ -71,18 +71,11 @@ coral = मूंगा
 olive = जैतूनी
 sage = सेज
 
-folders = फ़ोल्डर
-images = छवियाँ
-pdfs = PDF फ़ाइलें
-videos = वीडियो
-audio = ऑडियो
-documents = दस्तावेज़
-spreadsheets = स्प्रेडशीट
-archives = संग्रह
-files = फ़ाइलें
-items = आइटम
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } फ़ाइल
+       *[other] { $count } फ़ाइलें
+    }
 item-count = { $count } आइटम
 
 activation = शेल्फ़ खोलना

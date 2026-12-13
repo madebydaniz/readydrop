@@ -71,18 +71,11 @@ coral = Korall
 olive = Oliven
 sage = Salvie
 
-folders = Mapper
-images = Bilder
-pdfs = PDF-filer
-videos = Videoer
-audio = Lyd
-documents = Dokumenter
-spreadsheets = Regneark
-archives = Arkiver
-files = Filer
-items = Objekter
-
-shelf-title = { $folder } · { $kind }
+file-count =
+    { $count ->
+        [one] { $count } fil
+       *[other] { $count } filer
+    }
 item-count =
     { $count ->
         [one] { $count } objekt

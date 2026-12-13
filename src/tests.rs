@@ -208,7 +208,7 @@ fn pinning_keeps_names_automatic_until_the_user_overrides_them(cx: &mut TestAppC
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.collect(&paths[..2], window, cx);
-            assert_eq!(view.title, "Downloads PDFs");
+            assert_eq!(view.title, "2 files");
             let mut settings = Settings {
                 name: view.title.clone(),
                 pinned: true,
@@ -218,14 +218,14 @@ fn pinning_keeps_names_automatic_until_the_user_overrides_them(cx: &mut TestAppC
             };
             view.apply_settings(settings.clone(), window, cx);
             view.collect(&paths[2..3], window, cx);
-            assert_eq!(view.title, "Downloads Files");
+            assert_eq!(view.title, "3 files");
             settings.name = "Invoices".into();
             view.apply_settings(settings.clone(), window, cx);
             view.collect(&paths[3..], window, cx);
             assert_eq!(view.title, "Invoices");
             settings.name.clear();
             view.apply_settings(settings, window, cx);
-            assert_eq!(view.title, "Downloads Files");
+            assert_eq!(view.title, "4 files");
             view.perform(ShelfAction::Clear, window, cx);
             assert_eq!(view.title, "ReadyDrop");
         })
