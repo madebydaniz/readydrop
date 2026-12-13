@@ -1,5 +1,6 @@
+use crate::{ShelfWindow, preview::preview};
 use gpui::{
-    App, CursorStyle, Div, FileDragPaths, FontWeight, Stateful, Window, div, prelude::*, rgb,
+    App, CursorStyle, Div, FileDragPaths, Pixels, Point, Stateful, Window, div, prelude::*, px,
 };
 
 #[derive(Clone)]
@@ -8,6 +9,10 @@ pub struct Batch(std::rc::Rc<FileDragPaths>);
 impl Batch {
     pub fn new(paths: impl IntoIterator<Item = (std::path::PathBuf, bool)>) -> Self {
         Self(std::rc::Rc::new(FileDragPaths::new(paths)))
+    }
+
+    pub fn contains(&self, path: &std::path::Path) -> bool {
+        self.0.entries().iter().any(|(entry, _)| entry == path)
     }
 
     fn available(&self, window: &mut Window, cx: &mut App) -> bool {
@@ -27,64 +32,88 @@ impl Batch {
     }
 }
 
-struct DragPreview(usize);
+struct DragPreview {
+    paths: std::rc::Rc<FileDragPaths>,
+    offset: Point<Pixels>,
+}
 
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let side = 72.;
         div()
-            .rounded_full()
-            .px_3()
-            .py_1()
-            .bg(rgb(0x246ce2))
-            .text_color(rgb(0xffffff))
-            .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(super::count_label(self.0))
+            .relative()
+            .left(self.offset.x - px(side / 2.))
+            .top(self.offset.y - px(side / 2.))
+            .size(px(side))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when_some(self.paths.entries().last(), |el, (path, directory)| {
+                el.child(preview(path, *directory, side))
+            })
     }
 }
 
 pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
-    let source = element
-        .cursor(CursorStyle::OpenHand)
-        .on_drag(batch, |batch, _, window, cx| {
-            if cx.compositor_name() == "X11" {
-                window.defer(cx, |window, cx| {
-                    cx.stop_active_drag(window);
-                    super::warn(
-                        window,
-                        cx,
-                        "Drag out requires Wayland on Linux",
-                        "This version of GPUI does not support dragging files out on X11.",
-                    );
+    let source =
+        element
+            .cursor(CursorStyle::OpenHand)
+            .on_drag(batch, |batch, offset, window, cx| {
+                if cx.compositor_name() == "X11" {
+                    window.defer(cx, |window, cx| {
+                        cx.stop_active_drag(window);
+                        super::warn(
+                            window,
+                            cx,
+                            "Drag out requires Wayland on Linux",
+                            "This version of GPUI does not support dragging files out on X11.",
+                        );
+                    });
+                }
+                #[cfg(windows)]
+                {
+                    let paths = batch.clone();
+                    window.defer(cx, move |window, cx| {
+                        cx.stop_active_drag(window);
+                        if !paths.available(window, cx) {
+                            return;
+                        }
+                        let files = paths
+                            .0
+                            .entries()
+                            .iter()
+                            .map(|(path, _)| path.clone())
+                            .collect();
+                        if let Err(err) = drag::start_drag(
+                            window,
+                            drag::DragItem::Files(files),
+                            drag::Image::Raw(Vec::new()),
+                            |_, _| {},
+                            drag::Options::default(),
+                        ) {
+                            super::warn(window, cx, "Could not start drag", &err.to_string());
+                        }
+                    });
+                }
+                let preview = cx.new(|_| DragPreview {
+                    paths: batch.0.clone(),
+                    offset,
                 });
-            }
-            #[cfg(windows)]
-            {
-                let paths = batch.clone();
-                window.defer(cx, move |window, cx| {
-                    cx.stop_active_drag(window);
-                    if !paths.available(window, cx) {
-                        return;
-                    }
-                    let files = paths
-                        .0
-                        .entries()
-                        .iter()
-                        .map(|(path, _)| path.clone())
-                        .collect();
-                    if let Err(err) = drag::start_drag(
-                        window,
-                        drag::DragItem::Files(files),
-                        drag::Image::Raw(Vec::new()),
-                        |_, _| {},
-                        drag::Options::default(),
-                    ) {
-                        super::warn(window, cx, "Could not start drag", &err.to_string());
-                    }
-                });
-            }
-            cx.new(|_| DragPreview(batch.0.entries().len()))
-        });
+                // The platform retains the preview when it takes over the drag, even
+                // while GPUI has no active drag inside the source window.
+                if let Some(owner) = window.root::<ShelfWindow>().flatten() {
+                    owner.update(cx, |shelf, cx| {
+                        shelf.outgoing = Some(batch.clone());
+                        cx.observe_release(&preview, |shelf, _, cx| {
+                            shelf.outgoing = None;
+                            cx.notify();
+                        })
+                        .detach();
+                        cx.notify();
+                    });
+                }
+                preview
+            });
     #[cfg(windows)]
     {
         source

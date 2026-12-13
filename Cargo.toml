@@ -12,6 +12,20 @@ include = ["src/**", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "block2", "NSButton", "NSCIImageRep", "NSControl", "NSDragging", "NSDraggingItem",
+    "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
+    "NSPasteboard", "NSResponder", "NSScreen",
+    "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
+    "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-image", "objc2-quartz-core",
+] }
+objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIImage", "objc2-core-graphics", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSObject", "NSString", "NSURL"] }
+raw-window-handle = "0.6.2"
+
 [target.'cfg(windows)'.dependencies]
 drag = "2.1.1"
 
