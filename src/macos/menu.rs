@@ -29,11 +29,13 @@ define_class!(
 );
 
 fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
+    if key == "new-shelf" {
+        return Some(status_icon());
+    }
     if !objc2::available!(macos = 11.0) {
         return None;
     }
     let symbol = match key {
-        "new-shelf" => "plus.square",
         "quit" => "power",
         "pin" => "pin",
         "all-shelves" => "rectangle.stack",
