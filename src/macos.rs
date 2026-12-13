@@ -1,4 +1,5 @@
 mod about;
+pub mod activation;
 mod incoming;
 pub mod menu;
 pub mod settings;

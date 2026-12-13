@@ -61,6 +61,15 @@ fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
     ));
 }
 
+fn clipboard_files(cx: &App) -> Option<ExternalPaths> {
+    cx.read_from_clipboard()?
+        .into_entries()
+        .find_map(|entry| match entry {
+            ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
+            _ => None,
+        })
+}
+
 fn panel_size(expanded: bool) -> Size<Pixels> {
     if expanded {
         size(px(400.), px(304.))
@@ -234,13 +243,7 @@ impl ShelfWindow {
             ShelfAction::Sort(sort) => self.shelf.sort_by(sort),
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
-                let paths = cx.read_from_clipboard().and_then(|item| {
-                    item.into_entries().find_map(|entry| match entry {
-                        ClipboardEntry::ExternalPaths(paths) => Some(paths),
-                        _ => None,
-                    })
-                });
-                if let Some(paths) = paths {
+                if let Some(paths) = clipboard_files(cx) {
                     self.collect(paths.paths(), window, cx);
                 } else {
                     warn(window, cx, "clipboard-empty", &tr("copy-first"));
@@ -927,24 +930,41 @@ fn close_shelf(window: &mut Window, _: &App) {
 }
 
 fn open_shelf(cx: &mut App) {
-    open_window(cx, None);
+    open_window(cx, None, None, false);
 }
 
-fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
+fn open_window(
+    cx: &mut App,
+    saved: Option<history::SavedShelf>,
+    files: Option<ExternalPaths>,
+    during_drag: bool,
+) {
     let size = panel_size(false);
-    let display = cx.active_display().or_else(|| cx.primary_display());
-    let bounds = if let Some(display) = &display {
-        let screen = display.visible_bounds();
-        let offset = px(16. + (cx.windows().len() % 6) as f32 * 28.);
-        Bounds::new(
-            gpui::point(screen.right() - size.width - offset, screen.top() + offset),
-            size,
-        )
-    } else {
-        Bounds::centered(None, size, cx)
-    };
+    let count = cx
+        .windows()
+        .iter()
+        .filter(|w| w.downcast::<ShelfWindow>().is_some())
+        .count();
+    let offset = px(16. + (count % 6) as f32 * 28.);
+    #[cfg(target_os = "macos")]
+    let (display_id, bounds) = macos::activation::placement(cx, size, offset, during_drag);
+    #[cfg(not(target_os = "macos"))]
+    let (display_id, bounds) =
+        if let Some(display) = cx.active_display().or_else(|| cx.primary_display()) {
+            let screen = display.visible_bounds();
+            (
+                Some(display.id()),
+                Bounds::new(
+                    gpui::point(screen.right() - size.width - offset, screen.top() + offset),
+                    size,
+                ),
+            )
+        } else {
+            (None, Bounds::centered(None, size, cx))
+        };
     let options = WindowOptions {
-        display_id: display.map(|display| display.id()),
+        display_id,
+        focus: !during_drag,
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         kind: WindowKind::PopUp,
         titlebar: None,
@@ -968,6 +988,9 @@ fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
             let mut view = ShelfWindow::new(window, cx);
             if let Some(saved) = saved {
                 view.restore(saved, window, cx);
+            }
+            if let Some(files) = files {
+                view.collect(files.paths(), window, cx);
             }
             view
         })

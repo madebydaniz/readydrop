@@ -42,7 +42,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "all-shelves" => "rectangle.stack",
         "clear-history" => "trash",
         "review" => "square.grid.2x2",
-        "paste" => "doc.on.clipboard",
+        "paste" | "clipboard-shelf" => "doc.on.clipboard",
         "clear" => "xmark.circle",
         "date-added" => "calendar",
         "name-az" => "arrow.up",
@@ -138,23 +138,29 @@ pub fn install(cx: &mut App) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    super::activation::install(cx);
     let status = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = status.button(mtm) {
         button.setImage(Some(&status_icon()));
         button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
-    let (menu, target) = menu(mtm, ["new-shelf", "about", "quit"], move |index| {
-        app.spawn(async move |cx| {
-            cx.update(|cx| match index {
-                0 => open_shelf(cx),
-                1 => super::about::open(cx),
-                2 => cx.quit(),
-                _ => {}
-            });
-        })
-        .detach();
-    });
+    let (menu, target) = menu(
+        mtm,
+        ["new-shelf", "clipboard-shelf", "about", "quit"],
+        move |index| {
+            app.spawn(async move |cx| {
+                cx.update(|cx| match index {
+                    0 => open_shelf(cx),
+                    1 => super::activation::paste(cx),
+                    2 => super::about::open(cx),
+                    3 => cx.quit(),
+                    _ => {}
+                });
+            })
+            .detach();
+        },
+    );
     let app = cx.to_async();
     let history_target = menu_target(mtm, move |index| {
         app.spawn(async move |cx| {
@@ -165,15 +171,15 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     });
-    let about = menu.itemAtIndex(1).unwrap();
+    let about = menu.itemAtIndex(2).unwrap();
     let settings = NSMenuItem::new(mtm);
     settings.setTitle(&NSString::from_str(&tr("app-settings")));
     set_menu_image(&settings, menu_symbol("app-settings").as_deref());
     settings.setKeyEquivalent(ns_string!(","));
     settings.setEnabled(false);
-    menu.insertItem_atIndex(&settings, 2);
-    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 3);
-    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 1);
+    menu.insertItem_atIndex(&settings, 3);
+    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 4);
+    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 2);
     assign_shortcuts(&menu);
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu {
@@ -197,7 +203,7 @@ struct StatusMenu {
 }
 impl Global for StatusMenu {}
 
-// New Shelf and the open pins precede the separator. Quit always comes last.
+// New Shelf, clipboard and the open pins precede the separator. Quit always comes last.
 fn pin_end(menu: &NSMenu) -> usize {
     menu.itemArray()
         .iter()
@@ -291,10 +297,12 @@ fn assign_shortcuts(menu: &NSMenu) {
     for (i, item) in items
         .iter()
         .take(end)
+        .enumerate()
+        .filter_map(|(i, item)| (i != 1).then_some(item))
         .chain(items.iter().last())
         .enumerate()
     {
-        item.setKeyEquivalent(&NSString::from_str(status_key(i, end + 1)));
+        item.setKeyEquivalent(&NSString::from_str(status_key(i, end)));
         item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
     }
 }
@@ -436,6 +444,7 @@ mod tests {
                 .map(|(_, key)| key);
             for key in actions.chain([
                 "new-shelf",
+                "clipboard-shelf",
                 "about",
                 "app-settings",
                 "quit",

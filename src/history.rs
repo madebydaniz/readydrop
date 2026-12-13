@@ -145,17 +145,26 @@ pub fn reopen(index: usize, cx: &mut App) {
     let Some(saved) = entries(cx).get(index) else {
         return;
     };
+    present(saved.clone(), None, cx);
+}
+
+pub fn present(saved: SavedShelf, files: Option<gpui::ExternalPaths>, cx: &mut App) {
     for window in cx.windows() {
         if let Some(handle) = window.downcast::<ShelfWindow>()
             && handle
                 .read(cx)
                 .is_ok_and(|view| view.history_id == Some(saved.id))
         {
-            let _ = window.update(cx, |_, window, _| window.activate_window());
+            let _ = handle.update(cx, |view, window, cx| {
+                if let Some(files) = files {
+                    view.collect(files.paths(), window, cx);
+                }
+                window.activate_window();
+            });
             return;
         }
     }
-    crate::open_window(cx, Some(saved.clone()));
+    crate::open_window(cx, Some(saved), files, false);
 }
 
 #[cfg(test)]
