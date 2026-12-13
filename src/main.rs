@@ -6,13 +6,16 @@ mod shelf;
 mod tests;
 mod transfer;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardEntry, Context, Div, ElementId, ExternalPaths,
-    FocusHandle, FontWeight, MouseButton, PathPromptOptions, Pixels, PromptLevel, Size, Stateful,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, prelude::*,
-    px, rgb, rgba, size,
+    FocusHandle, FontWeight, MouseButton, Pixels, PromptLevel, Size, Stateful, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, prelude::*, px, rgb,
+    rgba, size,
 };
 use preview::{icon, preview, stack};
 use shelf::{Item, Shelf};
@@ -81,7 +84,6 @@ fn motion(ms: u64) -> Animation {
 #[derive(Clone, Copy)]
 enum ShelfAction {
     Review,
-    Browse,
     Paste,
     Clear,
 }
@@ -90,12 +92,28 @@ impl ShelfAction {
     fn menu(empty: bool) -> impl Iterator<Item = (Self, &'static str)> {
         [
             (Self::Review, "Review items"),
-            (Self::Browse, "Add files…"),
             (Self::Paste, "Paste files"),
             (Self::Clear, "Clear shelf"),
         ]
         .into_iter()
-        .filter(move |(action, _)| !empty || matches!(action, Self::Browse | Self::Paste))
+        .filter(move |(action, _)| !empty || matches!(action, Self::Paste))
+    }
+}
+
+struct Grip {
+    pressed: Instant,
+    last_move: Instant,
+}
+
+impl Grip {
+    fn intensity(&self, now: Instant) -> f32 {
+        let ease = |t: f32| {
+            let t = t.clamp(0., 1.);
+            t * t * (3. - 2. * t)
+        };
+        let enter = ease((now - self.pressed).as_secs_f32() / 0.19);
+        let exit = ease(((now - self.last_move).as_secs_f32() - 0.55) / 0.32);
+        (0.12 + 0.88 * enter) * (1. - exit)
     }
 }
 
@@ -104,7 +122,7 @@ struct ShelfWindow {
     expanded: bool,
     grid: bool,
     menu_open: bool,
-    hovered: bool,
+    grip: Option<Grip>,
     focus: FocusHandle,
     #[cfg(target_os = "macos")]
     transition: Option<macos::Transition>,
@@ -114,6 +132,13 @@ impl ShelfWindow {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        cx.observe_window_bounds(window, |this, _, cx| {
+            if let Some(grip) = &mut this.grip {
+                grip.last_move = Instant::now();
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() && this.menu_open {
                 this.menu_open = false;
@@ -126,7 +151,7 @@ impl ShelfWindow {
             expanded: false,
             grid: false,
             menu_open: false,
-            hovered: false,
+            grip: None,
             focus,
             #[cfg(target_os = "macos")]
             transition: macos::Transition::new(window, panel_size(false), true),
@@ -137,7 +162,6 @@ impl ShelfWindow {
         self.menu_open = false;
         match action {
             ShelfAction::Review => self.toggle(window, cx),
-            ShelfAction::Browse => self.browse(window, cx),
             ShelfAction::Paste => {
                 let paths = cx.read_from_clipboard().and_then(|item| {
                     item.into_entries().find_map(|entry| match entry {
@@ -214,6 +238,7 @@ impl ShelfWindow {
 
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.expanded = !self.expanded;
+        self.grip = None;
         for item in &mut self.shelf.items {
             item.selected = false;
         }
@@ -244,59 +269,38 @@ impl ShelfWindow {
         cx.notify();
     }
 
-    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: cfg!(target_os = "macos"),
-            multiple: true,
-            prompt: Some("Add to shelf".into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = picker.await;
-            let _ = cx.update(|window, cx| match result {
-                Ok(Ok(Some(paths))) => {
-                    let _ = this.update(cx, |view, cx| view.collect(&paths, window, cx));
-                }
-                Ok(Ok(None)) => {}
-                _ => {
-                    warn(
-                        window,
-                        cx,
-                        "Could not open file picker",
-                        "Drop files or folders onto the shelf instead.",
-                    );
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn compact(&self, cx: &Context<Self>) -> Div {
+    fn compact(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let items = &self.shelf.items;
-        let hovered = self.hovered;
-        let grip = div()
-            .absolute()
-            .top(px(5.))
-            .w(px(36.))
-            .h(px(4.))
-            .rounded_full()
-            .bg(rgba(0x25252999))
-            .with_animation(
-                if self.hovered {
-                    "show-grip"
-                } else {
-                    "hide-grip"
-                },
-                motion(155),
-                move |el, t| el.opacity(if hovered { t } else { 1. - t }),
-            );
+        let mut intensity = self
+            .grip
+            .as_ref()
+            .map_or(0., |grip| grip.intensity(Instant::now()));
+        if intensity == 0. {
+            self.grip = None;
+        } else {
+            if cx.reduce_motion() {
+                intensity = 1.;
+            }
+            window.request_animation_frame();
+        }
         let panel = div()
             .size_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .child(grip)
+            .when(intensity > 0., |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(5.))
+                        .w(px(13. + 23. * intensity))
+                        .h(px(4.))
+                        .rounded_full()
+                        .bg(rgba(0x25252999))
+                        .opacity(intensity),
+                )
+            })
             .child(
                 control("Close shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
                     .absolute()
@@ -305,21 +309,21 @@ impl ShelfWindow {
                     .on_click(|_, window, _| window.remove_window()),
             );
 
-        let pill = target("review")
-            .absolute()
-            .bottom(px(9.))
-            .max_w(px(174.))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .px(px(10.))
-            .h(px(28.))
-            .font_weight(FontWeight::MEDIUM)
-            .hover(|s| s.bg(rgba(0x00000022)));
-
         if let Some(item) = items.last() {
+            let pill = target("review")
+                .absolute()
+                .bottom(px(9.))
+                .max_w(px(174.))
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .px(px(10.))
+                .h(px(28.))
+                .font_weight(FontWeight::MEDIUM)
+                .hover(|s| s.bg(rgba(0x00000022)));
+
             panel
                 .child(
                     control("Shelf actions", "m6 9 6 6 6-6")
@@ -348,30 +352,13 @@ impl ShelfWindow {
                         .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
         } else {
-            panel
-                .child(
-                    div()
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(MUTED))
-                        .child("Drop files here"),
-                )
-                .child(
-                    pill.aria_label("Add files")
-                        .text_color(rgb(MUTED))
-                        .text_size(px(12.))
-                        .child("Choose files…")
-                        .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)))
-                        .with_animation(
-                            if hovered {
-                                "show-picker"
-                            } else {
-                                "hide-picker"
-                            },
-                            motion(155),
-                            move |el, t| el.opacity(if hovered { t } else { 1. - t }),
-                        ),
-                )
+            panel.child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(MUTED))
+                    .child("Drop files here"),
+            )
         }
     }
 
@@ -491,13 +478,6 @@ impl ShelfWindow {
                     .text_size(px(14.))
                     .child(count_label(count)),
             )
-            .child(
-                control(
-                    "Add files",
-                    "M3 7V5a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v2M3 9h19l-3 11H3z",
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
-            )
             .child(modes);
         let entries = div()
             .id(if self.grid { "grid" } else { "list" })
@@ -581,9 +561,9 @@ impl ShelfWindow {
 }
 
 impl Render for ShelfWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(target_os = "macos")]
-        let previous = macos::Transition::previous_opacity(&mut self.transition, _window, cx);
+        let previous = macos::Transition::previous_opacity(&mut self.transition, window, cx);
         #[cfg(not(target_os = "macos"))]
         let previous: Option<f32> = None;
         let expanded = if previous.is_some() && !self.shelf.items.is_empty() {
@@ -594,7 +574,7 @@ impl Render for ShelfWindow {
         let content = if expanded {
             self.expanded(cx)
         } else {
-            self.compact(cx)
+            self.compact(window, cx)
         };
         div()
             .id("shelf")
@@ -610,7 +590,20 @@ impl Render for ShelfWindow {
             .border_color(rgba(0x0000002a))
             .text_color(rgb(INK))
             .text_size(px(13.))
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !this.expanded {
+                        let now = Instant::now();
+                        this.grip = Some(Grip {
+                            pressed: now,
+                            last_move: now,
+                        });
+                        cx.notify();
+                    }
+                    window.start_window_move();
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, _, _, cx| {
@@ -620,10 +613,6 @@ impl Render for ShelfWindow {
                     }
                 }),
             )
-            .on_hover(cx.listener(|this, hovered, _, cx| {
-                this.hovered = *hovered;
-                cx.notify();
-            }))
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
                 if key.key == "escape" {
@@ -633,12 +622,8 @@ impl Render for ShelfWindow {
                     } else if this.expanded {
                         this.toggle(window, cx);
                     }
-                } else if key.modifiers.platform || key.modifiers.control {
-                    match key.key.as_str() {
-                        "o" => this.perform(ShelfAction::Browse, window, cx),
-                        "v" => this.perform(ShelfAction::Paste, window, cx),
-                        _ => {}
-                    }
+                } else if (key.modifiers.platform || key.modifiers.control) && key.key == "v" {
+                    this.perform(ShelfAction::Paste, window, cx);
                 }
             }))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(rgb(BLUE)))
