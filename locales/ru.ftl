@@ -1,0 +1,76 @@
+new-shelf = Новая полка
+quit = Выйти из ReadyDrop
+
+drop-files = Перетащите файлы сюда
+close-shelf = Закрыть полку
+shelf-actions = Действия с полкой
+review = Просмотр объектов
+paste = Вставить файлы
+clear = Очистить полку
+drag-files = Перетащить файлы
+folder = Папка
+file = ФАЙЛ
+
+grid = Сетка
+list = Список
+collapse = Свернуть
+settings = Настройки полки
+sort-by = Сортировать по
+date-added = Дате добавления
+name-az = Имени (А–Я)
+name-za = Имени (Я–А)
+kind = Типу
+largest = Размеру (сначала большие)
+
+drag-all = Перетащить всё
+drag-selected = Перетащить ({ $count })
+remove-selected = Убрать выбранное
+
+name = Имя
+color = Цвет
+shelf-name = Название полки
+pin = Закрепить полку
+keep-space = Оставить на этом столе
+shelf-only = Только для этой полки
+done = Готово
+
+ok = ОК
+clipboard-empty = В буфере обмена нет файлов
+copy-first = Сначала скопируйте файлы или папки.
+add-failed = Не удалось добавить некоторые объекты
+skipped = Недоступно или не поддерживается: { $count }
+missing = Объект больше недоступен
+wayland-required = Для перетаскивания файлов из приложения нужен Wayland
+x11-unsupported = Эта версия GPUI не поддерживает перетаскивание файлов из приложения в X11.
+drag-failed = Не удалось начать перетаскивание
+
+default = По умолчанию
+orange = Оранжевый
+yellow = Жёлтый
+green = Зелёный
+mint = Мятный
+blue = Синий
+purple = Фиолетовый
+coral = Коралловый
+olive = Оливковый
+sage = Шалфейный
+
+folders = Папки
+images = Изображения
+pdfs = PDF
+videos = Видео
+audio = Аудио
+documents = Документы
+spreadsheets = Таблицы
+archives = Архивы
+files = Файлы
+items = Объекты
+
+shelf-title = { $kind } · { $folder }
+item-count =
+    { $count ->
+        [one] { $count } объект
+        [few] { $count } объекта
+        [many] { $count } объектов
+       *[other] { $count } объекта
+    }

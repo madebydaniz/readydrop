@@ -13,8 +13,9 @@ macro_rules! catalogs {
 }
 
 const CATALOGS: &[Catalog] = catalogs![
-    "en", "ar", "bn", "de", "es", "fa", "fr", "he", "hi", "id", "it", "ja", "ko", "ms", "pt", "th",
-    "ur", "vi", "zh", "zh-TW"
+    "en", "ar", "bn", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "he", "hi", "hu", "id", "it",
+    "ja", "ko", "ms", "nb", "nl", "pl", "pt", "pt-PT", "ro", "ru", "sv", "th", "tr", "uk", "ur",
+    "vi", "zh", "zh-TW"
 ];
 static ENGLISH: LazyLock<Bundle> = LazyLock::new(|| bundle(CATALOGS[0]));
 static LOCAL: OnceLock<Bundle> = OnceLock::new();
@@ -34,6 +35,8 @@ fn resolve(preferences: impl IntoIterator<Item = impl AsRef<str>>) -> Catalog {
             {
                 "zh-TW"
             }
+            "pt" if region == Some("PT") => "pt-PT",
+            "no" => "nb",
             "iw" => "he",
             "in" => "id",
             other => other,
@@ -113,6 +116,9 @@ mod tests {
         assert_eq!(resolve(["fa-IR-u-nu-latn", "de"]).0, "fa");
         assert_eq!(resolve(["", "zz-ZZ"]).0, "en");
         assert_eq!(resolve(["en-GB", "de-DE"]).0, "en");
+        assert_eq!(resolve(["pt-BR"]).0, "pt");
+        assert_eq!(resolve(["pt-PT"]).0, "pt-PT");
+        assert_eq!(resolve(["no-NO"]).0, "nb");
     }
 
     #[test]
@@ -152,6 +158,24 @@ mod tests {
                     lookup(&bundle, key, Some(&args)).unwrap_or_else(|| panic!("{tag}: {key}"));
                 assert!(!value.trim().is_empty(), "{tag}: {key}");
             }
+        }
+    }
+
+    #[test]
+    fn handles_plural_categories_beyond_singular_and_plural() {
+        let polish = bundle(resolve(["pl"]));
+        for (n, expected) in [
+            (1, "1 element"),
+            (2, "2 elementy"),
+            (12, "12 elementów"),
+            (22, "22 elementy"),
+        ] {
+            let mut args = FluentArgs::new();
+            args.set("count", n);
+            assert_eq!(
+                lookup(&polish, "item-count", Some(&args)).unwrap(),
+                expected
+            );
         }
     }
 
