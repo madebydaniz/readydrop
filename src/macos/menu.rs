@@ -3,7 +3,7 @@ use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::R
 use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength};
 use objc2_foundation::{MainThreadMarker, NSObject, NSPoint, NSString, ns_string};
 
-use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf, settings::Settings};
+use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -110,15 +110,15 @@ impl Drop for Pin {
     }
 }
 
-pub fn sync_pin(pin: &mut Option<Pin>, settings: &Settings, window: &Window, cx: &App) {
-    if !settings.pinned {
+pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Window, cx: &App) {
+    if !pinned {
         *pin = None;
         return;
     }
     let Some(status) = cx.try_global::<StatusMenu>() else {
         return;
     };
-    let title = NSString::from_str(&settings.title("Pinned shelf".into()));
+    let title = NSString::from_str(title);
     if let Some(pin) = pin {
         pin.item.setTitle(&title);
         return;

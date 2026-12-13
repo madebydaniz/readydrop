@@ -21,14 +21,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn title(&self, fallback: String) -> String {
-        if self.name.is_empty() {
-            fallback
-        } else {
-            self.name.clone()
-        }
-    }
-
     pub fn accent(&self) -> Option<u32> {
         (self.color != 0).then(|| COLORS[self.color])
     }
@@ -43,7 +35,7 @@ impl ShelfWindow {
                 if !other.settings.pinned {
                     return None;
                 }
-                let title = other.settings.title("Pinned shelf".to_owned());
+                let title = other.title.clone();
                 Some((handle, title))
             })
             .enumerate()
@@ -93,25 +85,46 @@ impl ShelfWindow {
         }
     }
 
+    pub(super) fn refresh_title(&mut self, window: &mut Window, _cx: &App) {
+        self.title = if self.settings.name.is_empty() {
+            self.shelf.default_name()
+        } else {
+            self.settings.name.clone()
+        };
+        window.set_window_title(&self.title);
+        #[cfg(target_os = "macos")]
+        crate::macos::menu::sync_pin(
+            &mut self.pin,
+            self.settings.pinned,
+            &self.title,
+            window,
+            _cx,
+        );
+    }
+
     pub(crate) fn apply_settings(
         &mut self,
         mut settings: Settings,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Changing only color or pin must not turn a suggested title into a manual name.
+        if self.settings.name.is_empty() && settings.name == self.title {
+            settings.name.clear();
+        }
         settings.name = settings.name.trim().to_owned();
         if self.settings == settings {
             return;
         }
-        window.set_window_title(&settings.title("ReadyDrop".to_owned()));
+
         #[cfg(target_os = "macos")]
         {
             if self.settings.own_space != settings.own_space {
                 crate::macos::settings::keep_in_space(window, settings.own_space);
             }
-            crate::macos::menu::sync_pin(&mut self.pin, &settings, window, cx);
         }
         self.settings = settings;
+        self.refresh_title(window, cx);
         cx.notify();
     }
 }
@@ -180,7 +193,11 @@ impl Editor {
                         s.bg(rgba(0x197afa35))
                     })
                     .when(self.draft.name.is_empty(), |s| s.text_color(rgb(MUTED)))
-                    .child(self.draft.title("Shelf name".into())),
+                    .child(if self.draft.name.is_empty() {
+                        "Shelf name".into()
+                    } else {
+                        self.draft.name.clone()
+                    }),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(editor) = &mut this.editor {

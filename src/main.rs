@@ -112,6 +112,7 @@ impl ShelfAction {
 struct ShelfWindow {
     shelf: Shelf,
     settings: Settings,
+    title: String,
     editor: Option<settings::Editor>,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
@@ -142,6 +143,7 @@ impl ShelfWindow {
         Self {
             shelf: Shelf::default(),
             settings: Settings::default(),
+            title: "ReadyDrop".into(),
             editor: None,
             #[cfg(target_os = "macos")]
             options: None,
@@ -183,6 +185,7 @@ impl ShelfWindow {
             }
             ShelfAction::Clear => {
                 self.shelf.items.clear();
+                self.refresh_title(window, cx);
                 if self.expanded {
                     self.toggle(window, cx);
                 }
@@ -285,6 +288,7 @@ impl ShelfWindow {
         self.menu_open = false;
         self.editor = None;
         let skipped = self.shelf.add(paths);
+        self.refresh_title(window, cx);
         if skipped > 0 {
             warn(
                 window,
@@ -298,14 +302,16 @@ impl ShelfWindow {
 
     fn show_settings(&mut self, _window: &Window, cx: &mut Context<Self>) {
         self.menu_open = false;
+        let mut displayed = self.settings.clone();
+        displayed.name = self.title.clone();
         #[cfg(target_os = "macos")]
         {
-            self.options = macos::settings::show(&self.settings, _window, cx);
+            self.options = macos::settings::show(&displayed, _window, cx);
             if self.options.is_some() {
                 return;
             }
         }
-        self.editor = Some(settings::Editor::new(&self.settings));
+        self.editor = Some(settings::Editor::new(&displayed));
         cx.notify();
     }
 
@@ -361,13 +367,13 @@ impl ShelfWindow {
                         .bg(rgba(0x00000016))
                         .gap(px(2.))
                         .text_size(px(12.))
-                        .child(div().min_w_0().truncate().text_ellipsis_middle().child(
-                            self.settings.title(if items.len() == 1 {
-                                item.name()
-                            } else {
-                                count_label(items.len())
-                            }),
-                        ))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_ellipsis_middle()
+                                .child(self.title.clone()),
+                        )
                         .child(icon(CHEVRON, 12., MUTED))
                         .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
@@ -502,10 +508,9 @@ impl ShelfWindow {
                         }))
                 }),
             );
-        let subtitle = match (self.settings.name.is_empty(), self.shelf.total_size()) {
-            (true, size) => size.map(file_size),
-            (false, Some(bytes)) => Some(format!("{} · {}", count_label(count), file_size(bytes))),
-            (false, None) => Some(count_label(count)),
+        let subtitle = match self.shelf.total_size() {
+            Some(bytes) => format!("{} · {}", count_label(count), file_size(bytes)),
+            None => count_label(count),
         };
         let header = div()
             .flex()
@@ -524,17 +529,15 @@ impl ShelfWindow {
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(14.))
-                            .child(self.settings.title(count_label(count))),
+                            .child(self.title.clone()),
                     )
-                    .when_some(subtitle, |el, text| {
-                        el.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(rgb(MUTED))
-                                .truncate()
-                                .child(text),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(MUTED))
+                            .truncate()
+                            .child(subtitle),
+                    ),
             )
             .child(
                 control("Shelf settings", SLIDERS)
@@ -606,6 +609,7 @@ impl ShelfWindow {
                         } else {
                             this.shelf.remove_selection();
                         }
+                        this.refresh_title(window, cx);
                         if this.shelf.items.is_empty() {
                             this.toggle(window, cx);
                         } else {

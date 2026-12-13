@@ -164,3 +164,40 @@ fn shelf_settings_apply_only_to_their_owner_and_escape_cancels(cx: &mut TestAppC
     assert_eq!(view.read_with(cx, |v, _| v.settings.name.clone()), "abc");
     assert!(other.read_with(cx, |v, _| v.settings == Settings::default()));
 }
+
+#[gpui::test]
+fn pinning_keeps_names_automatic_until_the_user_overrides_them(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(ShelfWindow::new);
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Downloads");
+    std::fs::create_dir(&folder).unwrap();
+    let paths = ["A.pdf", "B.PDF", "C.jpg", "D.png"].map(|file| folder.join(file));
+    for path in &paths {
+        std::fs::write(path, []).unwrap();
+    }
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.collect(&paths[..2], window, cx);
+            assert_eq!(view.title, "Downloads PDFs");
+            let mut settings = Settings {
+                name: view.title.clone(),
+                pinned: true,
+                color: 2,
+                #[cfg(target_os = "macos")]
+                own_space: false,
+            };
+            view.apply_settings(settings.clone(), window, cx);
+            view.collect(&paths[2..3], window, cx);
+            assert_eq!(view.title, "Downloads Files");
+            settings.name = "Invoices".into();
+            view.apply_settings(settings.clone(), window, cx);
+            view.collect(&paths[3..], window, cx);
+            assert_eq!(view.title, "Invoices");
+            settings.name.clear();
+            view.apply_settings(settings, window, cx);
+            assert_eq!(view.title, "Downloads Files");
+            view.perform(ShelfAction::Clear, window, cx);
+            assert_eq!(view.title, "ReadyDrop");
+        })
+    });
+}

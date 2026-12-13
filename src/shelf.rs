@@ -53,6 +53,29 @@ pub struct Item {
 }
 
 impl Item {
+    fn group(&self) -> &'static str {
+        if self.directory {
+            return "Folders";
+        }
+        let ext = self
+            .path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "heic" | "heif" | "avif" | "tif"
+            | "tiff" | "svg" | "dng" => "Images",
+            "pdf" => "PDFs",
+            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => "Videos",
+            "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac" | "aiff" => "Audio",
+            "txt" | "md" | "doc" | "docx" | "odt" | "rtf" | "pages" => "Documents",
+            "csv" | "xls" | "xlsx" | "ods" | "numbers" => "Spreadsheets",
+            "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" => "Archives",
+            _ => "Files",
+        }
+    }
+
     pub fn name(&self) -> String {
         self.path
             .file_name()
@@ -99,6 +122,34 @@ impl Shelf {
             }
         }
         skipped
+    }
+
+    pub fn default_name(&self) -> String {
+        let first = match self.items.as_slice() {
+            [] => return "ReadyDrop".into(),
+            [only] => return only.name(),
+            [first, ..] => first,
+        };
+        let group = first.group();
+        let kind = if self.items.iter().all(|item| item.group() == group) {
+            group
+        } else if self.items.iter().any(|item| item.directory) {
+            "Items"
+        } else {
+            "Files"
+        };
+
+        if let Some(parent) = first.path.parent()
+            && self
+                .items
+                .iter()
+                .all(|item| item.path.parent() == Some(parent))
+            && let Some(folder) = parent.file_name()
+        {
+            format!("{} {kind}", folder.to_string_lossy())
+        } else {
+            kind.into()
+        }
     }
 
     pub fn sort_by(&mut self, sort: Sort) {
@@ -228,6 +279,37 @@ mod tests {
         assert_eq!(file_size(481_123), "481 KB");
         shelf.add(&[dir.path().to_owned()]);
         assert_eq!(shelf.total_size(), None);
+    }
+
+    #[test]
+    fn default_names_use_the_shared_source_and_type_without_depending_on_sort() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = dir.path().join("Desktop");
+        let other = dir.path().join("Backup/Desktop");
+        fs::create_dir(&desktop).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let paths = [
+            desktop.join("z.PNG"),
+            desktop.join("a.jpg"),
+            other.join("b.heic"),
+            other.join("notes.txt"),
+        ];
+        for path in &paths {
+            fs::write(path, []).unwrap();
+        }
+        let mut shelf = Shelf::default();
+        assert_eq!(shelf.default_name(), "ReadyDrop");
+        shelf.add(&paths[..1]);
+        assert_eq!(shelf.default_name(), "z.PNG");
+        shelf.add(&paths[1..2]);
+        shelf.sort_by(Sort::Name);
+        assert_eq!(shelf.default_name(), "Desktop Images");
+        shelf.add(&paths[2..3]);
+        assert_eq!(shelf.default_name(), "Images");
+        shelf.add(&paths[3..]);
+        assert_eq!(shelf.default_name(), "Files");
+        shelf.add(&[desktop]);
+        assert_eq!(shelf.default_name(), "Items");
     }
 
     #[test]
