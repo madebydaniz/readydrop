@@ -1,5 +1,8 @@
 new-shelf = Nova prateleira
 quit = Sair do ReadyDrop
+recent-shelves = Prateleiras recentes
+all-shelves = Todas as prateleiras
+clear-history = Limpar histórico
 
 drop-files = Largue os ficheiros aqui
 close-shelf = Fechar prateleira

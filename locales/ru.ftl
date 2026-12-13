@@ -1,5 +1,8 @@
 new-shelf = Новая полка
 quit = Выйти из ReadyDrop
+recent-shelves = Недавние полки
+all-shelves = Все полки
+clear-history = Очистить историю
 
 drop-files = Перетащите файлы сюда
 close-shelf = Закрыть полку

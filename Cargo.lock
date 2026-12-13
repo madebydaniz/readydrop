@@ -4945,6 +4945,7 @@ name = "readydrop"
 version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
+ "dirs",
  "drag",
  "fluent-bundle",
  "gpui",
@@ -4954,6 +4955,8 @@ dependencies = [
  "objc2-core-image 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
+ "serde",
+ "serde_json",
  "sys-locale",
  "tempfile",
  "unic-langid",

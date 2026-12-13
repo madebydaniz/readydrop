@@ -1,5 +1,8 @@
 new-shelf = Raft nou
 quit = Închide ReadyDrop
+recent-shelves = Rafturi recente
+all-shelves = Toate rafturile
+clear-history = Șterge istoricul
 
 drop-files = Plasează fișierele aici
 close-shelf = Închide raftul

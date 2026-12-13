@@ -1,5 +1,8 @@
 new-shelf = Ny hylla
 quit = Avsluta ReadyDrop
+recent-shelves = Senaste hyllor
+all-shelves = Alla hyllor
+clear-history = Rensa historik
 
 drop-files = Släpp filer här
 close-shelf = Stäng hyllan

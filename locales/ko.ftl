@@ -1,5 +1,8 @@
 new-shelf = 새 선반
 quit = ReadyDrop 종료
+recent-shelves = 최근 선반
+all-shelves = 모든 선반
+clear-history = 기록 지우기
 
 drop-files = 여기에 파일 놓기
 close-shelf = 선반 닫기

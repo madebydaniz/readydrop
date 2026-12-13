@@ -1,5 +1,8 @@
 new-shelf = نئی شیلف
 quit = ReadyDrop بند کریں
+recent-shelves = حالیہ شیلف
+all-shelves = تمام شیلف
+clear-history = سابقہ ریکارڈ صاف کریں
 
 drop-files = فائلیں یہاں چھوڑیں
 close-shelf = شیلف بند کریں

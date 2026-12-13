@@ -1,5 +1,8 @@
 new-shelf = Nowa półka
 quit = Zakończ ReadyDrop
+recent-shelves = Ostatnie półki
+all-shelves = Wszystkie półki
+clear-history = Wyczyść historię
 
 drop-files = Upuść pliki tutaj
 close-shelf = Zamknij półkę

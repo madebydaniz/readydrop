@@ -1,5 +1,8 @@
 new-shelf = 新建暂存架
 quit = 退出 ReadyDrop
+recent-shelves = 最近的暂存架
+all-shelves = 所有暂存架
+clear-history = 清除历史记录
 
 drop-files = 将文件拖放到这里
 close-shelf = 关闭暂存架

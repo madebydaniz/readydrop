@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::{
     cmp::Reverse,
     collections::HashSet,
@@ -5,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Sort {
     #[default]
     Added,
@@ -191,6 +192,12 @@ impl Shelf {
 
     pub fn remove_selection(&mut self) {
         self.items.retain(|item| !item.selected);
+    }
+
+    pub fn paths_in_added_order(&self) -> Vec<PathBuf> {
+        let mut items: Vec<_> = self.items.iter().collect();
+        items.sort_unstable_by_key(|item| item.added);
+        items.into_iter().map(|item| item.path.clone()).collect()
     }
 
     pub fn batch(&self) -> Vec<(PathBuf, bool)> {

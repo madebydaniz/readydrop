@@ -1,5 +1,8 @@
 new-shelf = قفسهٔ جدید
 quit = خروج از ReadyDrop
+recent-shelves = قفسه‌های اخیر
+all-shelves = همهٔ قفسه‌ها
+clear-history = پاک کردن سابقه
 
 drop-files = فایل‌ها را اینجا رها کنید
 close-shelf = بستن قفسه

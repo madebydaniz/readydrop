@@ -1,4 +1,5 @@
 mod grip;
+mod history;
 mod i18n;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -140,6 +141,7 @@ struct ShelfWindow {
     expanded: bool,
     grid: bool,
     menu_open: bool,
+    all_shelves: bool,
     outgoing: Option<Batch>,
     grip: gpui::Entity<Grip>,
     focus: FocusHandle,
@@ -149,6 +151,7 @@ struct ShelfWindow {
 
 impl ShelfWindow {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.on_release(history::closed).detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.observe_window_activation(window, |this, window, cx| {
@@ -171,11 +174,21 @@ impl ShelfWindow {
             expanded: false,
             grid: false,
             menu_open: false,
+            all_shelves: false,
             outgoing: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
             #[cfg(target_os = "macos")]
             transition: macos::Transition::new(window, panel_size(false), true),
+        }
+    }
+
+    fn restore(&mut self, saved: history::SavedShelf, window: &mut Window, cx: &mut Context<Self>) {
+        self.shelf.sort = saved.sort;
+        self.grid = saved.grid;
+        self.collect(&saved.paths, window, cx);
+        if !self.shelf.items.is_empty() {
+            self.apply_settings(saved.settings, window, cx);
         }
     }
 
@@ -213,6 +226,7 @@ impl ShelfWindow {
         if macos::menu::popup(&self.shelf, self.expanded, _button, _window, cx) {
             return;
         }
+        self.all_shelves = false;
         self.menu_open = !self.menu_open;
         cx.notify();
     }
@@ -264,6 +278,9 @@ impl ShelfWindow {
                 el.max_h(px(150.))
                     .overflow_y_scroll()
                     .children(self.pinned_shelves(cx))
+                    .when(!history::entries(cx).is_empty(), |s| {
+                        s.child(self.history_menu(cx))
+                    })
             });
         div()
             .absolute()
@@ -280,6 +297,74 @@ impl ShelfWindow {
             .child(menu.with_animation("menu", motion(120), |el, t| {
                 el.opacity(t).top(px(37. + 4. * t))
             }))
+    }
+
+    fn history_menu(&self, cx: &Context<Self>) -> Div {
+        let entries = history::entries(cx);
+        let limit = if self.all_shelves {
+            entries.len()
+        } else {
+            history::RECENT
+        };
+        let row = |id: ElementId, label: String| {
+            target(id)
+                .cursor_pointer()
+                .px_2()
+                .py_1()
+                .rounded(px(8.))
+                .hover(|s| s.bg(rgba(0x00000012)))
+                .child(div().truncate().child(label))
+        };
+        div()
+            .border_t_1()
+            .border_color(rgba(0x00000016))
+            .when(i18n::rtl(), |s| s.text_right())
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .child(tr(if self.all_shelves {
+                        "all-shelves"
+                    } else {
+                        "recent-shelves"
+                    })),
+            )
+            .children(
+                entries
+                    .iter()
+                    .take(limit)
+                    .enumerate()
+                    .map(|(index, entry)| {
+                        row(("history", index).into(), entry.title.clone()).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.menu_open = false;
+                                cx.defer(move |cx| history::reopen(index, cx));
+                                cx.notify();
+                            },
+                        ))
+                    }),
+            )
+            .child(
+                row(
+                    "history-more".into(),
+                    tr(if self.all_shelves {
+                        "clear-history"
+                    } else {
+                        "all-shelves"
+                    }),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.all_shelves {
+                        history::clear(cx);
+                        this.menu_open = false;
+                    } else {
+                        this.all_shelves = true;
+                    }
+                    cx.notify();
+                })),
+            )
     }
 
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -797,6 +882,10 @@ impl Render for ShelfWindow {
 }
 
 fn open_shelf(cx: &mut App) {
+    open_window(cx, None);
+}
+
+fn open_window(cx: &mut App, saved: Option<history::SavedShelf>) {
     let size = panel_size(false);
     let display = cx.active_display().or_else(|| cx.primary_display());
     let bounds = if let Some(display) = &display {
@@ -830,7 +919,13 @@ fn open_shelf(cx: &mut App) {
         window.set_window_title("ReadyDrop");
         #[cfg(target_os = "macos")]
         macos::prepare(window);
-        cx.new(|cx| ShelfWindow::new(window, cx))
+        cx.new(|cx| {
+            let mut view = ShelfWindow::new(window, cx);
+            if let Some(saved) = saved {
+                view.restore(saved, window, cx);
+            }
+            view
+        })
     })
     .detach_and_log_err(cx);
 }
@@ -844,6 +939,7 @@ fn main() {
         }
     });
     app.run(|cx| {
+        history::install(cx);
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
         open_shelf(cx);

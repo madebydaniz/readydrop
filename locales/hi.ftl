@@ -1,5 +1,8 @@
 new-shelf = नई शेल्फ़
 quit = ReadyDrop बंद करें
+recent-shelves = हाल की शेल्फ़
+all-shelves = सभी शेल्फ़
+clear-history = इतिहास साफ़ करें
 
 drop-files = फ़ाइलें यहाँ छोड़ें
 close-shelf = शेल्फ़ बंद करें

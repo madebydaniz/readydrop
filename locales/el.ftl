@@ -1,5 +1,8 @@
 new-shelf = Νέο ράφι
 quit = Έξοδος από το ReadyDrop
+recent-shelves = Πρόσφατα ράφια
+all-shelves = Όλα τα ράφια
+clear-history = Εκκαθάριση ιστορικού
 
 drop-files = Αποθέστε αρχεία εδώ
 close-shelf = Κλείσιμο ραφιού

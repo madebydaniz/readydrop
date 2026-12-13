@@ -1,5 +1,8 @@
 new-shelf = Uusi hylly
 quit = Lopeta ReadyDrop
+recent-shelves = Viimeisimmät hyllyt
+all-shelves = Kaikki hyllyt
+clear-history = Tyhjennä historia
 
 drop-files = Pudota tiedostot tähän
 close-shelf = Sulje hylly

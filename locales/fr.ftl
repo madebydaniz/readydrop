@@ -1,5 +1,8 @@
 new-shelf = Nouvelle étagère
 quit = Quitter ReadyDrop
+recent-shelves = Étagères récentes
+all-shelves = Toutes les étagères
+clear-history = Effacer l’historique
 
 drop-files = Déposez vos fichiers ici
 close-shelf = Fermer l’étagère
