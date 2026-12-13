@@ -90,6 +90,15 @@ enum MenuKind {
     Settings,
 }
 
+impl MenuKind {
+    fn image(&self, key: &str) -> Option<Retained<NSImage>> {
+        match self {
+            Self::Actions => menu_symbol(key),
+            Self::Settings => None,
+        }
+    }
+}
+
 fn menu(
     mtm: MainThreadMarker,
     kind: MenuKind,
@@ -100,9 +109,7 @@ fn menu(
     let menu = new_menu(mtm);
     for (index, label) in labels.into_iter().enumerate() {
         let item = menu_item(&NSString::from_str(&choice_label(label)), &target);
-        if let MenuKind::Actions = kind {
-            set_menu_image(&item, menu_symbol(label).as_deref());
-        }
+        set_menu_image(&item, kind.image(label).as_deref());
         item.setTag(index as isize);
         menu.addItem(&item);
     }
@@ -210,6 +217,7 @@ pub fn install(cx: &mut App) {
         history_target,
     });
     refresh_history(cx);
+    refresh_shortcuts(cx);
     cx.on_app_quit(move |_| {
         let _keep_alive = &target;
         NSStatusBar::systemStatusBar().removeStatusItem(&status);
@@ -243,7 +251,7 @@ fn history_dates(language: &str) -> Retained<NSDateFormatter> {
     dates
 }
 
-pub fn refresh_history(cx: &App) {
+pub fn refresh_shortcuts(cx: &App) {
     let Some(status) = cx.try_global::<StatusMenu>() else {
         return;
     };
@@ -259,8 +267,37 @@ pub fn refresh_history(cx: &App) {
             item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
         }
     }
+    for item in menu
+        .itemArray()
+        .iter()
+        .skip(start)
+        .take_while(|item| !item.isSeparatorItem())
+    {
+        let first = if let Some(all) = item.submenu() {
+            all.itemAtIndex(0)
+        } else if item.tag() == 1 {
+            Some(item)
+        } else {
+            None
+        };
+        if let Some(first) = first {
+            if bindings[2].enabled {
+                bindings[2].menu_key(&first);
+            } else {
+                first.setKeyEquivalent(ns_string!(""));
+            }
+        }
+    }
+}
+
+pub fn refresh_history(cx: &App) {
+    let Some(status) = cx.try_global::<StatusMenu>() else {
+        return;
+    };
+    let menu = &status.menu;
+    let bindings = cx.global::<super::activation::Activation>().shortcuts.0;
     let mtm = menu.mtm();
-    let start = start as isize;
+    let start = pin_end(menu) as isize + 1;
     for _ in start..menu.indexOfItem(&status.about) {
         menu.removeItemAtIndex(start);
     }
@@ -525,7 +562,18 @@ mod tests {
     use super::{NSDate, history_dates, status_key};
 
     #[test]
-    fn modifier_choices_are_plain_text() {
+    fn settings_choices_are_plain_text_even_when_actions_have_icons() {
+        use super::MenuKind;
+        assert!(MenuKind::Actions.image("new-shelf").is_some());
+        for key in [
+            "new-shelf",
+            "clipboard-shelf",
+            "shift",
+            "command",
+            "control",
+        ] {
+            assert!(MenuKind::Settings.image(key).is_none());
+        }
         for key in ["Shift", "Command", "Control"] {
             assert_eq!(super::choice_label(&key.to_lowercase()), key);
         }

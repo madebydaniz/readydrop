@@ -33,7 +33,7 @@ pub(super) fn capture(binding: Binding, cx: &mut App) -> bool {
         return false;
     };
     handle
-        .update(cx, |this, _, cx| this.record(Some(binding), cx))
+        .update(cx, |this, _, cx| this.record(|| Some(binding), cx))
         .unwrap_or(false)
 }
 
@@ -213,7 +213,11 @@ impl Preferences {
         }
     }
 
-    fn record(&mut self, binding: Option<Binding>, cx: &mut Context<Self>) -> bool {
+    fn record(
+        &mut self,
+        binding: impl FnOnce() -> Option<Binding>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(Sheet::Shortcuts {
             recording: Some(index),
             ..
@@ -221,7 +225,7 @@ impl Preferences {
         else {
             return false;
         };
-        let success = binding.is_some_and(|b| shortcuts::change(index, b, cx));
+        let success = binding().is_some_and(|b| shortcuts::change(index, b, cx));
         self.sheet = Some(Sheet::Shortcuts {
             recording: (!success).then_some(index),
             error: !success,
@@ -233,7 +237,7 @@ impl Preferences {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let command = stroke.modifiers.platform && stroke.modifiers.number_of_modifiers() == 1;
-        if stroke.key != "escape" && self.record(Binding::record(stroke), cx) {
+        if stroke.key != "escape" && self.record(Binding::record, cx) {
             cx.stop_propagation();
             return;
         }
@@ -587,10 +591,8 @@ impl Preferences {
                     .cursor_pointer()
                     .child(check(binding.enabled))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = Binding {
-                            enabled: !binding.enabled,
-                            ..binding
-                        };
+                        let mut next = binding;
+                        next.enabled = !binding.enabled;
                         this.sheet = Some(Sheet::Shortcuts {
                             recording: None,
                             error: !shortcuts::change(i, next, cx),
