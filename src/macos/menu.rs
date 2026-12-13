@@ -1,11 +1,15 @@
+use block2::StackBlock;
 use gpui::{App, Context, Global, Window};
 use objc2::{
     AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength,
+    NSApplication, NSBezierPath, NSColor, NSImage, NSMenu, NSMenuItem, NSStatusBar,
+    NSVariableStatusItemLength,
 };
-use objc2_foundation::{MainThreadMarker, NSData, NSObject, NSPoint, NSString, ns_string};
+use objc2_foundation::{
+    MainThreadMarker, NSData, NSObject, NSPoint, NSRect, NSSize, NSString, ns_string,
+};
 
 use crate::{Shelf, ShelfAction, ShelfWindow, Sort, open_shelf};
 
@@ -61,6 +65,25 @@ fn menu_item(title: &NSString, target: &ReadyDropMenuTarget) -> Retained<NSMenuI
     }
 }
 
+fn status_icon() -> Retained<NSImage> {
+    let draw = StackBlock::new(|_: NSRect| {
+        let rounded = |x, y, w, h, radius| {
+            let frame = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(frame, radius, radius)
+        };
+        NSColor::blackColor().set();
+        let outline = rounded(1.75, 1.75, 14.5, 14.5, 3.75);
+        outline.setLineWidth(1.5);
+        outline.stroke();
+        rounded(5.5, 4.5, 7., 1.5, 0.75).fill();
+        true.into()
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(18., 18.), false, &draw);
+    image.setTemplate(true);
+    image.setAccessibilityDescription(Some(ns_string!("ReadyDrop")));
+    image
+}
+
 pub fn install(cx: &mut App) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -72,16 +95,8 @@ pub fn install(cx: &mut App) {
     }
     let status = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = status.button(mtm) {
-        let title = ns_string!("ReadyDrop");
-        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            ns_string!("square"),
-            Some(title),
-        ) {
-            button.setImage(Some(&icon));
-        } else {
-            button.setTitle(title);
-        }
-        button.setToolTip(Some(title));
+        button.setImage(Some(&status_icon()));
+        button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
     let (menu, target) = menu(mtm, ["New Shelf", "Quit ReadyDrop"], move |index| {

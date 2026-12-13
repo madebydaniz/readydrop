@@ -16,7 +16,7 @@ gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", 
 block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSApplication", "NSButton", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
+    "std", "block2", "NSApplication", "NSBezierPath", "NSButton", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
     "NSEvent", "NSFont", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
     "NSPasteboard", "NSPopover", "NSResponder", "NSScreen", "NSSwitch", "NSTextField", "NSViewController",
     "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
