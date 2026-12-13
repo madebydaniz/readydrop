@@ -1,3 +1,5 @@
+pub mod menu;
+
 use std::time::Instant;
 
 use gpui::{App, Pixels, Size, Window};

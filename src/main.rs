@@ -190,6 +190,15 @@ impl ShelfWindow {
         cx.notify();
     }
 
+    fn show_menu(&mut self, _window: &Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if macos::menu::popup(self.shelf.items.is_empty(), _window, cx) {
+            return;
+        }
+        self.menu_open = !self.menu_open;
+        cx.notify();
+    }
+
     fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
         let menu =
             target("actions")
@@ -330,10 +339,7 @@ impl ShelfWindow {
                         .absolute()
                         .right(px(7.))
                         .top(px(7.))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.menu_open = true;
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(|this, _, window, cx| this.show_menu(window, cx))),
                 )
                 .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
                 .child(
@@ -606,10 +612,9 @@ impl Render for ShelfWindow {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, cx| {
                     if !this.expanded {
-                        this.menu_open = !this.menu_open;
-                        cx.notify();
+                        this.show_menu(window, cx);
                     }
                 }),
             )
@@ -622,8 +627,14 @@ impl Render for ShelfWindow {
                     } else if this.expanded {
                         this.toggle(window, cx);
                     }
-                } else if (key.modifiers.platform || key.modifiers.control) && key.key == "v" {
-                    this.perform(ShelfAction::Paste, window, cx);
+                } else if key.modifiers.platform || key.modifiers.control {
+                    match key.key.as_str() {
+                        "v" => this.perform(ShelfAction::Paste, window, cx),
+                        "n" => cx.defer(open_shelf),
+                        "w" => window.remove_window(),
+                        "q" if key.modifiers.platform => cx.quit(),
+                        _ => {}
+                    }
                 }
             }))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(rgb(BLUE)))
@@ -667,32 +678,56 @@ impl Render for ShelfWindow {
     }
 }
 
+fn open_shelf(cx: &mut App) {
+    let size = panel_size(false);
+    let display = cx.active_display().or_else(|| cx.primary_display());
+    let bounds = if let Some(display) = &display {
+        let screen = display.visible_bounds();
+        let offset = px(16. + (cx.windows().len() % 6) as f32 * 28.);
+        Bounds::new(
+            gpui::point(screen.right() - size.width - offset, screen.top() + offset),
+            size,
+        )
+    } else {
+        Bounds::centered(None, size, cx)
+    };
+    let options = WindowOptions {
+        display_id: display.map(|display| display.id()),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        kind: WindowKind::PopUp,
+        titlebar: None,
+        app_owns_titlebar_drag: true,
+        window_background: if cfg!(target_os = "macos") {
+            WindowBackgroundAppearance::Blurred
+        } else {
+            WindowBackgroundAppearance::Transparent
+        },
+        is_resizable: false,
+        is_minimizable: false,
+        app_id: Some("com.madebydaniz.readydrop".into()),
+        ..Default::default()
+    };
+
+    cx.open_window(options, |window, cx| {
+        window.set_window_title("ReadyDrop");
+        #[cfg(target_os = "macos")]
+        macos::prepare(window);
+        cx.new(|cx| ShelfWindow::new(window, cx))
+    })
+    .detach_and_log_err(cx);
+}
+
 fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, panel_size(false), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            kind: WindowKind::PopUp,
-            titlebar: None,
-            app_owns_titlebar_drag: true,
-            window_background: if cfg!(target_os = "macos") {
-                WindowBackgroundAppearance::Blurred
-            } else {
-                WindowBackgroundAppearance::Transparent
-            },
-            is_resizable: false,
-            is_minimizable: false,
-            app_id: Some("com.madebydaniz.readydrop".into()),
-            ..Default::default()
-        };
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
-        cx.open_window(options, |window, cx| {
-            window.set_window_title("ReadyDrop");
-            #[cfg(target_os = "macos")]
-            macos::prepare(window);
-            cx.new(|cx| ShelfWindow::new(window, cx))
-        })
-        .detach_and_log_err(cx);
+    let app = gpui_platform::application();
+    app.on_reopen(|cx| {
+        if cx.windows().is_empty() {
+            open_shelf(cx);
+        }
+    });
+    app.run(|cx| {
+        #[cfg(target_os = "macos")]
+        macos::menu::install(cx);
+        open_shelf(cx);
         cx.activate(true);
     });
 }

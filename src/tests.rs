@@ -104,3 +104,24 @@ fn hovering_does_not_activate_the_grip(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(point(px(84.), px(104.)), None, Default::default());
     assert!(view.read_with(cx, |v, _| v.grip.is_none()));
 }
+
+#[gpui::test]
+fn pasting_files_and_folders_adds_each_path_once(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(ShelfWindow::new);
+    cx.simulate_resize(panel_size(false));
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let paths = [file.path().to_owned(), dir.path().to_owned()];
+    cx.update(|_, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem {
+            entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(
+                paths.iter().cloned().collect(),
+            ))],
+        });
+    });
+    cx.simulate_keystrokes("ctrl-v ctrl-v");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shelf.batch()),
+        [(paths[0].clone(), false), (paths[1].clone(), true)]
+    );
+}
