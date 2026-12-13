@@ -1,8 +1,32 @@
 use gpui::{
-    AnyElement, FontWeight, ObjectFit, StyledImage, div, img, prelude::*, px, rgb, rgba, svg,
+    AnimationExt, AnyElement, FontWeight, ObjectFit, StyledImage, div, img, prelude::*, px, rgb,
+    rgba, svg,
 };
 
-use crate::shelf::Item;
+use crate::{
+    motion,
+    shelf::Item,
+    target,
+    transfer::{Batch, draggable},
+};
+
+pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
+    let card = target("stack")
+        .aria_label("Drag files")
+        .flex().items_center().justify_center()
+        .when(count > 1, |el| el.child(
+            div().absolute().child(
+                svg().size(px(104.)).text_color(rgb(0xd9d9df))
+                    .data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="104" height="104" viewBox="0 0 104 104"><rect x="18" y="9" width="66" height="86" rx="8" transform="rotate(-8 52 52)"/></svg>"#)
+            )
+        ))
+        .child(preview(item, 86.));
+    div().absolute().top(px(50.)).flex().justify_center().child(
+        draggable(card, batch).with_animation(("arrive", count), motion(210), |el, t| {
+            el.opacity(t).top(px(9. * (1. - t)))
+        }),
+    )
+}
 
 pub fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
     let source = format!(

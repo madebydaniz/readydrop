@@ -4,22 +4,23 @@ mod shelf;
 mod tests;
 mod transfer;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use gpui::{
-    App, Bounds, Context, CursorStyle, Div, ExternalPaths, FontWeight, MouseButton,
-    PathPromptOptions, Pixels, PromptLevel, Size, Stateful, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, div, prelude::*, px, rgb, rgba, size,
+    Animation, AnimationExt, App, Bounds, ClipboardEntry, Context, Div, ElementId, ExternalPaths,
+    FocusHandle, FontWeight, MouseButton, PathPromptOptions, Pixels, PromptLevel, Size, Stateful,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, prelude::*,
+    px, rgb, rgba, size,
 };
-use preview::{icon, preview};
+use preview::{icon, preview, stack};
 use shelf::{Item, Shelf};
 use transfer::{Batch, draggable};
 
-const BLUE: u32 = 0x2068d9;
-const MUTED: u32 = 0x52647b;
-const PANEL: u32 = 0xecf2f9f2;
+const BLUE: u32 = 0x1675e5;
+const MUTED: u32 = 0x69696e;
+const INK: u32 = 0x333337;
+const PANEL: u32 = 0xfafafaf7;
 const CHEVRON: &str = "m9 6 6 6-6 6";
-const PLUS: &str = "M5 12h14M12 5v14";
 
 fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
     drop(window.prompt(PromptLevel::Warning, title, Some(detail), &["OK"], cx));
@@ -35,54 +36,167 @@ fn count_label(count: usize) -> String {
 
 fn panel_size(expanded: bool) -> Size<Pixels> {
     if expanded {
-        size(px(428.), px(338.))
+        size(px(400.), px(304.))
     } else {
-        size(px(196.), px(196.))
+        size(px(198.), px(207.))
     }
 }
 
-fn control(label: &'static str, path: &str, active: bool) -> Stateful<Div> {
+fn target(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
-        .id(label)
+        .id(id)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+fn control(label: &'static str, path: &str) -> Stateful<Div> {
+    target(label)
         .aria_label(label)
-        .size(px(26.))
+        .size(px(32.))
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .bg(rgba(0x243b5611))
-        .when(active, |s| s.bg(rgb(BLUE)))
-        .when(!active, |s| s.hover(|s| s.bg(rgba(0x243b5625))))
-        .child(icon(path, 15., if active { 0xffffff } else { 0x304966 }))
+        .bg(rgba(0x00000015))
+        .hover(|s| s.bg(rgba(0x00000025)))
+        .active(|s| s.bg(rgba(0x00000033)))
+        .child(icon(path, 17., INK))
 }
 
-fn grip() -> impl IntoElement {
-    div()
-        .flex_1()
-        .h(px(26.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor(CursorStyle::OpenHand)
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-        .child(
-            div()
-                .w(px(32.))
-                .h(px(4.))
-                .rounded_full()
-                .bg(rgba(0x31496240)),
-        )
+fn motion(ms: u64) -> Animation {
+    Animation::new(Duration::from_millis(ms)).with_easing(|t| 1. - (1. - t).powi(3))
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy)]
+enum ShelfAction {
+    Review,
+    Browse,
+    Paste,
+    Clear,
+}
+
+impl ShelfAction {
+    fn menu(empty: bool) -> impl Iterator<Item = (Self, &'static str)> {
+        [
+            (Self::Review, "Review items"),
+            (Self::Browse, "Add files…"),
+            (Self::Paste, "Paste files"),
+            (Self::Clear, "Clear shelf"),
+        ]
+        .into_iter()
+        .filter(move |(action, _)| !empty || matches!(action, Self::Browse | Self::Paste))
+    }
+}
+
 struct ShelfWindow {
     shelf: Shelf,
     expanded: bool,
     grid: bool,
+    menu_open: bool,
+    hovered: bool,
+    focus: FocusHandle,
 }
 
 impl ShelfWindow {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() && this.menu_open {
+                this.menu_open = false;
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            shelf: Shelf::default(),
+            expanded: false,
+            grid: false,
+            menu_open: false,
+            hovered: false,
+            focus,
+        }
+    }
+
+    fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_open = false;
+        match action {
+            ShelfAction::Review => self.toggle(window, cx),
+            ShelfAction::Browse => self.browse(window, cx),
+            ShelfAction::Paste => {
+                let paths = cx.read_from_clipboard().and_then(|item| {
+                    item.into_entries().find_map(|entry| match entry {
+                        ClipboardEntry::ExternalPaths(paths) => Some(paths),
+                        _ => None,
+                    })
+                });
+                if let Some(paths) = paths {
+                    self.collect(paths.paths(), window, cx);
+                } else {
+                    warn(
+                        window,
+                        cx,
+                        "No files on the clipboard",
+                        "Copy files or folders first.",
+                    );
+                }
+            }
+            ShelfAction::Clear => {
+                self.shelf.items.clear();
+                if self.expanded {
+                    self.toggle(window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
+        let menu =
+            target("actions")
+                .absolute()
+                .right(px(7.))
+                .top(px(41.))
+                .w(px(166.))
+                .p_1()
+                .rounded(px(13.))
+                .bg(rgb(0xffffff))
+                .shadow_lg()
+                .border_1()
+                .border_color(rgba(0x00000014))
+                .children(
+                    ShelfAction::menu(self.shelf.items.is_empty()).map(|(action, label)| {
+                        target(label)
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .h(px(30.))
+                            .px_2()
+                            .rounded(px(8.))
+                            .hover(|s| s.bg(rgb(BLUE)).text_color(rgb(0xffffff)))
+                            .child(label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.perform(action, window, cx)
+                            }))
+                    }),
+                );
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.menu_open = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child(menu.with_animation("menu", motion(120), |el, t| {
+                el.opacity(t).top(px(37. + 4. * t))
+            }))
+    }
+
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.expanded = !self.expanded;
         for item in &mut self.shelf.items {
@@ -93,6 +207,7 @@ impl ShelfWindow {
     }
 
     fn collect(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_open = false;
         let skipped = self.shelf.add(paths);
         if skipped > 0 {
             warn(
@@ -132,121 +247,114 @@ impl ShelfWindow {
         .detach();
     }
 
-    fn add_button(&self, cx: &Context<Self>) -> Stateful<Div> {
-        control("Add files", PLUS, false)
-            .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)))
-    }
-
     fn compact(&self, cx: &Context<Self>) -> Div {
         let items = &self.shelf.items;
-        let mut panel = div().size_full().flex().flex_col().items_center().child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    control("Close shelf", "M6 6l12 12M6 18 18 6", false)
-                        .on_click(|_, _, cx| cx.quit()),
-                )
-                .child(grip())
-                .child(self.add_button(cx)),
-        );
+        let grip = div()
+            .absolute()
+            .top(px(5.))
+            .w(px(36.))
+            .h(px(4.))
+            .rounded_full()
+            .bg(rgba(0x25252999))
+            .with_animation(
+                if self.hovered {
+                    "show-grip"
+                } else {
+                    "hide-grip"
+                },
+                motion(155),
+                {
+                    let hovered = self.hovered;
+                    move |el, t| el.opacity(if hovered { t } else { 1. - t })
+                },
+            );
+        let panel = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(grip)
+            .child(
+                control("Close shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
+                    .absolute()
+                    .left(px(7.))
+                    .top(px(7.))
+                    .on_click(|_, window, _| window.remove_window()),
+            );
+
+        let pill = target("review")
+            .absolute()
+            .bottom(px(9.))
+            .max_w(px(174.))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .px(px(10.))
+            .h(px(28.))
+            .font_weight(FontWeight::MEDIUM)
+            .hover(|s| s.bg(rgba(0x00000022)));
+
         if let Some(item) = items.last() {
-            let stack = div()
-                .id("stack")
-                .flex_1()
-                .w_full()
-                .relative()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(items.len() > 1, |s| {
-                    s.child(
-                        div()
-                            .absolute()
-                            .rounded(px(9.))
-                            .w(px(65.))
-                            .h(px(80.))
-                            .ml(px(-16.))
-                            .mt(px(-10.))
-                            .bg(rgb(0xb2c9e8))
-                            .shadow_sm(),
-                    )
-                })
-                .child(preview(item, 82.))
-                .when(items.len() > 1, |s| {
-                    s.child(
-                        div()
-                            .absolute()
-                            .top(px(7.))
-                            .right(px(35.))
-                            .min_w(px(25.))
-                            .px_1()
-                            .h(px(25.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(rgb(BLUE))
-                            .border_2()
-                            .border_color(rgb(0xffffff))
-                            .text_color(rgb(0xffffff))
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::BOLD)
-                            .child(items.len().to_string()),
-                    )
-                })
-                .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)));
-            panel = panel
-                .child(draggable(stack, Batch::new(self.shelf.batch())))
+            panel
+                .child(
+                    control("Shelf actions", "m6 9 6 6 6-6")
+                        .absolute()
+                        .right(px(7.))
+                        .top(px(7.))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.menu_open = true;
+                            cx.notify();
+                        })),
+                )
+                .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
+                .child(
+                    pill.aria_label("Review items")
+                        .bg(rgba(0x00000016))
+                        .gap(px(2.))
+                        .text_size(px(12.))
+                        .child(div().min_w_0().truncate().text_ellipsis_middle().child(
+                            if items.len() == 1 {
+                                item.name()
+                            } else {
+                                count_label(items.len())
+                            },
+                        ))
+                        .child(icon(CHEVRON, 12., MUTED))
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
+                )
+        } else {
+            panel
                 .child(
                     div()
-                        .id("review")
-                        .aria_label("Review items")
-                        .cursor_pointer()
-                        .max_w_full()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .rounded_full()
-                        .px_3()
-                        .py_1()
-                        .bg(rgba(0x30496614))
-                        .hover(|s| s.bg(rgba(0x30496625)))
-                        .child(div().min_w_0().truncate().child(if items.len() == 1 {
-                            item.name()
-                        } else {
-                            count_label(items.len())
-                        }))
-                        .child(icon(CHEVRON, 13., MUTED))
-                        .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
-                );
-        } else {
-            panel = panel.child(div().id("browse").w_full().flex_1().cursor_pointer()
-                .flex().flex_col().items_center().justify_center().gap_1()
-                .child(div().size(px(66.)).rounded(px(19.)).bg(rgba(0x3381ef15)).mb_1()
-                    .flex().items_center().justify_center()
-                    .child(icon("M12 3v11m-4-4 4 4 4-4M7 6H5L2 15v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4l-3-9h-2M2 15h5l2 3h6l2-3h5", 36., BLUE)))
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(15.)).child("Drop files here"))
-                .child(div().text_color(rgb(MUTED)).child("or click to browse"))
-                .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))));
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(MUTED))
+                        .child("Drop files here"),
+                )
+                .child(
+                    pill.aria_label("Add files")
+                        .text_color(rgb(MUTED))
+                        .text_size(px(12.))
+                        .child("Choose files…")
+                        .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
+                )
         }
-        panel
     }
 
     fn entry(&self, index: usize, item: &Item, batch: &Batch, cx: &Context<Self>) -> Stateful<Div> {
-        let row = div()
-            .id(("item", index))
+        let row = target(("item", index))
             .flex()
             .items_center()
             .gap_2()
             .rounded(px(10.))
             .p_2()
             .when(self.grid, |s| {
-                s.flex_col().w(px(98.)).h(px(96.)).justify_center()
+                s.flex_col().w(px(94.)).h(px(96.)).justify_center()
             })
-            .when(!self.grid, |s| s.w_full().h(px(54.)))
+            .when(!self.grid, |s| s.w_full().h(px(49.)))
             .when(item.selected, |s| s.bg(rgba(0x297ff62b)))
             .when(!item.selected, |s| s.hover(|s| s.bg(rgba(0x3049660f))))
             .child(
@@ -303,22 +411,11 @@ impl ShelfWindow {
         let selected = self.shelf.selection_count();
         let count = self.shelf.items.len();
         let batch = Batch::new(self.shelf.batch());
-        let header = div()
+        let modes = div()
             .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                control("Collapse", "m15 6-6 6 6 6", false)
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
-            )
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(15.))
-                    .child(count_label(count)),
-            )
-            .child(grip())
-            .child(self.add_button(cx))
+            .rounded_full()
+            .p(px(2.))
+            .bg(rgba(0x00000012))
             .children(
                 [
                     (
@@ -329,14 +426,48 @@ impl ShelfWindow {
                     (false, "List", "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"),
                 ]
                 .map(|(grid, label, path)| {
-                    control(label, path, self.grid == grid).on_click(cx.listener(
-                        move |this, _, _, cx| {
+                    let active = self.grid == grid;
+                    target(label)
+                        .aria_label(label)
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(32.))
+                        .h(px(26.))
+                        .rounded_full()
+                        .when(active, |s| s.bg(rgb(0xffffff)).shadow_sm())
+                        .when(!active, |s| s.hover(|s| s.bg(rgba(0x0000000e))))
+                        .child(icon(path, 15., if active { INK } else { MUTED }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             this.grid = grid;
                             cx.notify();
-                        },
-                    ))
+                        }))
                 }),
             );
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                control("Collapse", "m15 6-6 6 6 6")
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(14.))
+                    .child(count_label(count)),
+            )
+            .child(
+                control(
+                    "Add files",
+                    "M3 7V5a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v2M3 9h19l-3 11H3z",
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
+            )
+            .child(modes);
         let entries = div()
             .id(if self.grid { "grid" } else { "list" })
             .flex_1()
@@ -355,21 +486,20 @@ impl ShelfWindow {
                             .map(|(index, item)| self.entry(index, item, &batch, cx)),
                     ),
             );
-        let export = div()
-            .id("export")
+        let export = target("export")
             .flex()
             .items_center()
             .gap_2()
             .px_3()
             .py_1()
             .rounded_full()
-            .bg(rgb(BLUE))
-            .hover(|s| s.bg(rgb(0x155abd)))
-            .text_color(rgb(0xffffff))
+            .bg(rgba(0x00000012))
+            .hover(|s| s.bg(rgba(0x00000021)))
+            .text_color(rgb(INK))
             .child(icon(
                 "M14 5h5v5M19 5 9 15M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4",
                 15.,
-                0xffffff,
+                INK,
             ))
             .child(if selected == 0 {
                 String::from("Drag all")
@@ -384,8 +514,7 @@ impl ShelfWindow {
             .border_t_1()
             .border_color(rgba(0x31496225))
             .child(
-                div()
-                    .id("remove")
+                target("remove")
                     .cursor_pointer()
                     .text_color(rgb(MUTED))
                     .hover(|s| s.text_color(rgb(0xc03735)))
@@ -413,6 +542,7 @@ impl ShelfWindow {
             .flex()
             .flex_col()
             .gap_2()
+            .p(px(10.))
             .child(header)
             .child(entries)
             .child(footer)
@@ -421,26 +551,74 @@ impl ShelfWindow {
 
 impl Render for ShelfWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = if self.expanded {
+            self.expanded(cx)
+        } else {
+            self.compact(cx)
+        };
         div()
             .id("shelf")
+            .track_focus(&self.focus)
             .size_full()
-            .rounded(px(24.))
+            .rounded(px(23.))
             .overflow_hidden()
             .bg(rgba(PANEL))
-            .border_2()
-            .border_color(rgba(0xffffffab))
-            .text_color(rgb(0x172b43))
+            .border_1()
+            .border_color(rgba(0x0000002a))
+            .text_color(rgb(INK))
             .text_size(px(13.))
-            .p(px(12.))
-            .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(rgb(0xdcecff)).border_color(rgb(BLUE)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    if !this.expanded {
+                        this.menu_open = !this.menu_open;
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_hover(cx.listener(|this, hovered, _, cx| {
+                this.hovered = *hovered;
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                if key.key == "escape" {
+                    if this.menu_open {
+                        this.menu_open = false;
+                        cx.notify();
+                    } else if this.expanded {
+                        this.toggle(window, cx);
+                    }
+                } else if key.modifiers.platform || key.modifiers.control {
+                    match key.key.as_str() {
+                        "o" => this.perform(ShelfAction::Browse, window, cx),
+                        "v" => this.perform(ShelfAction::Paste, window, cx),
+                        _ => {}
+                    }
+                }
+            }))
+            .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(rgb(BLUE)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.collect(paths.paths(), window, cx)
             }))
-            .child(if self.expanded {
-                self.expanded(cx)
-            } else {
-                self.compact(cx)
-            })
+            .child(
+                content
+                    .drag_over::<Batch>(|s, _, _, _| s.opacity(0.25))
+                    .with_animation(
+                        if self.expanded { "expand" } else { "compact" },
+                        motion(190),
+                        |el, t| el.opacity(t).top(px(5. * (1. - t))),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(22.))
+                    .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(rgb(BLUE))),
+            )
+            .when(self.menu_open, |el| el.child(self.menu(cx)))
     }
 }
 
@@ -461,7 +639,7 @@ fn main() {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.open_window(options, |window, cx| {
             window.set_window_title("ReadyDrop");
-            cx.new(|_| ShelfWindow::default())
+            cx.new(|cx| ShelfWindow::new(window, cx))
         })
         .detach_and_log_err(cx);
         cx.activate(true);
