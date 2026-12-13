@@ -15,8 +15,8 @@ gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "NSButton", "NSControl", "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSScreen",
-    "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow",
+    "std", "NSButton", "NSControl", "NSEvent", "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSScreen",
+    "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
     "objc2-core-foundation", "objc2-quartz-core",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSObject", "NSString"] }

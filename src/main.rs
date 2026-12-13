@@ -1,3 +1,4 @@
+mod grip;
 #[cfg(target_os = "macos")]
 mod macos;
 mod preview;
@@ -6,10 +7,7 @@ mod shelf;
 mod tests;
 mod transfer;
 
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, time::Duration};
 
 use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardEntry, Context, Div, ElementId, ExternalPaths,
@@ -17,6 +15,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, prelude::*, px, rgb,
     rgba, size,
 };
+use grip::Grip;
 use preview::{icon, preview, stack};
 use shelf::{Item, Shelf};
 use transfer::{Batch, draggable};
@@ -25,15 +24,11 @@ const RADIUS: f32 = 23.;
 const BLUE: u32 = 0x1675e5;
 const MUTED: u32 = 0x47474b;
 const INK: u32 = 0x202023;
-fn panel_color(expanded: bool) -> u32 {
-    if !cfg!(target_os = "macos") {
-        0xfafafaeb
-    } else if expanded {
-        0xfafafab8
-    } else {
-        0xf4f4f67a
-    }
-}
+const PANEL: u32 = if cfg!(target_os = "macos") {
+    0xf6f6f866
+} else {
+    0xfafafac9
+};
 const CHEVRON: &str = "m9 6 6 6-6 6";
 
 fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
@@ -100,29 +95,12 @@ impl ShelfAction {
     }
 }
 
-struct Grip {
-    pressed: Instant,
-    last_move: Instant,
-}
-
-impl Grip {
-    fn intensity(&self, now: Instant) -> f32 {
-        let ease = |t: f32| {
-            let t = t.clamp(0., 1.);
-            t * t * (3. - 2. * t)
-        };
-        let enter = ease((now - self.pressed).as_secs_f32() / 0.19);
-        let exit = ease(((now - self.last_move).as_secs_f32() - 0.55) / 0.32);
-        (0.12 + 0.88 * enter) * (1. - exit)
-    }
-}
-
 struct ShelfWindow {
     shelf: Shelf,
     expanded: bool,
     grid: bool,
     menu_open: bool,
-    grip: Option<Grip>,
+    grip: gpui::Entity<Grip>,
     focus: FocusHandle,
     #[cfg(target_os = "macos")]
     transition: Option<macos::Transition>,
@@ -132,13 +110,6 @@ impl ShelfWindow {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        cx.observe_window_bounds(window, |this, _, cx| {
-            if let Some(grip) = &mut this.grip {
-                grip.last_move = Instant::now();
-                cx.notify();
-            }
-        })
-        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() && this.menu_open {
                 this.menu_open = false;
@@ -151,7 +122,7 @@ impl ShelfWindow {
             expanded: false,
             grid: false,
             menu_open: false,
-            grip: None,
+            grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
             #[cfg(target_os = "macos")]
             transition: macos::Transition::new(window, panel_size(false), true),
@@ -247,7 +218,6 @@ impl ShelfWindow {
 
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.expanded = !self.expanded;
-        self.grip = None;
         for item in &mut self.shelf.items {
             item.selected = false;
         }
@@ -278,38 +248,15 @@ impl ShelfWindow {
         cx.notify();
     }
 
-    fn compact(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+    fn compact(&self, cx: &Context<Self>) -> Div {
         let items = &self.shelf.items;
-        let mut intensity = self
-            .grip
-            .as_ref()
-            .map_or(0., |grip| grip.intensity(Instant::now()));
-        if intensity == 0. {
-            self.grip = None;
-        } else {
-            if cx.reduce_motion() {
-                intensity = 1.;
-            }
-            window.request_animation_frame();
-        }
         let panel = div()
             .size_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .when(intensity > 0., |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top(px(5.))
-                        .w(px(13. + 23. * intensity))
-                        .h(px(4.))
-                        .rounded_full()
-                        .bg(rgba(0x25252999))
-                        .opacity(intensity),
-                )
-            })
+            .child(self.grip.clone())
             .child(
                 control("Close shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
                     .absolute()
@@ -564,14 +511,8 @@ impl ShelfWindow {
             .child(entries)
             .child(footer)
     }
-}
 
-impl Render for ShelfWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(target_os = "macos")]
-        let previous = macos::Transition::previous_opacity(&mut self.transition, window, cx);
-        #[cfg(not(target_os = "macos"))]
-        let previous: Option<f32> = None;
+    fn content(&mut self, previous: Option<f32>, cx: &Context<Self>) -> impl IntoElement {
         let expanded = if previous.is_some() && !self.shelf.items.is_empty() {
             !self.expanded
         } else {
@@ -580,8 +521,28 @@ impl Render for ShelfWindow {
         let content = if expanded {
             self.expanded(cx)
         } else {
-            self.compact(window, cx)
+            self.compact(cx)
         };
+        content
+            .when_some(previous, |s, _| {
+                let size = panel_size(expanded);
+                s.flex_none().w(size.width - px(2.)).h(size.height - px(2.))
+            })
+            .drag_over::<Batch>(|s, _, _, _| s.opacity(0.25))
+            .with_animation(
+                if expanded { "expand" } else { "compact" },
+                motion(170),
+                move |el, t| el.opacity(previous.unwrap_or(t)),
+            )
+    }
+}
+
+impl Render for ShelfWindow {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        let previous = macos::Transition::previous_opacity(&mut self.transition, _window, cx);
+        #[cfg(not(target_os = "macos"))]
+        let previous: Option<f32> = None;
         div()
             .id("shelf")
             .track_focus(&self.focus)
@@ -591,21 +552,31 @@ impl Render for ShelfWindow {
             .size_full()
             .rounded(px(RADIUS))
             .overflow_hidden()
-            .bg(rgba(panel_color(expanded)))
+            .bg(rgba(PANEL))
             .border_1()
             .border_color(rgba(0x0000002a))
             .text_color(rgb(INK))
             .text_size(px(13.))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                this.grip.update(cx, |grip, cx| grip.hover(*hovered, cx));
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.grip.update(cx, Grip::release);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.grip.update(cx, Grip::release);
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     if !this.expanded {
-                        let now = Instant::now();
-                        this.grip = Some(Grip {
-                            pressed: now,
-                            last_move: now,
-                        });
-                        cx.notify();
+                        this.grip.update(cx, Grip::press);
                     }
                     window.start_window_move();
                 }),
@@ -641,19 +612,7 @@ impl Render for ShelfWindow {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.collect(paths.paths(), window, cx)
             }))
-            .child(
-                content
-                    .when_some(previous, |s, _| {
-                        let size = panel_size(expanded);
-                        s.flex_none().w(size.width - px(2.)).h(size.height - px(2.))
-                    })
-                    .drag_over::<Batch>(|s, _, _, _| s.opacity(0.25))
-                    .with_animation(
-                        if expanded { "expand" } else { "compact" },
-                        motion(170),
-                        move |el, t| el.opacity(previous.unwrap_or(t)),
-                    ),
-            )
+            .child(self.content(previous, cx))
             .child(
                 div()
                     .absolute()

@@ -3,7 +3,7 @@ pub mod menu;
 use std::time::Instant;
 
 use gpui::{App, Pixels, Size, Window};
-use objc2_app_kit::{NSView, NSWindowStyleMask};
+use objc2_app_kit::{NSView, NSVisualEffectView, NSWindowStyleMask};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -27,6 +27,12 @@ pub fn prepare(window: &Window) {
         if let Some(layer) = content.layer() {
             layer.setCornerRadius(super::RADIUS.into());
             layer.setMasksToBounds(true);
+        }
+        // Keep a little direct backdrop visible even when the blur material is nearly opaque.
+        for child in content.subviews().iter() {
+            if let Some(blur) = child.downcast_ref::<NSVisualEffectView>() {
+                blur.setAlphaValue(0.78);
+            }
         }
         native.setHasShadow(true);
     }

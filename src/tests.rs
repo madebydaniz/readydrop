@@ -80,31 +80,6 @@ fn dragging_the_icon_does_not_open_or_clear_the_shelf(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |v, _| !v.expanded && v.shelf.items.len() == 1));
 }
 
-#[test]
-fn grip_grows_on_press_and_fades_only_after_movement_stops() {
-    let pressed = Instant::now();
-    let at = |ms| pressed + Duration::from_millis(ms);
-    let mut grip = Grip {
-        pressed,
-        last_move: pressed,
-    };
-    assert!(grip.intensity(pressed) < grip.intensity(at(95)));
-    assert!(grip.intensity(at(95)) < grip.intensity(at(190)));
-    assert_eq!(grip.intensity(at(190)), 1.);
-    grip.last_move = at(500);
-    assert_eq!(grip.intensity(at(1000)), 1.);
-    assert!(grip.intensity(at(1100)) > grip.intensity(at(1250)));
-    assert_eq!(grip.intensity(at(1400)), 0.);
-}
-
-#[gpui::test]
-fn hovering_does_not_activate_the_grip(cx: &mut TestAppContext) {
-    let (view, cx) = cx.add_window_view(ShelfWindow::new);
-    cx.simulate_resize(panel_size(false));
-    cx.simulate_mouse_move(point(px(84.), px(104.)), None, Default::default());
-    assert!(view.read_with(cx, |v, _| v.grip.is_none()));
-}
-
 #[gpui::test]
 fn pasting_files_and_folders_adds_each_path_once(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(ShelfWindow::new);
