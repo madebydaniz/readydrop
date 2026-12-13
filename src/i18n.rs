@@ -61,6 +61,11 @@ fn bundle((tag, source): Catalog) -> Bundle {
     bundle
 }
 
+#[cfg(all(test, local_model))]
+pub fn system_locale() -> &'static str {
+    resolve(sys_locale::get_locales()).0
+}
+
 pub fn init() {
     let catalog = resolve(sys_locale::get_locales());
     if catalog.0 != "en" {

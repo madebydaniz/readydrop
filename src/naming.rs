@@ -19,7 +19,9 @@ pub fn request(
     // Replacing the shelf's task cancels delivery of any earlier suggestion.
     cx.spawn_in(window, async move |this, cx| {
         pause.await;
-        let suggestion = cx.background_spawn(async move { suggest(&prompt) }).await;
+        let suggestion = cx
+            .background_spawn(async move { suggest(&prompt, crate::i18n::locale()) })
+            .await;
         if let Some(title) = suggestion {
             let _ = this.update_in(cx, |view, window, cx| {
                 view.title = title;
@@ -42,12 +44,12 @@ fn file_names(shelf: &Shelf) -> String {
 }
 
 #[cfg(local_model)]
-fn suggest(prompt: &str) -> Option<String> {
+fn suggest(prompt: &str, locale: &str) -> Option<String> {
     #[cfg(windows)]
     use self::windows::generate;
     #[cfg(target_os = "macos")]
     use apple::generate;
-    let result = generate(prompt, crate::i18n::locale())?;
+    let result = generate(prompt, locale)?;
     short_title(&result)
 }
 
@@ -84,8 +86,6 @@ fn short_title(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(local_model)]
-    use crate::i18n;
 
     #[test]
     fn only_a_bounded_sample_of_basenames_reaches_the_model() {
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     #[ignore = "requires an available on-device model"]
     fn local_model_suggests_a_title() {
-        i18n::init();
+        let locale = crate::i18n::system_locale();
         let dir = tempfile::tempdir().unwrap();
         let paths = ["Rechnung-April.pdf", "Rechnung-Mai.pdf"].map(|name| dir.path().join(name));
         for file in &paths {
@@ -138,7 +138,7 @@ mod tests {
         }
         let mut shelf = Shelf::default();
         shelf.add(&paths);
-        let title = suggest(&file_names(&shelf)).expect("no usable local title");
-        println!("{} {title}", i18n::locale());
+        let title = suggest(&file_names(&shelf), locale).expect("no usable local title");
+        println!("{locale} {title}");
     }
 }
