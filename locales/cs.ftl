@@ -89,3 +89,35 @@ item-count =
         [few] { $count } položky
        *[other] { $count } položek
     }
+
+activation = Aktivace poličky
+activation-help = Zvolte, jak otevřít poličku při tažení souborů nebo zkratkou.
+shake = Zatřást ukazatelem
+shake-help = Při tažení souborů zatřeste ukazatelem.
+sensitivity-normal = Běžná citlivost
+sensitivity-high = Vysoká citlivost
+sensitivity-max = Maximální citlivost
+modifier = Podržet modifikační klávesu
+modifier-help = Při tažení souborů držte klávesu.
+shortcuts = Globální zkratky
+edit = Upravit…
+position = Výchozí poloha
+position-help = Gesta otevřou poličku u ukazatele.
+top-right = Vpravo nahoře
+top-left = Vlevo nahoře
+bottom-right = Vpravo dole
+bottom-left = Vlevo dole
+screen-center = Střed obrazovky
+at-pointer = U ukazatele
+clipboard-shelf = Polička ze schránky
+clipboard-target = Cíl schránky
+clipboard-help = Pokud polička není dostupná, otevře se nová.
+visible-shelf = Viditelná polička
+last-closed = Poslední zavřená
+reopen-last = Znovu otevřít poslední poličku
+ignored-apps = Ignorované aplikace
+ignore-help = Ignorovat gesta při tažení z těchto aplikací.
+add-app = Přidat aplikaci
+shortcut-help = Klikněte na zkratku a stiskněte dva modifikátory a písmeno, číslici nebo mezerník. Esc akci zruší.
+shortcut-error = Zkratka není dostupná. Zkuste jinou.
+restore-defaults = Obnovit výchozí

@@ -88,3 +88,35 @@ item-count =
         [one] { $count } élément
        *[other] { $count } éléments
     }
+
+activation = Ouvrir une étagère
+activation-help = Choisissez comment ouvrir une étagère en faisant glisser des fichiers ou avec un raccourci.
+shake = Secouer le pointeur
+shake-help = Secouez le pointeur en faisant glisser des fichiers.
+sensitivity-normal = Sensibilité normale
+sensitivity-high = Sensibilité élevée
+sensitivity-max = Sensibilité maximale
+modifier = Maintenir une touche de modification
+modifier-help = Maintenez la touche pendant le glissement.
+shortcuts = Raccourcis globaux
+edit = Modifier…
+position = Position par défaut
+position-help = Les gestes ouvrent l’étagère au niveau du pointeur.
+top-right = En haut à droite
+top-left = En haut à gauche
+bottom-right = En bas à droite
+bottom-left = En bas à gauche
+screen-center = Centre de l’écran
+at-pointer = Au pointeur
+clipboard-shelf = Étagère du presse-papiers
+clipboard-target = Cible du presse-papiers
+clipboard-help = Si l’étagère est indisponible, une nouvelle s’ouvre.
+visible-shelf = Étagère visible
+last-closed = Dernière fermée
+reopen-last = Rouvrir la dernière étagère
+ignored-apps = Apps ignorées
+ignore-help = Ignorer les gestes lors du glissement depuis ces apps.
+add-app = Ajouter une app
+shortcut-help = Cliquez sur un raccourci puis appuyez sur deux touches de modification et une lettre, un chiffre ou Espace. Échap annule.
+shortcut-error = Raccourci indisponible. Essayez-en un autre.
+restore-defaults = Réglages par défaut

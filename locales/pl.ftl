@@ -90,3 +90,35 @@ item-count =
         [many] { $count } elementów
        *[other] { $count } elementu
     }
+
+activation = Aktywacja półki
+activation-help = Wybierz, jak otwierać półkę podczas przeciągania plików lub skrótem.
+shake = Potrząśnij wskaźnikiem
+shake-help = Potrząśnij wskaźnikiem podczas przeciągania plików.
+sensitivity-normal = Normalna czułość
+sensitivity-high = Wysoka czułość
+sensitivity-max = Maksymalna czułość
+modifier = Przytrzymaj klawisz modyfikujący
+modifier-help = Przytrzymaj klawisz podczas przeciągania plików.
+shortcuts = Skróty globalne
+edit = Edytuj…
+position = Położenie domyślne
+position-help = Gesty otwierają półkę przy wskaźniku.
+top-right = Prawy górny róg
+top-left = Lewy górny róg
+bottom-right = Prawy dolny róg
+bottom-left = Lewy dolny róg
+screen-center = Środek ekranu
+at-pointer = Przy wskaźniku
+clipboard-shelf = Półka ze schowka
+clipboard-target = Cel schowka
+clipboard-help = Jeśli półka jest niedostępna, otworzy się nowa.
+visible-shelf = Widoczna półka
+last-closed = Ostatnio zamknięta
+reopen-last = Otwórz ponownie ostatnią półkę
+ignored-apps = Ignorowane aplikacje
+ignore-help = Ignoruj gesty podczas przeciągania z tych aplikacji.
+add-app = Dodaj aplikację
+shortcut-help = Kliknij skrót i naciśnij dwa modyfikatory oraz literę, cyfrę lub spację. Esc anuluje.
+shortcut-error = Skrót niedostępny. Spróbuj innego.
+restore-defaults = Przywróć domyślne

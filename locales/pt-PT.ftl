@@ -88,3 +88,35 @@ item-count =
         [one] { $count } elemento
        *[other] { $count } elementos
     }
+
+activation = Ativar prateleira
+activation-help = Escolha como abrir uma prateleira ao arrastar ficheiros ou com um atalho.
+shake = Agitar o ponteiro
+shake-help = Agite o ponteiro ao arrastar ficheiros.
+sensitivity-normal = Sensibilidade normal
+sensitivity-high = Sensibilidade alta
+sensitivity-max = Sensibilidade máxima
+modifier = Manter um modificador premido
+modifier-help = Mantenha a tecla premida ao arrastar ficheiros.
+shortcuts = Atalhos globais
+edit = Editar…
+position = Posição predefinida
+position-help = Os gestos abrem a prateleira junto ao ponteiro.
+top-right = Superior direito
+top-left = Superior esquerdo
+bottom-right = Inferior direito
+bottom-left = Inferior esquerdo
+screen-center = Centro do ecrã
+at-pointer = No ponteiro
+clipboard-shelf = Prateleira do porta‑papéis
+clipboard-target = Destino do porta‑papéis
+clipboard-help = Se a prateleira estiver indisponível, abre-se uma nova.
+visible-shelf = Prateleira visível
+last-closed = Última fechada
+reopen-last = Reabrir última prateleira
+ignored-apps = Aplicações ignoradas
+ignore-help = Ignorar gestos ao arrastar a partir destas aplicações.
+add-app = Adicionar aplicação
+shortcut-help = Clique num atalho e prima dois modificadores e uma letra, número ou espaço. Esc cancela.
+shortcut-error = Atalho indisponível. Experimente outro.
+restore-defaults = Repor predefinições

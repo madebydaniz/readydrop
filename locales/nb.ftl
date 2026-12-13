@@ -88,3 +88,35 @@ item-count =
         [one] { $count } objekt
        *[other] { $count } objekter
     }
+
+activation = Aktiver hylle
+activation-help = Velg hvordan en hylle åpnes når du drar filer eller bruker en snarvei.
+shake = Rist på pekeren
+shake-help = Rist på pekeren mens du drar filer.
+sensitivity-normal = Normal følsomhet
+sensitivity-high = Høy følsomhet
+sensitivity-max = Maksimal følsomhet
+modifier = Hold en spesialtast inne
+modifier-help = Hold tasten inne mens du drar filer.
+shortcuts = Globale snarveier
+edit = Rediger…
+position = Standardplassering
+position-help = Bevegelser åpner hyllen ved pekeren.
+top-right = Øverst til høyre
+top-left = Øverst til venstre
+bottom-right = Nederst til høyre
+bottom-left = Nederst til venstre
+screen-center = Midt på skjermen
+at-pointer = Ved pekeren
+clipboard-shelf = Hylle fra utklippstavlen
+clipboard-target = Mål for utklippstavlen
+clipboard-help = Hvis hyllen ikke er tilgjengelig, åpnes en ny.
+visible-shelf = Synlig hylle
+last-closed = Sist lukket
+reopen-last = Åpne siste hylle igjen
+ignored-apps = Ignorerte apper
+ignore-help = Ignorer bevegelser når du drar fra disse appene.
+add-app = Legg til app
+shortcut-help = Klikk på en snarvei og trykk på to spesialtaster og en bokstav, et tall eller mellomrom. Esc avbryter.
+shortcut-error = Snarveien er utilgjengelig. Prøv en annen.
+restore-defaults = Gjenopprett standarder

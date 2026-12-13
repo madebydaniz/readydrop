@@ -88,3 +88,35 @@ item-count =
         [one] { $count } elemento
        *[other] { $count } elementos
     }
+
+activation = Activar estantes
+activation-help = Elige cómo abrir un estante al arrastrar archivos o con un atajo.
+shake = Agitar el puntero
+shake-help = Agita el puntero al arrastrar archivos.
+sensitivity-normal = Sensibilidad normal
+sensitivity-high = Sensibilidad alta
+sensitivity-max = Sensibilidad máxima
+modifier = Mantener una tecla modificadora
+modifier-help = Mantén pulsada la tecla al arrastrar archivos.
+shortcuts = Atajos globales
+edit = Editar…
+position = Posición inicial
+position-help = Los gestos abren el estante junto al puntero.
+top-right = Arriba a la derecha
+top-left = Arriba a la izquierda
+bottom-right = Abajo a la derecha
+bottom-left = Abajo a la izquierda
+screen-center = Centro de la pantalla
+at-pointer = En el puntero
+clipboard-shelf = Estante del portapapeles
+clipboard-target = Destino del portapapeles
+clipboard-help = Si el estante no está disponible, se abrirá uno nuevo.
+visible-shelf = Estante visible
+last-closed = Último cerrado
+reopen-last = Reabrir el último estante
+ignored-apps = Apps ignoradas
+ignore-help = Ignorar gestos al arrastrar desde estas apps.
+add-app = Añadir app
+shortcut-help = Haz clic en un atajo y pulsa dos modificadores y una letra, número o espacio. Esc cancela.
+shortcut-error = Atajo no disponible. Prueba otro.
+restore-defaults = Restaurar valores

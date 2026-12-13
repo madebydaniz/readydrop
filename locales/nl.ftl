@@ -88,3 +88,35 @@ item-count =
         [one] { $count } onderdeel
        *[other] { $count } onderdelen
     }
+
+activation = Plank activeren
+activation-help = Kies hoe je een plank opent door bestanden te slepen of via een sneltoets.
+shake = Schud de aanwijzer
+shake-help = Schud de aanwijzer tijdens het slepen.
+sensitivity-normal = Normale gevoeligheid
+sensitivity-high = Hoge gevoeligheid
+sensitivity-max = Maximale gevoeligheid
+modifier = Houd een speciale toets ingedrukt
+modifier-help = Houd de toets ingedrukt tijdens het slepen.
+shortcuts = Globale sneltoetsen
+edit = Wijzig…
+position = Standaardpositie
+position-help = Gebaren openen de plank bij de aanwijzer.
+top-right = Rechtsboven
+top-left = Linksboven
+bottom-right = Rechtsonder
+bottom-left = Linksonder
+screen-center = Midden van scherm
+at-pointer = Bij aanwijzer
+clipboard-shelf = Plank van klembord
+clipboard-target = Klembordbestemming
+clipboard-help = Als de plank niet beschikbaar is, opent er een nieuwe.
+visible-shelf = Zichtbare plank
+last-closed = Laatst gesloten
+reopen-last = Open laatste plank opnieuw
+ignored-apps = Genegeerde apps
+ignore-help = Negeer gebaren bij het slepen vanuit deze apps.
+add-app = Voeg app toe
+shortcut-help = Klik op een sneltoets en druk op twee speciale toetsen en een letter, cijfer of spatie. Esc annuleert.
+shortcut-error = Sneltoets niet beschikbaar. Probeer een andere.
+restore-defaults = Herstel standaardwaarden

@@ -89,3 +89,35 @@ item-count =
         [few] { $count } elemente
        *[other] { $count } de elemente
     }
+
+activation = Activare raft
+activation-help = Alege cum să deschizi un raft când tragi fișiere sau folosești o scurtătură.
+shake = Scutură cursorul
+shake-help = Scutură cursorul când tragi fișiere.
+sensitivity-normal = Sensibilitate normală
+sensitivity-high = Sensibilitate ridicată
+sensitivity-max = Sensibilitate maximă
+modifier = Ține apăsată o tastă modificatoare
+modifier-help = Ține tasta apăsată când tragi fișiere.
+shortcuts = Scurtături globale
+edit = Editează…
+position = Poziție implicită
+position-help = Gesturile deschid raftul la cursor.
+top-right = Sus dreapta
+top-left = Sus stânga
+bottom-right = Jos dreapta
+bottom-left = Jos stânga
+screen-center = Centrul ecranului
+at-pointer = La cursor
+clipboard-shelf = Raft din clipboard
+clipboard-target = Destinație clipboard
+clipboard-help = Dacă raftul nu e disponibil, se deschide unul nou.
+visible-shelf = Raft vizibil
+last-closed = Ultimul închis
+reopen-last = Redeschide ultimul raft
+ignored-apps = Aplicații ignorate
+ignore-help = Ignoră gesturile la tragerea din aceste aplicații.
+add-app = Adaugă aplicație
+shortcut-help = Fă clic pe o scurtătură și apasă două modificatoare și o literă, cifră sau spațiu. Esc anulează.
+shortcut-error = Scurtătură indisponibilă. Încearcă alta.
+restore-defaults = Restabilește valorile inițiale

@@ -88,3 +88,35 @@ item-count =
         [one] { $count } item
        *[other] { $count } items
     }
+
+activation = Shelf Activation
+activation-help = Choose how to open a shelf while dragging files or using a keyboard shortcut.
+shake = Shake the pointer
+shake-help = Shake while dragging files to open a shelf.
+sensitivity-normal = Standard sensitivity
+sensitivity-high = High sensitivity
+sensitivity-max = Maximum sensitivity
+modifier = Hold a modifier key
+modifier-help = Hold the key while dragging files.
+shortcuts = Global shortcuts
+edit = Edit…
+position = Default position
+position-help = Gestures always open a shelf at the pointer.
+top-right = Top right
+top-left = Top left
+bottom-right = Bottom right
+bottom-left = Bottom left
+screen-center = Screen center
+at-pointer = At pointer
+clipboard-shelf = Shelf from Clipboard
+clipboard-target = Clipboard destination
+clipboard-help = If the shelf is unavailable, a new one opens.
+visible-shelf = Visible shelf
+last-closed = Last closed shelf
+reopen-last = Reopen last shelf
+ignored-apps = Ignored apps
+ignore-help = Skip gestures when dragging files from these apps.
+add-app = Add application
+shortcut-help = Click a shortcut, then press two modifiers and a letter, digit or Space. Esc cancels.
+shortcut-error = Shortcut unavailable. Try another combination.
+restore-defaults = Restore defaults

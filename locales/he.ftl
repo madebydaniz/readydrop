@@ -88,3 +88,35 @@ item-count =
         [one] פריט אחד
        *[other] { $count } פריטים
     }
+
+activation = הפעלת מדף
+activation-help = בחרו כיצד לפתוח מדף בעת גרירת קבצים או באמצעות קיצור מקשים.
+shake = ניעור המצביע
+shake-help = נערו את המצביע בעת גרירת קבצים.
+sensitivity-normal = רגישות רגילה
+sensitivity-high = רגישות גבוהה
+sensitivity-max = רגישות מרבית
+modifier = החזקת מקש צירוף
+modifier-help = החזיקו את המקש בעת גרירת קבצים.
+shortcuts = קיצורים כלליים
+edit = עריכה…
+position = מיקום ברירת מחדל
+position-help = מחוות פותחות את המדף ליד המצביע.
+top-right = ימין למעלה
+top-left = שמאל למעלה
+bottom-right = ימין למטה
+bottom-left = שמאל למטה
+screen-center = מרכז המסך
+at-pointer = ליד המצביע
+clipboard-shelf = מדף מהלוח
+clipboard-target = יעד הלוח
+clipboard-help = אם המדף לא זמין ייפתח מדף חדש.
+visible-shelf = מדף גלוי
+last-closed = האחרון שנסגר
+reopen-last = פתיחת המדף האחרון מחדש
+ignored-apps = יישומים מוחרגים
+ignore-help = התעלמות ממחוות בעת גרירה מיישומים אלה.
+add-app = הוספת יישום
+shortcut-help = לחצו על קיצור ואז על שני מקשי צירוף ואות, ספרה או רווח. לחצו Esc לביטול.
+shortcut-error = הקיצור לא זמין. נסו צירוף אחר.
+restore-defaults = שחזור ברירות המחדל

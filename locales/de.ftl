@@ -88,3 +88,35 @@ item-count =
         [one] { $count } Objekt
        *[other] { $count } Objekte
     }
+
+activation = Ablageaktivierung
+activation-help = Wähle, wie du eine Ablage beim Ziehen von Dateien oder per Tastenkürzel öffnest.
+shake = Zeiger schütteln
+shake-help = Schüttle den Zeiger beim Ziehen von Dateien.
+sensitivity-normal = Standardempfindlichkeit
+sensitivity-high = Hohe Empfindlichkeit
+sensitivity-max = Maximale Empfindlichkeit
+modifier = Modifikatortaste halten
+modifier-help = Halte die Taste beim Ziehen von Dateien gedrückt.
+shortcuts = Globale Tastenkürzel
+edit = Bearbeiten …
+position = Standardposition
+position-help = Gesten öffnen die Ablage immer am Zeiger.
+top-right = Oben rechts
+top-left = Oben links
+bottom-right = Unten rechts
+bottom-left = Unten links
+screen-center = Bildschirmmitte
+at-pointer = Am Zeiger
+clipboard-shelf = Ablage aus der Zwischenablage
+clipboard-target = Ziel für die Zwischenablage
+clipboard-help = Ist die Ablage nicht verfügbar, öffnet sich eine neue.
+visible-shelf = Sichtbare Ablage
+last-closed = Zuletzt geschlossen
+reopen-last = Letzte Ablage erneut öffnen
+ignored-apps = Ignorierte Apps
+ignore-help = Gesten beim Ziehen aus diesen Apps ignorieren.
+add-app = App hinzufügen
+shortcut-help = Klicke auf ein Kürzel und drücke zwei Modifikatortasten und einen Buchstaben, eine Ziffer oder die Leertaste. Esc bricht ab.
+shortcut-error = Kürzel nicht verfügbar. Wähle eine andere Kombination.
+restore-defaults = Standard wiederherstellen

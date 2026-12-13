@@ -88,3 +88,35 @@ item-count =
         [one] { $count } emne
        *[other] { $count } emner
     }
+
+activation = Aktivér hylde
+activation-help = Vælg hvordan en hylde åbnes, når du trækker filer eller bruger en genvej.
+shake = Ryst markøren
+shake-help = Ryst markøren, mens du trækker filer.
+sensitivity-normal = Normal følsomhed
+sensitivity-high = Høj følsomhed
+sensitivity-max = Maksimal følsomhed
+modifier = Hold en kombitast nede
+modifier-help = Hold tasten nede, mens du trækker filer.
+shortcuts = Globale genveje
+edit = Rediger…
+position = Standardplacering
+position-help = Bevægelser åbner hylden ved markøren.
+top-right = Øverst til højre
+top-left = Øverst til venstre
+bottom-right = Nederst til højre
+bottom-left = Nederst til venstre
+screen-center = Midt på skærmen
+at-pointer = Ved markøren
+clipboard-shelf = Hylde fra udklipsholder
+clipboard-target = Mål for udklipsholder
+clipboard-help = Er hylden ikke tilgængelig, åbnes en ny.
+visible-shelf = Synlig hylde
+last-closed = Senest lukket
+reopen-last = Åbn seneste hylde igen
+ignored-apps = Ignorerede apps
+ignore-help = Ignorer bevægelser ved træk fra disse apps.
+add-app = Tilføj app
+shortcut-help = Klik på en genvej og tryk på to kombitaster og et bogstav, tal eller mellemrum. Esc annullerer.
+shortcut-error = Genvejen er ikke ledig. Prøv en anden.
+restore-defaults = Gendan standarder

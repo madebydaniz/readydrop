@@ -92,3 +92,35 @@ item-count =
         [many] { $count } عنصرًا
        *[other] { $count } عنصر
     }
+
+activation = تنشيط الرف
+activation-help = اختر طريقة فتح الرف عند سحب الملفات أو باستخدام اختصار.
+shake = هز المؤشر
+shake-help = هز المؤشر أثناء سحب الملفات.
+sensitivity-normal = حساسية عادية
+sensitivity-high = حساسية عالية
+sensitivity-max = حساسية قصوى
+modifier = الضغط مطولًا على مفتاح تعديل
+modifier-help = اضغط مطولًا على المفتاح أثناء سحب الملفات.
+shortcuts = اختصارات عامة
+edit = تعديل…
+position = الموضع الافتراضي
+position-help = تفتح الإيماءات الرف عند المؤشر دائمًا.
+top-right = أعلى اليمين
+top-left = أعلى اليسار
+bottom-right = أسفل اليمين
+bottom-left = أسفل اليسار
+screen-center = وسط الشاشة
+at-pointer = عند المؤشر
+clipboard-shelf = رف من الحافظة
+clipboard-target = وجهة الحافظة
+clipboard-help = إذا لم يتوفر الرف، يُفتح رف جديد.
+visible-shelf = رف ظاهر
+last-closed = آخر رف مغلق
+reopen-last = إعادة فتح آخر رف
+ignored-apps = التطبيقات المستثناة
+ignore-help = تجاهل الإيماءات عند السحب من هذه التطبيقات.
+add-app = إضافة تطبيق
+shortcut-help = انقر على اختصار واضغط مفتاحي تعديل مع حرف أو رقم أو مسافة. اضغط Esc للإلغاء.
+shortcut-error = الاختصار غير متاح. جرّب تركيبة أخرى.
+restore-defaults = استعادة الإعدادات الافتراضية

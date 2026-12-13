@@ -88,3 +88,35 @@ item-count =
         [one] { $count } elemento
        *[other] { $count } elementi
     }
+
+activation = Attivazione ripiano
+activation-help = Scegli come aprire un ripiano trascinando file o con una scorciatoia.
+shake = Scuoti il puntatore
+shake-help = Scuoti il puntatore mentre trascini i file.
+sensitivity-normal = Sensibilità normale
+sensitivity-high = Sensibilità alta
+sensitivity-max = Sensibilità massima
+modifier = Tieni premuto un modificatore
+modifier-help = Tieni premuto il tasto mentre trascini i file.
+shortcuts = Scorciatoie globali
+edit = Modifica…
+position = Posizione predefinita
+position-help = I gesti aprono il ripiano sul puntatore.
+top-right = In alto a destra
+top-left = In alto a sinistra
+bottom-right = In basso a destra
+bottom-left = In basso a sinistra
+screen-center = Centro dello schermo
+at-pointer = Sul puntatore
+clipboard-shelf = Ripiano dagli appunti
+clipboard-target = Destinazione appunti
+clipboard-help = Se il ripiano non è disponibile se ne apre uno nuovo.
+visible-shelf = Ripiano visibile
+last-closed = Ultimo chiuso
+reopen-last = Riapri l’ultimo ripiano
+ignored-apps = App ignorate
+ignore-help = Ignora i gesti quando trascini da queste app.
+add-app = Aggiungi app
+shortcut-help = Fai clic su una scorciatoia e premi due modificatori e una lettera, una cifra o Spazio. Esc annulla.
+shortcut-error = Scorciatoia non disponibile. Provane un’altra.
+restore-defaults = Ripristina predefiniti

@@ -88,3 +88,35 @@ item-count =
         [one] { $count } شے
        *[other] { $count } اشیا
     }
+
+activation = شیلف کھولنا
+activation-help = فائلیں کھینچتے وقت یا شارٹ کٹ سے شیلف کھولنے کا طریقہ منتخب کریں۔
+shake = پوائنٹر ہلائیں
+shake-help = فائلیں کھینچتے وقت پوائنٹر ہلائیں۔
+sensitivity-normal = عام حساسیت
+sensitivity-high = زیادہ حساسیت
+sensitivity-max = سب سے زیادہ حساسیت
+modifier = معاون کلید دبائے رکھیں
+modifier-help = فائلیں کھینچتے وقت کلید دبائے رکھیں۔
+shortcuts = عمومی شارٹ کٹ
+edit = ترمیم…
+position = طے شدہ جگہ
+position-help = اشارے سے شیلف پوائنٹر پر کھلتی ہے۔
+top-right = اوپر دائیں
+top-left = اوپر بائیں
+bottom-right = نیچے دائیں
+bottom-left = نیچے بائیں
+screen-center = اسکرین کا وسط
+at-pointer = پوائنٹر پر
+clipboard-shelf = کلپ بورڈ سے شیلف
+clipboard-target = کلپ بورڈ کی منزل
+clipboard-help = اگر شیلف دستیاب نہ ہو تو نئی شیلف کھلے گی۔
+visible-shelf = نظر آنے والی شیلف
+last-closed = آخری بند شیلف
+reopen-last = آخری شیلف دوبارہ کھولیں
+ignored-apps = نظر انداز کردہ ایپس
+ignore-help = ان ایپس سے کھینچتے وقت اشارے نظر انداز کریں۔
+add-app = ایپ شامل کریں
+shortcut-help = شارٹ کٹ پر کلک کریں، دو معاون کلیدوں کے ساتھ کوئی حرف، ہندسہ یا اسپیس دبائیں۔ منسوخی کے لیے Esc دبائیں۔
+shortcut-error = شارٹ کٹ دستیاب نہیں۔ دوسرا مجموعہ آزمائیں۔
+restore-defaults = طے شدہ ترتیبات بحال کریں
