@@ -1,8 +1,9 @@
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, FontWeight, Image, KeyDownEvent, PathPromptOptions,
-    Stateful, Window, WindowAppearance, div, img, prelude::*, px, rgb, rgba, size,
+    Animation, AnimationExt, App, Context, Div, Entity, FocusHandle, FontWeight, Image,
+    KeyDownEvent, PathPromptOptions, Stateful, Task, Transformation, Window, WindowAppearance, div,
+    img, percentage, prelude::*, px, rgb, rgba, size, svg,
 };
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use super::{
     about::{self, About},
@@ -47,6 +48,9 @@ enum Sheet {
     Shortcuts {
         recording: Option<usize>,
         error: bool,
+    },
+    LoadingApps {
+        _task: Task<()>,
     },
     Ignored(Vec<apps::Application>),
 }
@@ -148,6 +152,37 @@ fn setting(
                 }),
         )
         .child(div().flex_none().child(control))
+}
+
+fn loading_apps() -> Div {
+    let spinner = svg()
+        .size(px(22.))
+        .text_color(rgb(0x87878c))
+        .data(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" stroke="black" stroke-width="2.5"
+                    stroke-dasharray="42 16" stroke-linecap="round" fill="none"/>
+            </svg>"#,
+        )
+        .with_animation(
+            "apps-spinner",
+            Animation::new(Duration::from_millis(850)).repeat(),
+            |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+        );
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .child(spinner)
+        .child(
+            div()
+                .text_size(px(12.))
+                .opacity(0.65)
+                .child(tr("loading-apps")),
+        )
 }
 
 fn divider() -> Div {
@@ -335,11 +370,8 @@ impl Preferences {
             ],
             |p, v| p.clipboard = v,
         );
-        let ignored = pill("edit-apps", "edit").on_click(cx.listener(|this, _, _, cx| {
-            this.sheet = Some(Sheet::Ignored(apps::choices(
-                &cx.global::<Activation>().ignored,
-            )));
-            cx.notify();
+        let ignored = pill("edit-apps", "edit").on_click(cx.listener(|this, _, window, cx| {
+            this.load_apps(window, cx);
         }));
         let other = group()
             .child(setting(
@@ -388,6 +420,7 @@ impl Preferences {
             .child(keys)
             .child(other)
     }
+
     fn sidebar(&self, cx: &Context<Self>) -> Div {
         let about = target("show-about")
             .aria_label(tr("about"))
@@ -400,8 +433,7 @@ impl Preferences {
             .gap(px(8.))
             .h(px(90.))
             .rounded(px(12.))
-            .bg(rgba(0x8888880e))
-            .hover(|s| s.bg(rgba(0x88888822)))
+            .hover(|s| s.bg(rgba(0x0000000c)))
             .cursor_pointer()
             .child(img(self.logo.clone()).size(px(34.)))
             .child(
@@ -448,7 +480,32 @@ impl Preferences {
             .child(about)
     }
 
-    fn applications(rows: &[apps::Application], cx: &Context<Self>) -> Div {
+    fn load_apps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Paint the sheet first. Closing it drops the task and discards late results.
+        let (ready, frame) = async_channel::bounded(1);
+        window.on_next_frame(move |_, _| {
+            let _ = ready.try_send(());
+        });
+        let ignored = cx.global::<Activation>().ignored.clone();
+        let task = cx.spawn(async move |this, cx| {
+            if frame.recv().await.is_err() {
+                return;
+            }
+            let rows = cx
+                .background_spawn(
+                    async move { objc2::rc::autoreleasepool(|_| apps::choices(ignored)) },
+                )
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.sheet = Some(Sheet::Ignored(rows));
+                cx.notify();
+            });
+        });
+        self.sheet = Some(Sheet::LoadingApps { _task: task });
+        cx.notify();
+    }
+
+    fn applications(rows: Option<&[apps::Application]>, cx: &Context<Self>) -> Div {
         let selected = &cx.global::<Activation>().ignored;
         let list = div()
             .id("apps-scroll")
@@ -458,7 +515,8 @@ impl Preferences {
             .border_color(rgba(0x88888840))
             .rounded(px(10.))
             .p(px(8.))
-            .children(rows.iter().enumerate().map(|(i, app)| {
+            .when(rows.is_none(), |s| s.child(loading_apps()))
+            .children(rows.unwrap_or_default().iter().enumerate().map(|(i, app)| {
                 let id = app.id.clone();
                 let name = app.name.clone();
                 target(("app", i))
@@ -492,17 +550,17 @@ impl Preferences {
             .child(list)
     }
 
-    fn add_app(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn add_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: true,
             prompt: Some(tr("add-app").into()),
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
-                let _ = this.update(cx, |this, cx| {
-                    let Some(Sheet::Ignored(rows)) = &mut this.sheet else {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(Sheet::Ignored(_)) = &this.sheet else {
                         return;
                     };
                     let prefs = cx.global_mut::<Activation>();
@@ -510,8 +568,7 @@ impl Preferences {
                         .ignored
                         .extend(paths.iter().filter_map(|path| apps::bundle(path)));
                     prefs.save();
-                    *rows = apps::choices(&prefs.ignored);
-                    cx.notify();
+                    this.load_apps(window, cx);
                 });
             }
         })
@@ -598,7 +655,8 @@ impl Preferences {
     fn modal(sheet: &Sheet, background: u32, cx: &Context<Self>) -> Div {
         let (width, content) = match sheet {
             Sheet::About(about) => (400., div().h(px(520.)).child(about.clone())),
-            Sheet::Ignored(apps) => (430., Self::applications(apps, cx)),
+            Sheet::LoadingApps { .. } => (430., Self::applications(None, cx)),
+            Sheet::Ignored(apps) => (430., Self::applications(Some(apps), cx)),
             Sheet::Shortcuts { recording, error } => {
                 (490., Self::shortcuts(*recording, *error, cx))
             }
@@ -714,6 +772,22 @@ impl Render for Preferences {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, point};
+
+    #[gpui::test]
+    fn closing_the_app_picker_before_the_first_frame_cancels_loading(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Activation::default()));
+        let (preferences, panel) = cx.add_window_view(Preferences::new);
+        panel.update(|window, cx| {
+            preferences.update(cx, |view, cx| {
+                view.load_apps(window, cx);
+                assert!(matches!(view.sheet, Some(Sheet::LoadingApps { .. })));
+                view.dismiss(window, cx);
+            });
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+        assert!(preferences.read_with(cx, |view, _| view.sheet.is_none()));
+    }
 
     #[gpui::test]
     fn about_is_modal_and_dismisses_back_to_preferences(cx: &mut TestAppContext) {

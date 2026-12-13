@@ -121,3 +121,4 @@ add-app = Přidat aplikaci
 shortcut-help = Klikněte na zkratku a stiskněte dva modifikátory a písmeno, číslici nebo mezerník. Esc akci zruší.
 shortcut-error = Zkratka není dostupná. Zkuste jinou.
 restore-defaults = Obnovit výchozí
+loading-apps = Načítání aplikací…

@@ -1,10 +1,11 @@
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use gpui::{Image, ImageFormat};
+use objc2::AnyThread;
 use objc2_app_kit::{
     NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace,
 };
-use objc2_foundation::{NSBundle, NSDictionary, NSSize, NSString};
+use objc2_foundation::{NSBundle, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
 pub struct Application {
     pub id: String,
@@ -18,8 +19,10 @@ fn icon(id: &str) -> Option<Arc<Image>> {
         .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))?
         .path()?;
     let image = workspace.iconForFile(&path);
-    image.setSize(NSSize::new(16., 16.));
-    let bitmap = NSBitmapImageRep::imageRepWithData(image.TIFFRepresentation()?.as_ref())?;
+    // Request just the list icon. TIFFRepresentation encodes every resolution.
+    let mut bounds = NSRect::new(NSPoint::default(), NSSize::new(16., 16.));
+    let icon = unsafe { image.CGImageForProposedRect_context_hints(&mut bounds, None, None) }?;
+    let bitmap = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &icon);
     // PNG needs no format-specific properties.
     let png = unsafe {
         bitmap
@@ -28,8 +31,7 @@ fn icon(id: &str) -> Option<Arc<Image>> {
     Some(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
 }
 
-pub fn choices(ignored: &BTreeMap<String, String>) -> Vec<Application> {
-    let mut apps = ignored.clone();
+pub fn choices(mut apps: BTreeMap<String, String>) -> Vec<Application> {
     for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
         if app.activationPolicy() == NSApplicationActivationPolicy::Regular
             && let (Some(id), Some(name)) = (app.bundleIdentifier(), app.localizedName())

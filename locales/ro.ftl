@@ -121,3 +121,4 @@ add-app = Adaugă aplicație
 shortcut-help = Fă clic pe o scurtătură și apasă două modificatoare și o literă, cifră sau spațiu. Esc anulează.
 shortcut-error = Scurtătură indisponibilă. Încearcă alta.
 restore-defaults = Restabilește valorile inițiale
+loading-apps = Se încarcă aplicațiile…

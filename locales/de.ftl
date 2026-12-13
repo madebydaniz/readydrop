@@ -120,3 +120,4 @@ add-app = App hinzufügen
 shortcut-help = Klicke auf ein Kürzel und drücke zwei Modifikatortasten und einen Buchstaben, eine Ziffer oder die Leertaste. Esc bricht ab.
 shortcut-error = Kürzel nicht verfügbar. Wähle eine andere Kombination.
 restore-defaults = Standard wiederherstellen
+loading-apps = Apps werden geladen …

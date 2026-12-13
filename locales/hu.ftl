@@ -116,3 +116,4 @@ add-app = App hozzáadása
 shortcut-help = Kattints egy gyorsbillentyűre, majd nyomj le két módosítót és egy betűt, számot vagy szóközt. Esc a megszakításhoz.
 shortcut-error = A gyorsbillentyű nem érhető el. Próbálj másikat.
 restore-defaults = Alapértékek visszaállítása
+loading-apps = Appok betöltése…

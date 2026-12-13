@@ -116,3 +116,4 @@ add-app = アプリを追加
 shortcut-help = ショートカットをクリックし、修飾キーを2つと英字、数字、またはスペースを押します。Escでキャンセルします。
 shortcut-error = このショートカットは使えません。別の組み合わせをお試しください。
 restore-defaults = デフォルトに戻す
+loading-apps = アプリを読み込み中…

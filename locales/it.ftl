@@ -120,3 +120,4 @@ add-app = Aggiungi app
 shortcut-help = Fai clic su una scorciatoia e premi due modificatori e una lettera, una cifra o Spazio. Esc annulla.
 shortcut-error = Scorciatoia non disponibile. Provane un’altra.
 restore-defaults = Ripristina predefiniti
+loading-apps = Caricamento delle app…

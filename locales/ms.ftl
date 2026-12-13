@@ -116,3 +116,4 @@ add-app = Tambah app
 shortcut-help = Klik pintasan, kemudian tekan dua kekunci pengubah dan huruf, nombor atau ruang. Esc untuk batal.
 shortcut-error = Pintasan tidak tersedia. Cuba kombinasi lain.
 restore-defaults = Pulihkan lalai
+loading-apps = Memuatkan app…

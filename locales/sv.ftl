@@ -116,3 +116,4 @@ add-app = Lägg till app
 shortcut-help = Klicka på ett kortkommando och tryck på två specialtangenter och en bokstav, siffra eller mellanslag. Esc avbryter.
 shortcut-error = Kortkommandot är inte tillgängligt. Prova ett annat.
 restore-defaults = Återställ förval
+loading-apps = Läser in appar…

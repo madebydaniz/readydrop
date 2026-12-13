@@ -120,3 +120,4 @@ add-app = Lisää appi
 shortcut-help = Klikkaa oikotietä ja paina kahta muuntonäppäintä ja kirjainta, numeroa tai välilyöntiä. Esc peruu.
 shortcut-error = Oikotie ei ole käytettävissä. Kokeile toista.
 restore-defaults = Palauta oletukset
+loading-apps = Ladataan appeja…

@@ -120,3 +120,4 @@ add-app = Voeg app toe
 shortcut-help = Klik op een sneltoets en druk op twee speciale toetsen en een letter, cijfer of spatie. Esc annuleert.
 shortcut-error = Sneltoets niet beschikbaar. Probeer een andere.
 restore-defaults = Herstel standaardwaarden
+loading-apps = Apps laden…

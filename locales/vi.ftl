@@ -116,3 +116,4 @@ add-app = Thêm ứng dụng
 shortcut-help = Bấm vào phím tắt, rồi nhấn hai phím bổ trợ và một chữ cái, chữ số hoặc dấu cách. Esc để hủy.
 shortcut-error = Phím tắt không khả dụng. Hãy thử tổ hợp khác.
 restore-defaults = Khôi phục mặc định
+loading-apps = Đang tải ứng dụng…

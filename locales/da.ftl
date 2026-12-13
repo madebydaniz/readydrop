@@ -120,3 +120,4 @@ add-app = Tilføj app
 shortcut-help = Klik på en genvej og tryk på to kombitaster og et bogstav, tal eller mellemrum. Esc annullerer.
 shortcut-error = Genvejen er ikke ledig. Prøv en anden.
 restore-defaults = Gendan standarder
+loading-apps = Indlæser apps…

@@ -122,3 +122,4 @@ add-app = Dodaj aplikację
 shortcut-help = Kliknij skrót i naciśnij dwa modyfikatory oraz literę, cyfrę lub spację. Esc anuluje.
 shortcut-error = Skrót niedostępny. Spróbuj innego.
 restore-defaults = Przywróć domyślne
+loading-apps = Wczytywanie aplikacji…

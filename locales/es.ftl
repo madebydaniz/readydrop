@@ -120,3 +120,4 @@ add-app = Añadir app
 shortcut-help = Haz clic en un atajo y pulsa dos modificadores y una letra, número o espacio. Esc cancela.
 shortcut-error = Atajo no disponible. Prueba otro.
 restore-defaults = Restaurar valores
+loading-apps = Cargando apps…

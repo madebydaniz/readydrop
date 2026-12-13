@@ -120,3 +120,4 @@ add-app = Legg til app
 shortcut-help = Klikk på en snarvei og trykk på to spesialtaster og en bokstav, et tall eller mellomrom. Esc avbryter.
 shortcut-error = Snarveien er utilgjengelig. Prøv en annen.
 restore-defaults = Gjenopprett standarder
+loading-apps = Laster inn apper…

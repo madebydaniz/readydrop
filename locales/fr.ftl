@@ -120,3 +120,4 @@ add-app = Ajouter une app
 shortcut-help = Cliquez sur un raccourci puis appuyez sur deux touches de modification et une lettre, un chiffre ou Espace. Échap annule.
 shortcut-error = Raccourci indisponible. Essayez-en un autre.
 restore-defaults = Réglages par défaut
+loading-apps = Chargement des apps…

@@ -116,3 +116,4 @@ add-app = 加入 App
 shortcut-help = 按一下快速鍵，接著按兩個變更鍵和一個字母、數字或空白鍵。按 Esc 取消。
 shortcut-error = 快速鍵無法使用，請試試其他組合。
 restore-defaults = 回復預設值
+loading-apps = 正在載入 App…

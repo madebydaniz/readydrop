@@ -116,3 +116,4 @@ add-app = 앱 추가
 shortcut-help = 단축키를 클릭한 뒤 보조 키 두 개와 영문자, 숫자 또는 스페이스를 누르세요. Esc로 취소합니다.
 shortcut-error = 사용할 수 없는 단축키입니다. 다른 조합을 시도하세요.
 restore-defaults = 기본값 복원
+loading-apps = 앱 불러오는 중…

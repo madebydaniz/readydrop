@@ -116,3 +116,4 @@ add-app = Uygulama ekle
 shortcut-help = Kısayola tıkla, ardından iki değiştirici ve bir harf, rakam veya boşluk tuşuna bas. Esc ile iptal et.
 shortcut-error = Kısayol kullanılamıyor. Başka bir tane dene.
 restore-defaults = Varsayılanlara dön
+loading-apps = Uygulamalar yükleniyor…

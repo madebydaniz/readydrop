@@ -120,3 +120,4 @@ add-app = Adicionar aplicação
 shortcut-help = Clique num atalho e prima dois modificadores e uma letra, número ou espaço. Esc cancela.
 shortcut-error = Atalho indisponível. Experimente outro.
 restore-defaults = Repor predefinições
+loading-apps = A carregar aplicações…

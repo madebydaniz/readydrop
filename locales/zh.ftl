@@ -116,3 +116,4 @@ add-app = 添加应用
 shortcut-help = 点按快捷键，再按两个修饰键和一个字母、数字或空格键。按 Esc 取消。
 shortcut-error = 快捷键不可用，请换一个组合。
 restore-defaults = 恢复默认设置
+loading-apps = 正在加载应用…

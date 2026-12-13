@@ -120,3 +120,4 @@ add-app = Add application
 shortcut-help = Click a shortcut, then press two modifiers and a letter, digit or Space. Esc cancels.
 shortcut-error = Shortcut unavailable. Try another combination.
 restore-defaults = Restore defaults
+loading-apps = Loading apps…
