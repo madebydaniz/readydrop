@@ -99,16 +99,13 @@ fn rect(x: f64, top: f64, width: f64, height: f64) -> NSRect {
 
 fn label(view: &NSView, title: &str, top: f64) -> Retained<NSTextField> {
     let field = NSTextField::labelWithString(&NSString::from_str(&tr(title)), view.mtm());
-    field.setFrame(rect(
-        28.,
-        top,
-        if matches!(title, "name" | "color") {
-            86.
-        } else {
-            216.
-        },
-        19.,
-    ));
+    field.sizeToFit();
+    let limit = if matches!(title, "name" | "color") {
+        86.
+    } else {
+        216.
+    };
+    field.setFrame(rect(28., top, field.frame().size.width.min(limit), 19.));
     view.addSubview(&field);
     field
 }

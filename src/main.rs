@@ -37,7 +37,8 @@ const PIN: &str = "M8 3h8m-7 0v7l-4 4v1h14v-1l-4-4V3m-3 12v6";
 const SLIDERS: &str = "M3 5h9m4 0h5M3 12h4m4 0h10M3 19h8m4 0h6\
     M12 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0\
     M11 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0";
-const CHEVRON: &str = "m9 6 6 6-6 6";
+const RIGHT: &str = "m9 6 6 6-6 6";
+const LEFT: &str = "m15 6-6 6 6 6";
 
 fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
     drop(window.prompt(
@@ -364,7 +365,8 @@ impl ShelfWindow {
                                 .text_ellipsis_middle()
                                 .child(self.title.clone()),
                         )
-                        .child(icon(CHEVRON, 12., MUTED))
+                        .when(i18n::rtl(), |row| row.flex_row_reverse())
+                        .child(icon(if i18n::rtl() { LEFT } else { RIGHT }, 12., MUTED))
                         .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
         } else {
@@ -396,7 +398,11 @@ impl ShelfWindow {
             .when(self.grid, |s| {
                 s.flex_col().w(px(94.)).h(px(96.)).justify_center()
             })
-            .when(!self.grid, |s| s.w_full().h(px(49.)))
+            .when(!self.grid, |s| {
+                s.w_full()
+                    .h(px(49.))
+                    .when(i18n::rtl(), |row| row.flex_row_reverse())
+            })
             .when(item.selected, |s| s.bg(rgba(0x297ff62b)))
             .when(!item.selected, |s| s.hover(|s| s.bg(rgba(0x3049660f))))
             .child(
@@ -415,7 +421,9 @@ impl ShelfWindow {
                     .min_w_0()
                     .max_w_full()
                     .when(dragging, |s| s.invisible())
-                    .when(!self.grid, |s| s.flex_1())
+                    .when(!self.grid, |s| {
+                        s.flex_1().when(i18n::rtl(), |s| s.text_right())
+                    })
                     .child(div().truncate().text_ellipsis_middle().child(item.name()))
                     .when(!self.grid, |s| {
                         s.child(
@@ -501,25 +509,26 @@ impl ShelfWindow {
                         }))
                 }),
             );
-        let subtitle = match self.shelf.total_size() {
-            Some(bytes) => format!("{} · {}", counted("item-count", count), file_size(bytes)),
-            None => counted("item-count", count),
-        };
+        let subtitle = div()
+            .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
+            .items_center()
+            .gap_1()
+            .text_size(px(11.))
+            .text_color(rgb(MUTED))
+            .child(div().truncate().child(counted("item-count", count)))
+            .when_some(self.shelf.total_size(), |row, bytes| {
+                row.child("·")
+                    .child(div().flex_none().child(file_size(bytes)))
+            });
         let header = div()
             .flex()
             .when(i18n::rtl(), |row| row.flex_row_reverse())
             .items_center()
             .gap_2()
             .child(
-                control(
-                    "collapse",
-                    if i18n::rtl() {
-                        CHEVRON
-                    } else {
-                        "m15 6-6 6 6 6"
-                    },
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
+                control("collapse", if i18n::rtl() { RIGHT } else { LEFT })
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
             )
             .child(
                 div()
@@ -533,13 +542,7 @@ impl ShelfWindow {
                             .text_size(px(14.))
                             .child(self.title.clone()),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(MUTED))
-                            .truncate()
-                            .child(subtitle),
-                    ),
+                    .child(subtitle),
             )
             .child(
                 control("settings", SLIDERS)
