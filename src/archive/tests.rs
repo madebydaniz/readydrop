@@ -440,3 +440,168 @@ fn storage_errors_never_downgrade_encryption() {
     );
     assert!(!output.exists());
 }
+
+#[test]
+fn abandoned_partial_cleanup_checks_the_original_identity() {
+    let dir = tempdir().unwrap();
+    let output = dir.path().join("archive.zip");
+    let stage = Staging::new(&output).unwrap();
+    let partial = stage.partial.clone();
+    let path = fs::read_dir(dir.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::rename(&path, dir.path().join("moved")).unwrap();
+    fs::write(&path, "someone else").unwrap();
+    drop(stage);
+    partial.clean();
+    assert_eq!(fs::read(path).unwrap(), b"someone else");
+}
+
+#[test]
+fn oversized_encrypted_7z_is_rejected_before_streaming() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("large");
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(1_u64 << 32)
+        .unwrap();
+    let plan = scan(&[path], &dir.path().join("large.7z"));
+    let mut options = Options {
+        format: Format::SevenZip,
+        protection: Protection::Ask,
+        ..Default::default()
+    };
+    assert!(plan.validate(&options).is_err());
+    options.format = Format::Zip;
+    assert!(plan.validate(&options).is_ok());
+}
+
+#[test]
+#[ignore = "streams more than 4 GiB through the ZIP writer"]
+fn zip64_large_file_is_readable() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("large");
+    let len = (1_u64 << 32) + 1;
+    fs::File::create(&path).unwrap().set_len(len).unwrap();
+    let output = dir.path().join("large.zip");
+    let task = job(
+        scan(&[path], &output),
+        &output,
+        Options {
+            compression: Compression::Fast,
+            ..Default::default()
+        },
+        None,
+    );
+    task.run(Staging::new(&output).unwrap()).unwrap();
+    let mut reader = zip::ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+    assert_eq!(reader.by_name("large").unwrap().size(), len);
+    external(&output, None);
+}
+
+#[test]
+#[ignore = "requires an unlocked OS credential store"]
+fn native_credential_round_trip_in_an_isolated_account() {
+    let account = uuid::Uuid::new_v4().to_string();
+    let entry = keyring::Entry::new("com.madebydaniz.readydrop.test", &account).unwrap();
+    let first = Secret::new(uuid::Uuid::new_v4().to_string());
+    let second = Secret::new(uuid::Uuid::new_v4().to_string());
+    entry.set_password(&first).map_err(storage_error).unwrap();
+    let resolved = resolve_password(Protection::Saved, None, || entry.get_password());
+    let update = entry.set_password(&second);
+    let next = resolve_password(Protection::Saved, None, || entry.get_password());
+    entry.delete_credential().map_err(storage_error).unwrap();
+    update.map_err(storage_error).unwrap();
+    assert!(resolved.unwrap().unwrap() == first);
+    assert!(next.unwrap().unwrap() == second);
+    assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+}
+
+#[gpui::test]
+fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::{ShelfWindow, history};
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("history.json");
+    let prefs = dir.path().join("archives.json");
+    let input = dir.path().join("input");
+    let output = dir.path().join("output.zip");
+    fs::write(&input, "data").unwrap();
+    let stage = Staging::new(&output).unwrap();
+    let password = Secret::new(uuid::Uuid::new_v4().to_string());
+    let task = job(
+        scan(std::slice::from_ref(&input), &output),
+        &output,
+        Options {
+            protection: Protection::Ask,
+            ..Default::default()
+        },
+        Some(password.clone()),
+    );
+    let mut defaults = Defaults::load(prefs.clone());
+    defaults.save(task.options.clone()).unwrap();
+    cx.update(|c| history::install(c, db.clone()));
+    let (view, panel) = cx.add_window_view(ShelfWindow::new);
+    let id = panel.update(|w, c| {
+        view.update(c, |s, c| {
+            s.collect(std::slice::from_ref(&input), w, c);
+            s.archive = Overrides {
+                compression: Some(Compression::Fast),
+                ..Default::default()
+            };
+            s.retry = Some(Retry {
+                options: task.options.clone(),
+                output: output.clone(),
+                sources: vec![input.clone()],
+                include: HashSet::new(),
+                partial: stage.partial.clone(),
+            });
+            history::checkpoint(s, c);
+            s.history_id
+        })
+    });
+    panel.run_until_parked();
+    let copy = dir.path().join("interrupted.json");
+    fs::copy(&db, &copy).unwrap();
+    for file in [db, prefs] {
+        assert!(
+            !fs::read_to_string(file)
+                .unwrap()
+                .contains(password.as_str())
+        );
+    }
+    drop(view);
+    panel.update(|w, _| w.remove_window());
+    cx.run_until_parked();
+    cx.update(|c| {
+        history::install(c, copy);
+        assert!(history::recover(c));
+    });
+    cx.run_until_parked();
+    cx.update(|c| {
+        assert_eq!(c.windows().len(), 1);
+        let s = c.windows()[0]
+            .downcast::<ShelfWindow>()
+            .unwrap()
+            .read(c)
+            .unwrap();
+        assert_eq!(s.history_id, id);
+        assert_eq!(s.archive.compression, Some(Compression::Fast));
+        assert!(s.running.is_none());
+        let retry = s.retry.as_ref().unwrap();
+        assert_eq!(retry.options.protection, Protection::Ask);
+        assert_eq!(retry.sources, [input]);
+        assert_eq!(retry.output, output);
+    });
+    assert!(!output.exists());
+    assert!(fs::read_dir(dir.path()).unwrap().all(|e| {
+        !e.unwrap()
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "part")
+    }));
+}
