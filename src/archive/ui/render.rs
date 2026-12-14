@@ -1,7 +1,6 @@
 use super::*;
 use crate::{i18n::rtl, shelf::file_size, target};
-use gpui::{Div, FontWeight, KeyDownEvent, Stateful, WindowAppearance, div, rgb, rgba};
-use zeroize::Zeroize;
+use gpui::{Div, FontWeight, Stateful, WindowAppearance, div, rgb, rgba};
 
 fn row() -> Div {
     div()
@@ -104,132 +103,6 @@ fn toggle(
 }
 
 impl Panel {
-    fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        let key = &event.keystroke;
-        if key.key == "escape" {
-            if self.field.take().is_some() {
-                cx.notify();
-                cx.stop_propagation();
-            } else if self.owner.is_some() {
-                self.close(w, cx);
-            }
-            return;
-        }
-        let Some(field) = self.field else {
-            return;
-        };
-        if self.busy() || matches!(self.phase, Phase::Done(..)) {
-            return;
-        }
-        cx.stop_propagation();
-        let shortcut = key.modifiers.platform || key.modifiers.control;
-        let value: &mut String = match field {
-            Field::Password => &mut self.form.password,
-            Field::Confirm => &mut self.form.confirm,
-            Field::Pattern => &mut self.pattern,
-            Field::Name => &mut self.name,
-        };
-        let text = match key.key.as_str() {
-            "a" if shortcut => {
-                self.selected = true;
-                cx.notify();
-                return;
-            }
-            "v" if shortcut => cx.read_from_clipboard().and_then(|v| v.text()),
-            "enter" | "tab" => {
-                if field == Field::Pattern && !self.pattern.is_empty() {
-                    self.apply_rule(cx);
-                } else {
-                    self.field = if field == Field::Password {
-                        Some(Field::Confirm)
-                    } else {
-                        None
-                    };
-                    self.selected = true;
-                    cx.notify();
-                }
-                return;
-            }
-            "delete" | "backspace" => {
-                if self.selected {
-                    value.zeroize();
-                } else {
-                    value.pop();
-                }
-                Some(String::new())
-            }
-            "space" => Some(" ".into()),
-            _ if !shortcut => key.key_char.clone(),
-            _ => None,
-        };
-        if let Some(text) = text {
-            let text = Zeroizing::new(text);
-            if self.selected {
-                value.zeroize();
-            }
-            self.selected = false;
-            value.extend(text.chars().filter(|c| !c.is_control()));
-            self.error = None;
-            self.message = None;
-            if field == Field::Name {
-                self.prepare(cx);
-            }
-            cx.notify();
-        }
-    }
-
-    fn input(&self, key: &'static str, field: Field, cx: &Context<Self>) -> Stateful<Div> {
-        let value: &str = match field {
-            Field::Name => &self.name,
-            Field::Pattern => &self.pattern,
-            Field::Password => &self.form.password,
-            Field::Confirm => &self.form.confirm,
-        };
-        let focused = self.field == Some(field);
-        let mut show = if value.is_empty() {
-            tr(key)
-        } else if !self.form.visible && matches!(field, Field::Password | Field::Confirm) {
-            "•".repeat(value.chars().count())
-        } else {
-            value.to_string()
-        };
-        if focused && !self.selected {
-            show.push('│');
-        }
-        target(key)
-            .aria_label(tr(key))
-            .cursor_text()
-            .min_w_0()
-            .flex_1()
-            .flex()
-            .items_center()
-            .border_1()
-            .border_color(if focused {
-                rgba(0x087affff)
-            } else {
-                rgba(0x88888846)
-            })
-            .bg(if focused && self.selected {
-                rgba(0x088aff29)
-            } else {
-                rgba(0x88888810)
-            })
-            .h(px(29.))
-            .px(px(8.))
-            .rounded(px(7.))
-            .child(
-                label(show)
-                    .truncate()
-                    .when(value.is_empty(), |s| s.opacity(0.55)),
-            )
-            .on_click(cx.listener(move |this, _, w, cx| {
-                w.focus(&this.focus, cx);
-                this.selected = this.field != Some(field);
-                this.field = Some(field);
-                cx.notify();
-            }))
-    }
-
     fn controls(&self, opt: &Options, cx: &Context<Self>) -> Div {
         let format = row().child(label(tr("arc-format"))).children(
             [(Format::Zip, "ZIP"), (Format::SevenZip, "7z")].map(|(v, key)| {
@@ -420,9 +293,8 @@ impl Panel {
                         move |s, _, w, cx| {
                             if let Some(rule) = s.options(cx).exclusions.rules.get(i) {
                                 s.edit_rule = Some(i);
-                                s.pattern = rule.pattern.clone();
-                                s.field = Some(Field::Pattern);
-                                s.selected = true;
+                                s.pattern = rule.pattern.clone().into();
+                                s.focus_field(Field::Pattern, w, cx);
                                 w.focus(&s.focus, cx);
                                 cx.notify();
                             }

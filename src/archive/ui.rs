@@ -1,3 +1,4 @@
+mod input;
 mod render;
 use super::{
     plan::{self, Plan},
@@ -9,6 +10,7 @@ use gpui::{
     Bounds, Context, FocusHandle, PathPromptOptions, Window, WindowBounds, WindowHandle,
     WindowOptions, prelude::*, px, size,
 };
+use input::Editor;
 use std::{collections::HashSet, path::Path, time::Duration};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -26,8 +28,8 @@ enum Field {
 }
 #[derive(Default)]
 struct Form {
-    password: Secret,
-    confirm: Secret,
+    password: Editor,
+    confirm: Editor,
     visible: bool,
     editing: bool,
 }
@@ -51,15 +53,15 @@ pub struct Panel {
     mode: Mode,
     shelf: Overrides,
     patch: Overrides,
-    name: String,
+    name: Editor,
     folder: PathBuf,
     sources: Vec<Source>,
     include: HashSet<PathBuf>,
     form: Form,
-    pattern: String,
+    pattern: Editor,
     edit_rule: Option<usize>,
     field: Option<Field>,
-    selected: bool,
+    expanded: bool,
     message: Option<String>,
     error: Option<String>,
     plan: Option<Arc<Plan>>,
@@ -123,15 +125,15 @@ impl Panel {
             mode: Mode::App,
             shelf: Overrides::default(),
             patch: Overrides::default(),
-            name: String::new(),
+            name: Editor::default(),
             folder: PathBuf::new(),
             sources: vec![],
             include: HashSet::new(),
             form: Form::default(),
-            pattern: String::new(),
+            pattern: Editor::default(),
             edit_rule: None,
             field: None,
-            selected: false,
+            expanded: true,
             message: None,
             error: None,
             plan: None,
@@ -173,7 +175,7 @@ impl Panel {
             .map(Path::to_owned)
             .or_else(dirs::download_dir)
             .unwrap_or_default();
-        panel.name = if panel.sources.len() == 1 && view.settings.name.is_empty() {
+        let name = if panel.sources.len() == 1 && view.settings.name.is_empty() {
             first
                 .and_then(|s| s.path.file_stem())
                 .and_then(|s| s.to_str())
@@ -182,7 +184,7 @@ impl Panel {
         } else {
             view.title.clone()
         };
-        panel.name = panel.name.replace(['/', ':', '\\'], "-");
+        panel.name = name.replace(['/', ':', '\\'], "-").into();
         if retry && let Some(request) = &view.retry {
             panel.patch = Overrides::from_options(request.options.clone());
             panel.name = request
@@ -190,7 +192,8 @@ impl Panel {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
-                .to_owned();
+                .to_owned()
+                .into();
             panel.folder = request.output.parent().unwrap_or(Path::new("")).into();
             match request.restore(&view.shelf) {
                 Ok(sources) => {

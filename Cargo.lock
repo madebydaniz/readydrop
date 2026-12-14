@@ -5287,6 +5287,8 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "unic-langid",
+ "unicode-bidi",
+ "unicode-segmentation",
  "uuid",
  "windows 0.62.2",
  "windows-bindgen",

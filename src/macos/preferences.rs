@@ -301,6 +301,9 @@ impl Preferences {
             self.sheet = None;
         } else if command && self.sheet.is_none() {
             menu::dispatch_shortcut(&stroke.key, cx);
+        } else if self.page == Page::Archives && self.sheet.is_none() {
+            // Let the platform input handler deliver text and composition to the editor.
+            return;
         }
         cx.stop_propagation();
         cx.notify();
