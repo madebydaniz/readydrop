@@ -54,8 +54,12 @@ jobs:
       - name: Extract ZIP and 7z and check file metadata
         if: runner.os == 'Linux'
         run: |
-          export READYDROP_TEST_EXTRACTOR="$(command -v 7zz)"
-          "$READYDROP_TEST_EXTRACTOR" i
+          READYDROP_TEST_EXTRACTOR="$(command -v 7z || command -v 7zz || command -v 7za)" || {
+            echo "7-Zip extractor missing" >&2
+            exit 1
+          }
+          export READYDROP_TEST_EXTRACTOR
+          "$READYDROP_TEST_EXTRACTOR" i | sed -n '1,4p'
           cargo test --locked archive::tests::independent_metadata_extraction -- --ignored --exact
       - run: cargo build --locked
       - name: Paste files and drag them to another X11 application
