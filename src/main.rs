@@ -138,6 +138,12 @@ enum ShelfAction {
     Review,
     Paste,
     Clear,
+    #[cfg(target_os = "macos")]
+    Reveal,
+    #[cfg(target_os = "macos")]
+    Preview,
+    #[cfg(target_os = "macos")]
+    CopyPaths,
     Sort(Sort),
 }
 
@@ -147,6 +153,12 @@ impl ShelfAction {
             Self::Review => GRID,
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
             Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
+            #[cfg(target_os = "macos")]
+            Self::Reveal => "M2 6h8l2 3h10v11H2z",
+            #[cfg(target_os = "macos")]
+            Self::Preview => "M2 12Q12 -3 22 12Q12 27 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+            #[cfg(target_os = "macos")]
+            Self::CopyPaths => HISTORY,
             Self::Sort(Sort::Added) => "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16",
             Self::Sort(Sort::Name) => "M12 20V4m-6 6 6-6 6 6",
             Self::Sort(Sort::NameDescending) => "M12 4v16m-6-6 6 6 6-6",
@@ -200,6 +212,8 @@ struct ShelfWindow {
     title_task: Option<gpui::Task<()>>,
     editor: Option<settings::Editor>,
     #[cfg(target_os = "macos")]
+    overrides: macos::interaction::Overrides,
+    #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
     #[cfg(target_os = "macos")]
     pin: Option<macos::menu::Pin>,
@@ -220,6 +234,18 @@ impl ShelfWindow {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.observe_window_activation(window, |this, window, cx| {
+            #[cfg(target_os = "macos")]
+            if !window.is_window_active()
+                && this.expanded
+                && this.outgoing.is_none()
+                && !this
+                    .options
+                    .as_ref()
+                    .is_some_and(macos::settings::Popover::is_shown)
+                && macos::interaction::Interaction::get(cx).is_some_and(|p| p.collapse)
+            {
+                this.toggle(window, cx);
+            }
             if !window.is_window_active() && (this.menu_open || this.editor.is_some()) {
                 this.editor = None;
                 this.menu_open = false;
@@ -235,6 +261,8 @@ impl ShelfWindow {
             title: "ReadyDrop".into(),
             title_task: None,
             editor: None,
+            #[cfg(target_os = "macos")]
+            overrides: Default::default(),
             #[cfg(target_os = "macos")]
             options: None,
             #[cfg(target_os = "macos")]
@@ -255,15 +283,31 @@ impl ShelfWindow {
         self.history_id = saved.id;
         self.grid = saved.grid;
         self.shelf.add(&saved.paths);
+        #[cfg(target_os = "macos")]
+        for (item, reference) in self.shelf.items.iter_mut().zip(saved.references) {
+            item.reference = reference;
+        }
         for index in saved.folders {
             if let Some(item) = self.shelf.items.get_mut(index) {
                 item.directory = true;
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            self.overrides = saved.overrides.unwrap_or(macos::interaction::Overrides {
+                color: saved.settings.color != 0,
+                space: saved.settings.own_space,
+                sort: saved.sort != Sort::Added,
+            });
+        }
         self.shelf.sort_by(saved.sort);
         self.title = saved.title;
         self.set_settings(saved.settings, window, cx);
-        if saved.counted {
+        #[cfg(target_os = "macos")]
+        let use_count = !settings::smart_names(cx) && self.settings.name.is_empty();
+        #[cfg(not(target_os = "macos"))]
+        let use_count = false;
+        if saved.counted || use_count {
             self.refresh_title(window, cx);
         } else {
             self.sync_title(window, cx);
@@ -309,7 +353,13 @@ impl ShelfWindow {
     fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         match action {
-            ShelfAction::Sort(sort) => self.shelf.sort_by(sort),
+            ShelfAction::Sort(sort) => {
+                #[cfg(target_os = "macos")]
+                {
+                    self.overrides.sort = true;
+                }
+                self.shelf.sort_by(sort);
+            }
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
                 #[cfg(target_os = "linux")]
@@ -326,6 +376,12 @@ impl ShelfWindow {
                 }
                 self.paste(None, window, cx);
             }
+            #[cfg(target_os = "macos")]
+            ShelfAction::Reveal => macos::interaction::reveal(self.available_paths(), cx),
+            #[cfg(target_os = "macos")]
+            ShelfAction::CopyPaths => macos::interaction::copy_paths(&self.available_paths(), cx),
+            #[cfg(target_os = "macos")]
+            ShelfAction::Preview => macos::interaction::quick_look(self.available_paths(), cx),
             ShelfAction::Clear => {
                 self.shelf.items.clear();
                 self.refresh_title(window, cx);
@@ -335,6 +391,16 @@ impl ShelfWindow {
             }
         }
         cx.notify();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn available_paths(&self) -> Vec<PathBuf> {
+        self.shelf
+            .items
+            .iter()
+            .filter(|i| i.available())
+            .map(|i| i.path.clone())
+            .collect()
     }
 
     fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
@@ -710,9 +776,15 @@ impl ShelfWindow {
                         .child(icon("m5 12 4 4L19 6", 18., BLUE)),
                 )
             })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let item = &mut this.shelf.items[index];
+            .on_click(cx.listener(move |this, _event: &gpui::ClickEvent, _, cx| {
+                let Some(item) = this.shelf.items.get_mut(index) else {
+                    return;
+                };
                 item.selected = !item.selected;
+                #[cfg(target_os = "macos")]
+                if _event.click_count() == 2 && item.available() {
+                    macos::interaction::file_click(vec![item.path.clone()], cx);
+                }
                 cx.notify();
             }));
         if !item.available() {
@@ -958,7 +1030,31 @@ impl Render for ShelfWindow {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
+                cx.listener(|this, _event: &gpui::MouseDownEvent, window, cx| {
+                    #[cfg(target_os = "macos")]
+                    if let Some(prefs) = macos::interaction::Interaction::get(cx) {
+                        if _event.click_count == 2 {
+                            let body = Bounds::new(Default::default(), window.viewport_size())
+                                .inset(px(12.));
+                            if !this.expanded
+                                && !this.shelf.items.is_empty()
+                                && body.contains(&_event.position)
+                            {
+                                this.perform(ShelfAction::Reveal, window, cx);
+                            } else {
+                                macos::interaction::move_to(
+                                    window,
+                                    cx,
+                                    prefs.border,
+                                    &mut this.transition,
+                                );
+                            }
+                            return;
+                        }
+                        if prefs.align && !_event.modifiers.platform {
+                            macos::interaction::align_on_release(window, cx);
+                        }
+                    }
                     if !this.expanded {
                         this.grip.update(cx, Grip::press);
                     }
@@ -1006,7 +1102,21 @@ impl Render for ShelfWindow {
             }))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(rgb(BLUE)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                this.collect(paths.paths(), window, cx)
+                #[cfg(target_os = "macos")]
+                let first = this.shelf.items.is_empty();
+                this.collect(paths.paths(), window, cx);
+                #[cfg(target_os = "macos")]
+                if first
+                    && !this.shelf.items.is_empty()
+                    && macos::interaction::Interaction::get(cx).is_some_and(|p| p.move_aside)
+                {
+                    macos::interaction::move_to(
+                        window,
+                        cx,
+                        macos::interaction::BorderClick::Corner,
+                        &mut this.transition,
+                    );
+                }
             }))
             .child(self.content(previous, cx))
             .child(
@@ -1101,6 +1211,12 @@ fn open_window(
         macos::prepare(window, cx);
         cx.new(|cx| {
             let mut view = ShelfWindow::new(window, cx);
+            #[cfg(target_os = "macos")]
+            if saved.is_none()
+                && let Some(prefs) = macos::interaction::Interaction::get(cx).cloned()
+            {
+                prefs.apply_defaults(&mut view, window, cx);
+            }
             if let Some(saved) = saved {
                 view.restore(saved, window, cx);
             }

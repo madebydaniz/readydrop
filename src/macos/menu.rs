@@ -42,6 +42,9 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "all-shelves" => "rectangle.stack",
         "clear-history" => "trash",
         "review" => "square.grid.2x2",
+        "reveal" => "folder",
+        "quick-look" => "eye",
+        "copy-paths" => "doc.on.doc",
         "paste" | "clipboard-shelf" => "doc.on.clipboard",
         "clear" => "xmark.circle",
         "date-added" => "calendar",
@@ -68,16 +71,22 @@ fn set_menu_image(item: &NSMenuItem, image: Option<&NSImage>) {
 
 fn new_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
-    menu.setUserInterfaceLayoutDirection(if crate::i18n::rtl() {
+    menu.setUserInterfaceLayoutDirection(direction());
+    menu
+}
+
+fn direction() -> NSUserInterfaceLayoutDirection {
+    if crate::i18n::rtl() {
         NSUserInterfaceLayoutDirection::RightToLeft
     } else {
         NSUserInterfaceLayoutDirection::LeftToRight
-    });
-    menu
+    }
 }
 
 pub(super) fn choice_label(label: &str) -> String {
     match label {
+        "quick-look" => "Quick Look".into(),
+        name if name.starts_with('@') => name[1..].into(),
         "shift" => "Shift".into(),
         "command" => "Command".into(),
         "control" => "Control".into(),
@@ -158,6 +167,14 @@ fn status_icon() -> Retained<NSImage> {
     image
 }
 
+const STATUS_LABELS: [&str; 5] = [
+    "new-shelf",
+    "clipboard-shelf",
+    "about",
+    "app-settings",
+    "quit",
+];
+
 pub fn install(cx: &mut App) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -169,30 +186,19 @@ pub fn install(cx: &mut App) {
         button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
-    let (menu, target) = menu(
-        mtm,
-        MenuKind::Actions,
-        [
-            "new-shelf",
-            "clipboard-shelf",
-            "about",
-            "app-settings",
-            "quit",
-        ],
-        move |index| {
-            app.spawn(async move |cx| {
-                cx.update(|cx| match index {
-                    0 => open_shelf(cx),
-                    1 => super::activation::paste(cx),
-                    2 => super::about::open(cx),
-                    3 => super::preferences::open(cx),
-                    4 => cx.quit(),
-                    _ => {}
-                });
-            })
-            .detach();
-        },
-    );
+    let (menu, target) = menu(mtm, MenuKind::Actions, STATUS_LABELS, move |index| {
+        app.spawn(async move |cx| {
+            cx.update(|cx| match index {
+                0 => open_shelf(cx),
+                1 => super::activation::paste(cx),
+                2 => super::about::open(cx),
+                3 => super::preferences::open(cx),
+                4 => cx.quit(),
+                _ => {}
+            });
+        })
+        .detach();
+    });
     let app = cx.to_async();
     let history_target = menu_target(mtm, move |index| {
         app.spawn(async move |cx| {
@@ -203,6 +209,7 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     });
+    let fixed_items = menu.itemArray().iter().collect();
     let about = menu.itemAtIndex(2).unwrap();
     menu.itemAtIndex(3)
         .unwrap()
@@ -213,6 +220,7 @@ pub fn install(cx: &mut App) {
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu {
         menu,
+        fixed_items,
         about,
         history_target,
     });
@@ -227,6 +235,7 @@ pub fn install(cx: &mut App) {
 }
 
 struct StatusMenu {
+    fixed_items: Vec<Retained<NSMenuItem>>,
     menu: Retained<NSMenu>,
     about: Retained<NSMenuItem>,
     history_target: Retained<ReadyDropMenuTarget>,
@@ -249,6 +258,19 @@ fn history_dates(language: &str) -> Retained<NSDateFormatter> {
     dates.setTimeStyle(NSDateFormatterStyle::ShortStyle);
     dates.setDoesRelativeDateFormatting(true);
     dates
+}
+
+pub(super) fn refresh_language(cx: &mut App) {
+    crate::i18n::set_language(&cx.global::<super::activation::Activation>().language);
+    if let Some(status) = cx.try_global::<StatusMenu>() {
+        status.menu.setUserInterfaceLayoutDirection(direction());
+        for (item, key) in status.fixed_items.iter().zip(STATUS_LABELS) {
+            item.setTitle(&NSString::from_str(&tr(key)));
+        }
+    }
+    history::refresh_language(cx);
+    refresh_history(cx);
+    cx.refresh_windows();
 }
 
 pub fn refresh_shortcuts(cx: &App) {
@@ -451,7 +473,7 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
 pub(super) fn choose<T: Copy + PartialEq + 'static>(
     choices: &'static [(T, &'static str)],
     selected: T,
-    apply: fn(&mut super::activation::Activation, T),
+    apply: impl Fn(&mut super::activation::Activation, T) + Copy + 'static,
     window: &Window,
     cx: &App,
 ) {
@@ -465,9 +487,7 @@ pub(super) fn choose<T: Copy + PartialEq + 'static>(
         let value = choices[index].0;
         app.spawn(async move |cx| {
             let _ = cx.update(|window, cx| {
-                let prefs = cx.global_mut::<super::activation::Activation>();
-                apply(prefs, value);
-                prefs.save();
+                super::activation::Activation::edit(cx, |prefs| apply(prefs, value));
                 window.refresh();
             });
         })
@@ -511,6 +531,16 @@ fn show_popup(
         .detach();
 }
 
+pub(super) fn file_menu() -> Vec<(ShelfAction, &'static str)> {
+    let mut actions = ShelfAction::menu(false, false);
+    actions.extend([
+        (ShelfAction::Reveal, "reveal"),
+        (ShelfAction::Preview, "quick-look"),
+        (ShelfAction::CopyPaths, "copy-paths"),
+    ]);
+    actions
+}
+
 pub fn popup(
     shelf: &Shelf,
     expanded: bool,
@@ -524,8 +554,22 @@ pub fn popup(
     let view = view.retain();
     let app = window.to_async(cx);
     let this = cx.weak_entity();
-    let choices = ShelfAction::menu(shelf.items.is_empty(), expanded);
+    let choices = if !expanded && shelf.items.iter().any(|item| item.available()) {
+        file_menu()
+    } else {
+        ShelfAction::menu(shelf.items.is_empty(), expanded)
+    };
     let labels: Vec<_> = choices.iter().map(|(_, label)| *label).collect();
+    let nested: Vec<_> = labels
+        .iter()
+        .enumerate()
+        .filter_map(|(i, label)| {
+            (!expanded
+                && !shelf.items.is_empty()
+                && super::interaction::Interaction::get(cx)?.in_submenu(label))
+            .then_some(i)
+        })
+        .collect();
     let (menu, target) = menu(view.mtm(), MenuKind::Actions, labels, move |index| {
         if let Some(&(action, _)) = choices.get(index) {
             let this = this.clone();
@@ -551,6 +595,19 @@ pub fn popup(
                 NSMenuItem::sectionHeaderWithTitle(&NSString::from_str(&tr("sort-by")), view.mtm());
             menu.insertItem_atIndex(&title, 0);
         }
+    }
+    if !nested.is_empty() {
+        let submenu = new_menu(view.mtm());
+        for index in nested.into_iter().rev() {
+            if let Some(item) = menu.itemAtIndex(index as isize) {
+                menu.removeItem(&item);
+                submenu.insertItem_atIndex(&item, 0);
+            }
+        }
+        let more = NSMenuItem::new(view.mtm());
+        more.setTitle(&NSString::from_str(&tr("more-actions")));
+        more.setSubmenu(Some(&submenu));
+        menu.addItem(&more);
     }
     let anchor = gpui::point(button.center().x, button.bottom() + gpui::px(4.));
     show_popup(view, menu, target, anchor, None, cx);
@@ -582,7 +639,7 @@ mod tests {
     #[test]
     fn native_menu_actions_have_symbols() {
         if objc2::available!(macos = 11.0) {
-            let actions = super::ShelfAction::menu(false, false)
+            let actions = super::file_menu()
                 .into_iter()
                 .chain(super::ShelfAction::menu(false, true))
                 .map(|(_, key)| key);

@@ -235,6 +235,51 @@ fn pinning_keeps_names_automatic_until_the_user_overrides_them(cx: &mut TestAppC
     });
 }
 
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn open_shelf_follows_a_move_and_put_back_without_adopting_a_replacement(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("alpha.txt");
+    let other = dir.path().join("beta.txt");
+    let moved = dir.path().join("trash").join("zeta.txt");
+    std::fs::create_dir(moved.parent().unwrap()).unwrap();
+    std::fs::write(&original, b"one").unwrap();
+    std::fs::write(&other, b"two").unwrap();
+    let (view, cx) = cx.add_window_view(ShelfWindow::new);
+    cx.simulate_resize(panel_size(false));
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.collect(&[original.clone(), other.clone()], window, cx);
+            v.shelf.sort_by(Sort::Name);
+            v.shelf.items[0].selected = true;
+        });
+    });
+    cx.run_until_parked();
+    std::fs::rename(&original, &moved).unwrap();
+    std::fs::write(&original, b"replacement").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.shelf.batch(), [(moved.canonicalize().unwrap(), false)]);
+        assert_eq!(
+            v.available_paths(),
+            [other.clone(), moved.canonicalize().unwrap()]
+        );
+        assert_eq!(v.shelf.items[1].bytes, Some(3));
+    });
+    std::fs::remove_file(&original).unwrap();
+    std::fs::rename(&moved, &original).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.shelf.batch(), [(original.canonicalize().unwrap(), false)]);
+        assert_eq!(
+            v.available_paths(),
+            [original.canonicalize().unwrap(), other]
+        );
+    });
+}
+
 #[gpui::test]
 fn offline_shelf_recovers_in_place_and_never_drags_missing_files(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

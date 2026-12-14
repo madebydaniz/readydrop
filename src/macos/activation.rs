@@ -62,6 +62,8 @@ pub struct Activation {
     pub clipboard: Destination,
     pub ignored: BTreeMap<String, String>,
     pub shortcuts: Shortcuts,
+    pub interaction: super::interaction::Interaction,
+    pub language: String,
 }
 
 impl Default for Activation {
@@ -75,6 +77,8 @@ impl Default for Activation {
             clipboard: Destination::New,
             ignored: BTreeMap::new(),
             shortcuts: Shortcuts::default(),
+            interaction: Default::default(),
+            language: String::new(),
         }
     }
 }
@@ -82,6 +86,29 @@ impl Default for Activation {
 impl Global for Activation {}
 
 impl Activation {
+    pub fn load() -> Self {
+        NSUserDefaults::standardUserDefaults()
+            .stringForKey(ns_string!("ReadyDropActivation"))
+            .and_then(|s| serde_json::from_str(&s.to_string()).ok())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn edit(cx: &mut App, change: impl FnOnce(&mut Self)) {
+        let prefs = cx.global_mut::<Self>();
+        let previous = prefs.interaction.clone();
+        let language = prefs.language.clone();
+        change(prefs);
+        if !cfg!(test) {
+            prefs.save();
+        }
+        let language_changed = prefs.language != language;
+        let next = prefs.interaction.clone();
+        if language_changed {
+            super::menu::refresh_language(cx);
+        }
+        next.refresh_open(&previous, language_changed, cx);
+    }
+
     pub fn save(&self) {
         let json = serde_json::to_string(self).expect("serializable activation settings");
         // NSString is a property list value.
@@ -99,10 +126,7 @@ impl Activation {
 }
 
 pub fn install(cx: &mut App) {
-    let mut settings: Activation = NSUserDefaults::standardUserDefaults()
-        .stringForKey(ns_string!("ReadyDropActivation"))
-        .and_then(|s| serde_json::from_str(&s.to_string()).ok())
-        .unwrap_or_default();
+    let mut settings = Activation::load();
     super::shortcuts::install(&mut settings.shortcuts, cx);
     cx.set_global(settings);
     let app = cx.to_async();
@@ -327,15 +351,17 @@ impl Position {
 }
 
 pub fn alert(cx: &App, title: &'static str, detail: String) {
+    cx.foreground_executor()
+        .spawn(async move { show_alert(title, &detail) })
+        .detach();
+}
+
+pub fn show_alert(title: &'static str, detail: &str) {
     if let Some(mtm) = MainThreadMarker::new() {
-        cx.foreground_executor()
-            .spawn(async move {
-                let alert = NSAlert::new(mtm);
-                alert.setMessageText(&NSString::from_str(&tr(title)));
-                alert.setInformativeText(&NSString::from_str(&detail));
-                alert.runModal();
-            })
-            .detach();
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(&tr(title)));
+        alert.setInformativeText(&NSString::from_str(detail));
+        alert.runModal();
     }
 }
 

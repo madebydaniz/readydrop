@@ -58,8 +58,14 @@ pub struct SavedShelf {
     pub counted: bool,
     #[serde(with = "paths")]
     pub paths: Vec<PathBuf>,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<crate::macos::file_reference::Reference>,
     #[serde(default)]
     pub folders: Vec<usize>,
+    #[cfg(target_os = "macos")]
+    #[serde(default)]
+    pub overrides: Option<crate::macos::interaction::Overrides>,
     pub settings: Settings,
     pub sort: Sort,
     pub grid: bool,
@@ -67,6 +73,40 @@ pub struct SavedShelf {
 }
 
 impl SavedShelf {
+    fn localize_count(&mut self) {
+        if self.counted && self.settings.name.is_empty() {
+            let key = if self.folders.is_empty() {
+                "file-count"
+            } else {
+                "item-count"
+            };
+            self.title = crate::i18n::counted(key, self.paths.len());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn locate_files(mut self) -> Self {
+        let paths = std::mem::take(&mut self.paths);
+        let folders: std::collections::HashSet<_> =
+            std::mem::take(&mut self.folders).into_iter().collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut references = std::mem::take(&mut self.references).into_iter();
+        for (index, path) in paths.into_iter().enumerate() {
+            let reference = references.next().unwrap_or_default();
+            if let Some(path) = reference.locate(path).filter(|p| seen.insert(p.clone())) {
+                if folders.contains(&index) {
+                    self.folders.push(self.paths.len());
+                }
+                self.paths.push(path);
+                self.references.push(reference.for_scan());
+            } else if self.settings.name.is_empty() {
+                self.counted = true;
+            }
+        }
+        self.localize_count();
+        self
+    }
+
     fn capture(view: &ShelfWindow) -> Self {
         let items = view.shelf.in_added_order();
         Self {
@@ -78,7 +118,11 @@ impl SavedShelf {
                 .enumerate()
                 .filter_map(|(i, item)| item.directory.then_some(i))
                 .collect(),
+            #[cfg(target_os = "macos")]
+            references: items.iter().map(|item| item.reference.clone()).collect(),
             paths: items.into_iter().map(|item| item.path.clone()).collect(),
+            #[cfg(target_os = "macos")]
+            overrides: Some(view.overrides),
             settings: view.settings.clone(),
             sort: view.shelf.sort,
             grid: view.grid,
@@ -97,6 +141,8 @@ pub struct History {
     revision: u64,
     written: Arc<Mutex<u64>>,
     quitting: bool,
+    #[cfg(target_os = "macos")]
+    pending: std::collections::HashMap<Uuid, Vec<PathBuf>>,
 }
 
 impl Global for History {}
@@ -146,14 +192,7 @@ impl History {
                 {
                     entry.counted = true;
                 }
-                if entry.counted {
-                    let key = if entry.folders.is_empty() {
-                        "file-count"
-                    } else {
-                        "item-count"
-                    };
-                    entry.title = crate::i18n::counted(key, entry.paths.len());
-                }
+                entry.localize_count();
             }
             history.entries.push(Arc::new(entry));
         }
@@ -171,6 +210,12 @@ impl History {
 
     fn save(&self) -> io::Result<()> {
         let path = self.file.as_ref().ok_or(io::ErrorKind::NotConnected)?;
+        #[cfg(target_os = "macos")]
+        for entry in &self.entries {
+            for (reference, path) in entry.references.iter().zip(&entry.paths) {
+                reference.remember(path);
+            }
+        }
         // A slower, older close must never undo a newer save or Clear History.
         let mut written = self
             .written
@@ -241,6 +286,22 @@ pub fn install(cx: &mut App, file: PathBuf) {
     .detach();
 }
 
+#[cfg(target_os = "macos")]
+pub fn refresh_language(cx: &mut App) {
+    if cx.has_global::<History>() {
+        for entry in &mut cx.global_mut::<History>().entries {
+            if entry.counted {
+                Arc::make_mut(entry).localize_count();
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn file(cx: &App) -> Option<&std::path::Path> {
+    cx.try_global::<History>()?.file.as_deref()
+}
+
 pub fn entries(cx: &App) -> &[Arc<SavedShelf>] {
     cx.try_global::<History>()
         .map_or(&[], |history| &history.entries)
@@ -274,7 +335,11 @@ pub fn closed(view: &mut ShelfWindow, cx: &mut App) {
 }
 
 pub fn clear(cx: &mut App) {
-    update(cx, |history| history.entries.clear());
+    update(cx, |history| {
+        history.entries.clear();
+        #[cfg(target_os = "macos")]
+        history.pending.clear();
+    });
 }
 
 pub fn reopen(index: usize, cx: &mut App) {
@@ -300,7 +365,48 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
             return;
         }
     }
+    #[cfg(not(target_os = "macos"))]
     crate::open_window(cx, Some((*saved).clone()), files, false);
+
+    #[cfg(target_os = "macos")]
+    {
+        use std::collections::hash_map::Entry;
+        let id = saved.id;
+        let incoming = files.map(|f| f.paths().to_vec()).unwrap_or_default();
+        match cx.global_mut::<History>().pending.entry(id) {
+            Entry::Occupied(mut job) => {
+                job.get_mut().extend(incoming);
+                return;
+            }
+            Entry::Vacant(slot) => {
+                slot.insert(incoming);
+            }
+        }
+        let lookup = cx.background_spawn(async move { (*saved).clone().locate_files() });
+        cx.spawn(async move |cx| {
+            let saved = lookup.await;
+            let Some(incoming) = cx.update(|cx| {
+                let history = cx.global_mut::<History>();
+                history.pending.remove(&id).filter(|_| !history.quitting)
+            }) else {
+                return;
+            };
+            if saved.paths.is_empty() && incoming.is_empty() {
+                crate::macos::activation::show_alert(
+                    "restore-failed",
+                    &crate::i18n::tr("restore-missing"),
+                );
+                cx.update(|cx| {
+                    update(cx, |history| history.entries.retain(|entry| entry.id != id));
+                });
+                return;
+            }
+            let files =
+                (!incoming.is_empty()).then(|| gpui::ExternalPaths(incoming.into_iter().collect()));
+            cx.update(|cx| crate::open_window(cx, Some(saved), files, false));
+        })
+        .detach();
+    }
 }
 
 #[cfg(test)]
@@ -462,6 +568,32 @@ mod tests {
         });
         cx.run_until_parked();
     }
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn pending_restore_keeps_incoming_files_when_originals_are_gone(cx: &mut TestAppContext) {
+        let (_dir, _db, files) = setup(cx);
+        add(cx, &files[..1]);
+        fs::remove_file(&files[0]).unwrap();
+        cx.update(|cx| {
+            let saved = entries(cx)[0].clone();
+            reopen(0, cx);
+            present(
+                saved,
+                Some(gpui::ExternalPaths(files[1..].iter().cloned().collect())),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(cx.windows().len(), 1);
+            let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
+            assert_eq!(
+                handle.read(cx).unwrap().shelf.batch(),
+                [(files[1].clone(), false)]
+            );
+        });
+    }
+
     fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, PathBuf, [PathBuf; 2]) {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("history.json");
@@ -472,6 +604,88 @@ mod tests {
         cx.update(|c| install(c, db.clone()));
         (dir, db, files)
     }
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn reopening_tracks_moves_and_prunes_only_deleted_files(cx: &mut TestAppContext) {
+        let (dir, db, files) = setup(cx);
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        add(cx, &[files[0].clone(), files[1].clone(), folder.clone()]);
+        let moved = dir.path().join("moved.txt");
+        fs::rename(&files[1], &moved).unwrap();
+        fs::remove_file(&files[0]).unwrap();
+        cx.update(|cx| {
+            install(cx, db.clone());
+            reopen(0, cx);
+            reopen(0, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(cx.windows().len(), 1);
+            let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
+            let shelf = handle.read(cx).unwrap();
+            let batch = shelf.shelf.batch();
+            assert_eq!(batch.len(), 2);
+            assert_eq!(
+                batch[0].0.canonicalize().unwrap(),
+                moved.canonicalize().unwrap()
+            );
+            assert_eq!(batch[1], (folder.clone(), true));
+            assert_eq!(shelf.shelf.items.len(), 2);
+            assert_eq!(shelf.title, crate::i18n::counted("item-count", 2));
+        });
+        close_first(cx);
+        let persisted = History::load(db.clone()).unwrap();
+        assert_eq!(persisted.entries[0].folders, [1]);
+        assert_eq!(persisted.entries[0].references.len(), 2);
+        fs::remove_file(&moved).unwrap();
+        fs::remove_dir(&folder).unwrap();
+        cx.update(|cx| reopen(0, cx));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(cx.windows().is_empty());
+            assert!(cx.global::<History>().pending.is_empty());
+            assert!(entries(cx).is_empty());
+        });
+        assert!(History::load(db).unwrap().entries.is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn failed_restore_forgets_only_the_missing_shelf_even_if_titles_match(cx: &mut TestAppContext) {
+        let (_dir, db, files) = setup(cx);
+        add(cx, &files[..1]);
+        add(cx, &files[1..]);
+        let keep = cx.update(|cx| {
+            assert_eq!(entries(cx)[0].title, entries(cx)[1].title);
+            entries(cx)[0].id
+        });
+        fs::remove_file(&files[0]).unwrap();
+        cx.update(|cx| reopen(1, cx));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(cx.windows().is_empty());
+            assert_eq!(entries(cx).len(), 1);
+            assert_eq!(entries(cx)[0].id, keep);
+        });
+        let saved = History::load(db).unwrap();
+        assert_eq!(saved.entries.len(), 1);
+        assert_eq!(saved.entries[0].id, keep);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn clearing_history_cancels_pending_restore(cx: &mut TestAppContext) {
+        let (_dir, _db, files) = setup(cx);
+        add(cx, &files);
+        cx.update(|cx| {
+            reopen(0, cx);
+            clear(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| assert!(cx.windows().is_empty() && entries(cx).is_empty()));
+    }
+
     #[gpui::test]
     fn partial_reopen_without_editing_retains_offline_reference(cx: &mut TestAppContext) {
         let (dir, db, files) = setup(cx);

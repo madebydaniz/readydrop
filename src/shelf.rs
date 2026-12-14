@@ -54,6 +54,8 @@ pub enum Availability {
 #[derive(Debug)]
 pub struct Item {
     pub path: PathBuf,
+    #[cfg(target_os = "macos")]
+    pub reference: crate::macos::file_reference::Reference,
     pub directory: bool,
     pub selected: bool,
     pub availability: Availability,
@@ -74,6 +76,8 @@ impl Item {
             .into_owned()
     }
 }
+
+type Scan = HashMap<usize, Option<(PathBuf, fs::Metadata)>>;
 
 #[derive(Default)]
 pub struct Shelf {
@@ -97,6 +101,8 @@ impl Shelf {
             }
             added.push(Item {
                 path: path.clone(),
+                #[cfg(target_os = "macos")]
+                reference: Default::default(),
                 directory: false,
                 selected: false,
                 availability: Availability::Checking,
@@ -114,33 +120,43 @@ impl Shelf {
         skipped
     }
 
-    pub fn scan(&self) -> impl FnOnce() -> HashMap<usize, Option<fs::Metadata>> + Send + use<> {
+    pub fn scan(&self) -> impl FnOnce() -> Scan + Send + use<> {
         let paths: Vec<_> = self
             .items
             .iter()
-            .map(|i| (i.added, i.path.clone()))
+            .map(|i| {
+                let id = i.added;
+                let path = i.path.clone();
+                #[cfg(target_os = "macos")]
+                let reference = i.reference.clone();
+                move || {
+                    #[cfg(target_os = "macos")]
+                    let found = reference.scan(path);
+                    #[cfg(not(target_os = "macos"))]
+                    let found = fs::metadata(&path).ok().map(|meta| (path, meta));
+                    (
+                        id,
+                        found.filter(|(_, meta)| meta.is_file() || meta.is_dir()),
+                    )
+                }
+            })
             .collect();
-        move || {
-            paths
-                .into_iter()
-                .map(|(id, path)| {
-                    let metadata = fs::metadata(path)
-                        .ok()
-                        .filter(|m| m.is_file() || m.is_dir());
-                    (id, metadata)
-                })
-                .collect()
-        }
+        move || paths.into_iter().map(|scan| scan()).collect()
     }
 
-    pub fn apply_scan(&mut self, results: HashMap<usize, Option<fs::Metadata>>) -> bool {
+    pub fn apply_scan(&mut self, mut results: Scan) -> bool {
         let mut changed = false;
+        let mut moved = false;
         for item in &mut self.items {
-            let Some(result) = results.get(&item.added) else {
+            let Some(result) = results.remove(&item.added) else {
                 continue;
             };
             let old = (item.availability, item.directory, item.bytes);
-            if let Some(meta) = result {
+            if let Some((path, meta)) = result {
+                if item.path != path {
+                    item.path = path;
+                    moved = true;
+                }
                 item.availability = Availability::Available;
                 item.directory = meta.is_dir();
                 item.bytes = meta.is_file().then_some(meta.len());
@@ -150,10 +166,29 @@ impl Shelf {
             }
             changed |= old != (item.availability, item.directory, item.bytes);
         }
-        if changed && matches!(self.sort, Sort::Kind | Sort::Largest) {
+        if moved {
+            // The same file can be dropped at its new location before the next scan.
+            let selected: HashSet<_> = self
+                .items
+                .iter()
+                .filter(|item| item.available() && item.selected)
+                .map(|item| item.path.clone())
+                .collect();
+            let mut seen = HashSet::new();
+            self.items.retain_mut(|item| {
+                if !item.available() {
+                    return true;
+                }
+                item.selected = selected.contains(&item.path);
+                seen.insert(item.path.clone())
+            });
+        }
+        if (moved && self.sort != Sort::Added)
+            || (changed && matches!(self.sort, Sort::Kind | Sort::Largest))
+        {
             self.sort_by(self.sort);
         }
-        changed
+        changed || moved
     }
 
     pub fn default_name(&self) -> String {
@@ -358,6 +393,25 @@ mod tests {
         assert!(shelf.apply_scan(shelf.scan()()));
         assert_eq!(shelf.batch(), [(missing, false)]);
         assert_eq!(shelf.items[0].bytes, Some(4));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dropping_a_moved_file_before_rescan_keeps_one_selected_item() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("before");
+        let new = dir.path().join("after");
+        fs::write(&old, "fixture").unwrap();
+        let mut shelf = Shelf::default();
+        add(&mut shelf, std::slice::from_ref(&old));
+        fs::rename(old, &new).unwrap();
+        let new = new.canonicalize().unwrap();
+        shelf.add(std::slice::from_ref(&new));
+        shelf.items[1].selected = true;
+        assert!(shelf.apply_scan(shelf.scan()()));
+        assert_eq!(shelf.items.len(), 1);
+        assert!(shelf.items[0].selected);
+        assert_eq!(shelf.batch(), [(new, false)]);
     }
 
     #[test]

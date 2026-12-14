@@ -1,7 +1,10 @@
 mod about;
 pub mod activation;
 mod apps;
+pub mod file_reference;
 mod incoming;
+pub mod interaction;
+mod login;
 pub mod menu;
 mod preferences;
 pub mod settings;

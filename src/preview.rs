@@ -27,6 +27,16 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
             )
         ))
         .child(item_preview(item, 86.));
+    #[cfg(target_os = "macos")]
+    let card = card.on_click(|event, window, cx| {
+        if event.click_count() == 2
+            && let Some(owner) = window.root::<crate::ShelfWindow>().flatten()
+        {
+            owner.update(cx, |shelf, cx| {
+                shelf.perform(crate::ShelfAction::Reveal, window, cx);
+            });
+        }
+    });
     div().absolute().top(px(50.)).flex().justify_center().child(
         draggable(card, batch).with_animation(("arrive", count), motion(210), |el, t| {
             el.opacity(t).top(px(9. * (1. - t)))
