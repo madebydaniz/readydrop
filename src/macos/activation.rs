@@ -351,15 +351,17 @@ impl Position {
 }
 
 pub fn alert(cx: &App, title: &'static str, detail: String) {
+    cx.foreground_executor()
+        .spawn(async move { show_alert(title, &detail) })
+        .detach();
+}
+
+pub fn show_alert(title: &'static str, detail: &str) {
     if let Some(mtm) = MainThreadMarker::new() {
-        cx.foreground_executor()
-            .spawn(async move {
-                let alert = NSAlert::new(mtm);
-                alert.setMessageText(&NSString::from_str(&tr(title)));
-                alert.setInformativeText(&NSString::from_str(&detail));
-                alert.runModal();
-            })
-            .detach();
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(&tr(title)));
+        alert.setInformativeText(&NSString::from_str(detail));
+        alert.runModal();
     }
 }
 

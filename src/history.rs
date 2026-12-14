@@ -385,26 +385,25 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
         let lookup = cx.background_spawn(async move { (*saved).clone().locate_files() });
         cx.spawn(async move |cx| {
             let saved = lookup.await;
-            cx.update(|cx| {
+            let Some(incoming) = cx.update(|cx| {
                 let history = cx.global_mut::<History>();
-                let Some(incoming) = history.pending.remove(&id) else {
-                    return;
-                };
-                if history.quitting {
-                    return;
-                }
-                let files = (!incoming.is_empty())
-                    .then(|| gpui::ExternalPaths(incoming.into_iter().collect()));
-                if saved.paths.is_empty() && files.is_none() {
-                    crate::macos::activation::alert(
-                        cx,
-                        "restore-failed",
-                        crate::i18n::tr("restore-missing"),
-                    );
-                    return;
-                }
-                crate::open_window(cx, Some(saved), files, false);
-            });
+                history.pending.remove(&id).filter(|_| !history.quitting)
+            }) else {
+                return;
+            };
+            if saved.paths.is_empty() && incoming.is_empty() {
+                crate::macos::activation::show_alert(
+                    "restore-failed",
+                    &crate::i18n::tr("restore-missing"),
+                );
+                cx.update(|cx| {
+                    update(cx, |history| history.entries.retain(|entry| entry.id != id));
+                });
+                return;
+            }
+            let files =
+                (!incoming.is_empty()).then(|| gpui::ExternalPaths(incoming.into_iter().collect()));
+            cx.update(|cx| crate::open_window(cx, Some(saved), files, false));
         })
         .detach();
     }
@@ -636,7 +635,7 @@ mod tests {
             assert_eq!(shelf.title, crate::i18n::counted("item-count", 2));
         });
         close_first(cx);
-        let persisted = History::load(db).unwrap();
+        let persisted = History::load(db.clone()).unwrap();
         assert_eq!(persisted.entries[0].folders, [1]);
         assert_eq!(persisted.entries[0].references.len(), 2);
         fs::remove_file(&moved).unwrap();
@@ -646,8 +645,32 @@ mod tests {
         cx.update(|cx| {
             assert!(cx.windows().is_empty());
             assert!(cx.global::<History>().pending.is_empty());
-            assert_eq!(entries(cx).len(), 1);
+            assert!(entries(cx).is_empty());
         });
+        assert!(History::load(db).unwrap().entries.is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn failed_restore_forgets_only_the_missing_shelf_even_if_titles_match(cx: &mut TestAppContext) {
+        let (_dir, db, files) = setup(cx);
+        add(cx, &files[..1]);
+        add(cx, &files[1..]);
+        let keep = cx.update(|cx| {
+            assert_eq!(entries(cx)[0].title, entries(cx)[1].title);
+            entries(cx)[0].id
+        });
+        fs::remove_file(&files[0]).unwrap();
+        cx.update(|cx| reopen(1, cx));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(cx.windows().is_empty());
+            assert_eq!(entries(cx).len(), 1);
+            assert_eq!(entries(cx)[0].id, keep);
+        });
+        let saved = History::load(db).unwrap();
+        assert_eq!(saved.entries.len(), 1);
+        assert_eq!(saved.entries[0].id, keep);
     }
 
     #[cfg(target_os = "macos")]

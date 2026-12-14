@@ -56,17 +56,44 @@ impl Reference {
             .get_or_init(|| Bookmark::new(path, &fs::symlink_metadata(path).ok()?));
     }
 
-    pub fn metadata(&self, path: &Path) -> Option<Metadata> {
-        let meta = fs::symlink_metadata(path).ok()?;
-        let bookmark = self.0.get_or_init(|| Bookmark::new(path, &meta));
-        if bookmark.as_ref().is_some_and(|b| !b.matches(&meta)) {
-            return None;
+    // Update the path only after the candidate matches the original file identity.
+    fn refresh(&self, path: &mut PathBuf) -> Result<Metadata, Failure> {
+        match fs::symlink_metadata(&*path) {
+            Ok(meta) => {
+                let bookmark = self.0.get_or_init(|| Bookmark::new(path, &meta));
+                if bookmark.as_ref().is_none_or(|b| b.matches(&meta)) {
+                    return Ok(meta);
+                }
+            }
+            Err(err) if err.kind() != ErrorKind::NotFound => return Err(Failure::Unavailable),
+            _ => {}
         }
+        let bookmark = self.get().ok_or(Failure::Unavailable)?;
+        if let Some(moved) = bookmark.by_id()
+            && let Ok(meta) = fs::symlink_metadata(&moved)
+            && bookmark.matches(&meta)
+        {
+            *path = moved;
+            return Ok(meta);
+        }
+        let moved = bookmark.resolve()?;
+        let meta = fs::symlink_metadata(&moved).map_err(|err| match err.kind() {
+            ErrorKind::NotFound => Failure::Missing,
+            _ => Failure::Unavailable,
+        })?;
+        if !bookmark.matches(&meta) {
+            return Err(Failure::Missing);
+        }
+        *path = moved;
+        Ok(meta)
+    }
+
+    pub fn scan(&self, mut path: PathBuf) -> Option<(PathBuf, Metadata)> {
+        let mut meta = self.refresh(&mut path).ok()?;
         if meta.is_symlink() {
-            fs::metadata(path).ok()
-        } else {
-            Some(meta)
+            meta = fs::metadata(&path).ok()?;
         }
+        Some((path, meta))
     }
 
     pub fn for_scan(self) -> Self {
@@ -78,31 +105,13 @@ impl Reference {
     }
 
     // Only a confirmed loss on a mounted volume removes an item from a restored shelf.
-    pub fn locate(&self, path: PathBuf) -> Option<PathBuf> {
-        self.remember(&path);
+    pub fn locate(&self, mut path: PathBuf) -> Option<PathBuf> {
+        if !matches!(self.refresh(&mut path), Err(Failure::Missing)) {
+            return Some(path);
+        }
         let Some(bookmark) = self.get() else {
             return Some(path);
         };
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if bookmark.matches(&meta) => return Some(path),
-            Err(err) if err.kind() != ErrorKind::NotFound => return Some(path),
-            _ => {}
-        }
-        if let Some(moved) = bookmark
-            .by_id()
-            .filter(|p| fs::symlink_metadata(p).is_ok_and(|meta| bookmark.matches(&meta)))
-        {
-            return Some(moved);
-        }
-        match bookmark.resolve() {
-            Ok(moved) => match fs::symlink_metadata(&moved) {
-                Ok(meta) if bookmark.matches(&meta) => return Some(moved),
-                Err(err) if err.kind() != ErrorKind::NotFound => return Some(path),
-                _ => {}
-            },
-            Err(Failure::Unavailable) => return Some(path),
-            Err(Failure::Missing) => {}
-        }
         let online = path
             .ancestors()
             .skip(1)
@@ -206,7 +215,10 @@ mod tests {
         let reference = saved(&old);
         fs::rename(&old, &moved).unwrap();
         fs::write(&old, "replacement").unwrap();
-        assert!(reference.metadata(&old).is_none());
+        assert_eq!(
+            reference.scan(old.clone()).unwrap().0,
+            moved.canonicalize().unwrap()
+        );
         assert_eq!(
             reference
                 .locate(old.clone())
@@ -216,6 +228,7 @@ mod tests {
             moved.canonicalize().unwrap()
         );
         fs::remove_file(&moved).unwrap();
+        assert!(reference.scan(old.clone()).is_none());
         assert_eq!(reference.locate(old), None);
     }
 
