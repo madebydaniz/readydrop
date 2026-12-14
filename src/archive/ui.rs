@@ -71,6 +71,8 @@ pub struct Panel {
     phase: Phase,
     version: u64,
     detail: usize,
+    shown_path: Option<usize>,
+    contents: bool,
     vault_busy: bool,
 }
 
@@ -136,7 +138,7 @@ impl Panel {
             pattern: Editor::default(),
             edit_rule: None,
             field: None,
-            expanded: true,
+            expanded: false,
             message: None,
             error: None,
             plan: None,
@@ -144,6 +146,8 @@ impl Panel {
             phase: Phase::Idle,
             version: 0,
             detail: 0,
+            shown_path: None,
+            contents: false,
             vault_busy: false,
         }
     }
@@ -265,6 +269,8 @@ impl Panel {
         self.version += 1;
         self.plan = None;
         self.detail = 0;
+        self.shown_path = None;
+        self.contents = false;
         self.phase = Phase::Idle;
         if self.mode != Mode::Create {
             cx.notify();
@@ -280,6 +286,7 @@ impl Panel {
         let progress = self.progress.clone();
         let sources = self.sources.clone();
         let options = self.options(cx);
+
         let include = self.include.clone();
         let output = self.output(&options);
         let version = self.version;
@@ -294,6 +301,7 @@ impl Panel {
             let scan = cx
                 .background_spawn(async move {
                     plan::prepare(&sources, &options.exclusions, &include, &output, &progress)
+                        .map(|plan| (plan.validate(&options).is_err(), plan))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -301,7 +309,10 @@ impl Panel {
                     return;
                 }
                 match scan {
-                    Ok(plan) => {
+                    Ok((invalid, plan)) => {
+                        if invalid {
+                            this.expanded = true;
+                        }
                         this.plan = Some(Arc::new(plan));
                         this.phase = Phase::Idle;
                     }
@@ -453,6 +464,13 @@ impl Panel {
             match self.form.take() {
                 Ok(pw) => Some(pw),
                 Err(e) => {
+                    self.expanded = true;
+                    self.field = Some(if self.form.password.is_empty() {
+                        Field::Password
+                    } else {
+                        Field::Confirm
+                    });
+                    self.scroll.set_offset(Default::default());
                     self.error = Some(e);
                     cx.notify();
                     return;
@@ -533,6 +551,7 @@ impl Panel {
                 match result {
                     Ok(bytes) => this.phase = Phase::Done(bytes, output),
                     Err(e) => {
+                        this.expanded = true;
                         this.phase = Phase::Failed;
                         this.plan = None;
                         this.error = Some(if this.progress.check().is_err() {

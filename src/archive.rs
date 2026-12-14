@@ -108,7 +108,36 @@ pub struct Overrides {
     encrypt_names: Option<bool>,
     exclusions: Option<Exclusions>,
 }
+#[derive(Clone, Copy)]
+enum Group {
+    Format,
+    Compression,
+    Password,
+    Exclusions,
+}
+
 impl Overrides {
+    fn custom(&self, group: Group) -> bool {
+        match group {
+            Group::Format => self.format.is_some(),
+            Group::Compression => self.compression.is_some(),
+            Group::Password => self.protection.is_some() || self.encrypt_names.is_some(),
+            Group::Exclusions => self.exclusions.is_some(),
+        }
+    }
+
+    fn reset(&mut self, group: Group) {
+        match group {
+            Group::Format => self.format = None,
+            Group::Compression => self.compression = None,
+            Group::Password => {
+                self.protection = None;
+                self.encrypt_names = None;
+            }
+            Group::Exclusions => self.exclusions = None,
+        }
+    }
+
     fn from_options(v: Options) -> Self {
         Self {
             format: Some(v.format),

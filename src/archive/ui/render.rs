@@ -26,6 +26,14 @@ fn label(text: impl Into<String>) -> Div {
         .when(rtl(), |s| s.text_right())
         .child(text.into())
 }
+fn ltr(text: String) -> String {
+    if rtl() {
+        format!("\u{2066}{text}\u{2069}")
+    } else {
+        text
+    }
+}
+
 fn small(text: impl Into<String>) -> Div {
     div()
         .text_size(px(11.5))
@@ -116,8 +124,63 @@ fn toggle(
 }
 
 impl Panel {
+    fn group(&self, title: &'static str, group: Group, cx: &Context<Self>) -> Div {
+        if self.mode != Mode::Shelf {
+            return row().flex_wrap().child(label(tr(title)).min_w(px(95.)));
+        }
+        let header = row().child(label(tr(title)));
+        let custom = self.shelf.custom(group);
+        let source = if custom {
+            "arc-custom"
+        } else {
+            "arc-inherited"
+        };
+        let mut header = header.child(small(tr(source)));
+        if custom {
+            header = header.child(
+                button(("reset", group as usize), "arc-reset-group", false).on_click(cx.listener(
+                    move |s, _, _, cx| {
+                        s.shelf.reset(group);
+                        if matches!(group, Group::Exclusions) {
+                            s.pattern.clear();
+                            s.edit_rule = None;
+                            s.field = None;
+                            s.error = None;
+                        }
+                        s.save_shelf(cx);
+                        cx.notify();
+                    },
+                )),
+            );
+        } else if matches!(group, Group::Exclusions) {
+            header = header.child(action("arc-custom", false, cx, |s, _, cx| {
+                s.set_rules(s.options(cx).exclusions, cx)
+            }));
+        }
+        row().flex_wrap().child(header.w_full())
+    }
+
+    fn password_fields(&self, cx: &Context<Self>) -> Div {
+        row()
+            .child(self.input("arc-password", Field::Password, cx))
+            .child(self.input("arc-confirm", Field::Confirm, cx))
+            .child(action(
+                if self.form.visible {
+                    "arc-hide"
+                } else {
+                    "arc-show"
+                },
+                false,
+                cx,
+                |s, _, cx| {
+                    s.form.visible = !s.form.visible;
+                    cx.notify();
+                },
+            ))
+    }
+
     fn controls(&self, opt: &Options, cx: &Context<Self>) -> Div {
-        let format = row().child(label(tr("arc-format"))).children(
+        let format = self.group("arc-format", Group::Format, cx).children(
             [(Format::Zip, "ZIP"), (Format::SevenZip, "7z")].map(|(v, key)| {
                 action(key, opt.format == v, cx, move |s, _, cx| {
                     s.change(
@@ -130,44 +193,49 @@ impl Panel {
                 })
             }),
         );
-        let levels = row().flex_wrap().child(label(tr("arc-level"))).children(
-            [
-                (Compression::Store, "arc-store"),
-                (Compression::Fast, "arc-fast"),
-                (Compression::Balanced, "arc-balanced"),
-                (Compression::Maximum, "arc-max"),
-            ]
-            .map(|(v, key)| {
-                action(key, opt.compression == v, cx, move |s, _, cx| {
-                    s.change(
-                        Overrides {
-                            compression: Some(v),
-                            ..Default::default()
-                        },
-                        cx,
-                    )
-                })
-            }),
-        );
-        let mut password = card().child(
-            row().flex_wrap().child(label(tr("arc-password"))).children(
+        let levels = self
+            .group("arc-level", Group::Compression, cx)
+            .flex_wrap()
+            .children(
                 [
-                    (Protection::Off, "arc-off"),
-                    (Protection::Ask, "arc-ask"),
-                    (Protection::Saved, "arc-default"),
+                    (Compression::Store, "arc-store"),
+                    (Compression::Fast, "arc-fast"),
+                    (Compression::Balanced, "arc-balanced"),
+                    (Compression::Maximum, "arc-max"),
                 ]
                 .map(|(v, key)| {
-                    action(key, opt.protection == v, cx, move |s, _, cx| {
+                    action(key, opt.compression == v, cx, move |s, _, cx| {
                         s.change(
                             Overrides {
-                                protection: Some(v),
+                                compression: Some(v),
                                 ..Default::default()
                             },
                             cx,
                         )
                     })
                 }),
-            ),
+            );
+        let mut password = card().child(
+            self.group("arc-password", Group::Password, cx)
+                .flex_wrap()
+                .children(
+                    [
+                        (Protection::Off, "arc-off"),
+                        (Protection::Ask, "arc-ask"),
+                        (Protection::Saved, "arc-default"),
+                    ]
+                    .map(|(v, key)| {
+                        action(key, opt.protection == v, cx, move |s, _, cx| {
+                            s.change(
+                                Overrides {
+                                    protection: Some(v),
+                                    ..Default::default()
+                                },
+                                cx,
+                            )
+                        })
+                    }),
+                ),
         );
         if opt.protection != Protection::Off {
             if opt.format == Format::SevenZip {
@@ -211,33 +279,14 @@ impl Panel {
         if (vault && self.form.editing)
             || (self.mode == Mode::Create && opt.protection == Protection::Ask)
         {
-            password = password
-                .child(
-                    row()
-                        .child(self.input("arc-password", Field::Password, cx))
-                        .child(self.input("arc-confirm", Field::Confirm, cx))
-                        .child(action(
-                            if self.form.visible {
-                                "arc-hide"
-                            } else {
-                                "arc-show"
-                            },
-                            false,
-                            cx,
-                            |s, _, cx| {
-                                s.form.visible = !s.form.visible;
-                                cx.notify();
-                            },
-                        )),
-                )
-                .when(vault, |el| {
-                    el.child(row().justify_end().child(action(
-                        "arc-save-secret",
-                        true,
-                        cx,
-                        |s, _, cx| s.vault(false, cx),
-                    )))
-                });
+            password = password.child(self.password_fields(cx)).when(vault, |el| {
+                el.child(row().justify_end().child(action(
+                    "arc-save-secret",
+                    true,
+                    cx,
+                    |s, _, cx| s.vault(false, cx),
+                )))
+            });
         }
         div()
             .flex()
@@ -249,21 +298,8 @@ impl Panel {
 
     fn rules(&self, opt: &Options, cx: &Context<Self>) -> Div {
         let rules = &opt.exclusions;
-        let mut title = row().child(label(tr("arc-rules")).font_weight(FontWeight::SEMIBOLD));
-        if self.mode == Mode::Shelf {
-            let custom = self.shelf.exclusions.is_some();
-            title = title
-                .child(action("arc-inherit", !custom, cx, |s, _, cx| {
-                    s.shelf.exclusions = None;
-                    s.save_shelf(cx);
-                    s.pattern.clear();
-                    s.edit_rule = None;
-                    cx.notify();
-                }))
-                .child(action("arc-custom", custom, cx, |s, _, cx| {
-                    s.set_rules(s.options(cx).exclusions, cx)
-                }));
-        } else {
+        let mut title = self.group("arc-rules", Group::Exclusions, cx);
+        if self.mode != Mode::Shelf {
             title = title.child(action("arc-reset-rules", false, cx, |s, _, cx| {
                 s.pattern.clear();
                 s.edit_rule = None;
@@ -376,28 +412,58 @@ impl Panel {
         };
         let mut summary = row().child(
             label(format!(
-                "{}  ·  {}",
+                "{}  ·  {}  ·  {}",
                 crate::i18n::counted("file-count", plan.files as usize),
-                file_size(plan.bytes)
+                ltr(file_size(plan.bytes)),
+                crate::i18n::counted("arc-excluded", plan.excluded)
             ))
             .font_weight(FontWeight::SEMIBOLD),
         );
-        if !self.include.is_empty() {
-            summary = summary.child(action("arc-undo", false, cx, |s, _, cx| {
-                s.include.clear();
-                s.prepare(cx);
-            }));
+        if !plan.entries.is_empty() {
+            summary = summary.child(action(
+                if self.contents {
+                    "arc-back"
+                } else {
+                    "arc-contents"
+                },
+                false,
+                cx,
+                |s, _, cx| {
+                    s.contents = !s.contents;
+                    s.detail = 0;
+                    s.shown_path = None;
+                    cx.notify();
+                },
+            ));
         }
         pane = pane.child(summary);
-        let count = plan.notices.len();
+        if !self.include.is_empty() && !self.contents {
+            pane = pane.child(row().justify_end().child(action(
+                "arc-undo",
+                false,
+                cx,
+                |s, _, cx| {
+                    s.include.clear();
+                    s.prepare(cx);
+                },
+            )));
+        }
+        let count = if self.contents {
+            plan.entries.len()
+        } else {
+            plan.notices.len()
+        };
         if count > 0 {
             let end = (self.detail + 5).min(count);
             let mut line = row().child(
                 label(format!(
-                    "{}   {}–{} / {count}",
-                    tr("arc-notices"),
-                    self.detail + 1,
-                    end
+                    "{}   {}",
+                    tr(if self.contents {
+                        "arc-contents"
+                    } else {
+                        "arc-notices"
+                    }),
+                    ltr(format!("{}–{} / {count}", self.detail + 1, end))
                 ))
                 .text_size(px(12.)),
             );
@@ -414,17 +480,46 @@ impl Panel {
                 }));
             }
             pane = pane.child(line);
-            for (i, n) in plan.notices[self.detail..end].iter().enumerate() {
-                let path = n.path.clone();
-                let mut line = row().child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(label(display_path(&path)).truncate().text_ellipsis_middle())
-                        .child(small(n.reason.clone())),
-                );
-                if n.optional {
-                    line = line.child(button(("include", i), "arc-include", false).on_click(
+            for index in self.detail..end {
+                let (name, path, reason, optional) = if self.contents {
+                    let entry = &plan.entries[index];
+                    (&entry.name, &entry.source, None, false)
+                } else {
+                    let notice = &plan.notices[index];
+                    (
+                        &notice.name,
+                        &notice.path,
+                        Some(&notice.reason),
+                        notice.optional,
+                    )
+                };
+                let visible = self.shown_path == Some(index);
+                let mut line = row()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                label(display_path(Path::new(name)))
+                                    .truncate()
+                                    .text_ellipsis_middle(),
+                            )
+                            .when_some(reason, |line, reason| line.child(small(reason))),
+                    )
+                    .child(
+                        button(
+                            ("path", index),
+                            if visible { "arc-hide-path" } else { "arc-path" },
+                            false,
+                        )
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            s.shown_path = (!visible).then_some(index);
+                            cx.notify();
+                        })),
+                    );
+                if optional {
+                    let path = path.clone();
+                    line = line.child(button(("include", index), "arc-include", false).on_click(
                         cx.listener(move |s, _, _, cx| {
                             s.include.insert(path.clone());
                             s.prepare(cx);
@@ -432,10 +527,66 @@ impl Panel {
                     ));
                 }
                 pane = pane.child(line);
+                if visible {
+                    pane = pane.child(small(display_path(path)));
+                }
             }
         }
         pane
     }
+    fn summary(&self, opt: &Options, cx: &Context<Self>) -> Div {
+        let level = match opt.compression {
+            Compression::Store => "arc-store",
+            Compression::Fast => "arc-fast",
+            Compression::Balanced => "arc-balanced",
+            Compression::Maximum => "arc-max",
+        };
+        let password = match opt.protection {
+            Protection::Off => "arc-no-password",
+            Protection::Ask => "arc-ask",
+            Protection::Saved => "arc-default",
+        };
+        let mut parts = vec![
+            match opt.format {
+                Format::Zip => "ZIP".to_owned(),
+                Format::SevenZip => "7z".to_owned(),
+            },
+            tr(level),
+            tr(password),
+        ];
+        if opt.format == Format::SevenZip && opt.protection != Protection::Off && opt.encrypt_names
+        {
+            parts.push(tr("arc-protected-names"));
+        }
+        let rules = &opt.exclusions;
+        let count = rules.rules.iter().filter(|r| r.enabled).count()
+            + usize::from(rules.mac)
+            + usize::from(rules.git);
+        parts.push(crate::i18n::counted("arc-rule-count", count));
+        row()
+            .child(div().flex_1().min_w_0().child(hint(parts.join("  ·  "))))
+            .child(action(
+                if self.expanded {
+                    "arc-less"
+                } else {
+                    "arc-more"
+                },
+                false,
+                cx,
+                |s, w, cx| {
+                    if s.expanded && !s.pattern.trim().is_empty() {
+                        s.focus_field(Field::Pattern, w, cx);
+                        return;
+                    }
+                    s.expanded = !s.expanded;
+                    if !s.expanded && s.field == Some(Field::Pattern) {
+                        s.field = None;
+                    }
+                    cx.notify();
+                },
+            ))
+    }
+
     fn body(&self, opt: &Options, cx: &Context<Self>) -> Div {
         let mut body = div().flex().flex_col().gap(px(10.)).pb(px(10.));
         if self.mode == Mode::Create {
@@ -459,12 +610,18 @@ impl Panel {
                                 })),
                         ),
                 )
-                .child(self.preview(cx));
+                .child(self.summary(opt, cx));
+            if !self.expanded {
+                if opt.protection == Protection::Ask {
+                    body = body.child(card().child(self.password_fields(cx)));
+                }
+                return body.child(self.preview(cx));
+            }
         }
         if self.mode == Mode::Shelf {
             body = body.child(
                 row()
-                    .child(label(tr("arc-shelf-hint")).text_size(px(12.)))
+                    .child(div().flex_1().min_w_0().child(hint(tr("arc-shelf-hint"))))
                     .child(action("arc-reset", false, cx, |s, _, cx| {
                         s.shelf = Overrides::default();
                         s.edit_rule = None;
@@ -477,6 +634,9 @@ impl Panel {
         body = body
             .child(self.controls(opt, cx))
             .child(self.rules(opt, cx));
+        if self.mode == Mode::Create {
+            body = body.child(self.preview(cx));
+        }
         if self.mode == Mode::Create && self.patch != Overrides::default() {
             body = body.child(
                 row()
@@ -610,6 +770,7 @@ impl Render for Panel {
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let opt = self.options(cx);
+
         let mut content = div()
             .flex()
             .flex_col()

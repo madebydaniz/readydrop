@@ -226,10 +226,14 @@ mod tests {
             let strings = Language::new(language);
             for line in include_str!("../locales/archives.en.ftl").lines() {
                 let key = line.split_once(" = ").unwrap().0;
-                let value = strings.translate(key, None);
+                let mut args = FluentArgs::new();
+                args.set("count", 3);
+                let value = strings.translate(key, Some(&args));
                 assert_ne!(value, key);
                 if matches!(language, "fa" | "de") {
-                    assert!(lookup(strings.translations.as_ref().unwrap(), key, None).is_some());
+                    assert!(
+                        lookup(strings.translations.as_ref().unwrap(), key, Some(&args)).is_some()
+                    );
                 }
             }
         }

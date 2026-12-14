@@ -160,10 +160,15 @@ fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
     assert!(
         plan.notices
             .iter()
-            .any(|n| n.path.ends_with("node_modules") && n.optional)
+            .any(|n| n.name == "Project/nested/B.LOG" && n.reason == tr("arc-overlap"))
     );
+    assert!(plan.notices.iter().any(|n| n.path.ends_with("node_modules")
+        && n.name == "Project/node_modules"
+        && n.optional));
     assert!(!plan.notices.iter().any(|n| n.path.ends_with("inner")));
     let included = make(HashSet::from([root.join("nested/a.log")]));
+    assert_eq!(plan.files + 1, included.files);
+    assert_eq!(plan.excluded, included.excluded + 1);
     assert!(
         included
             .entries
@@ -210,6 +215,29 @@ fn override_only_detaches_changed_group_and_frozen_job_does_not_change() {
     assert_eq!(snapshot.compression, Compression::Maximum);
     assert_eq!(snapshot.protection, Protection::Off);
     assert_eq!(Overrides::default().apply(loaded.clone()), loaded);
+    let mut custom = Overrides::from_options(snapshot);
+    let saved = loaded.clone();
+    for group in [
+        Group::Format,
+        Group::Compression,
+        Group::Password,
+        Group::Exclusions,
+    ] {
+        assert!(custom.custom(group));
+        custom.reset(group);
+        assert!(!custom.custom(group));
+        if !matches!(group, Group::Exclusions) {
+            assert_eq!(custom.apply(loaded.clone()).exclusions, empty);
+        }
+    }
+    assert_eq!(custom, Overrides::default());
+    assert_eq!(loaded, saved);
+    let changed = Options {
+        compression: Compression::Store,
+        encrypt_names: false,
+        ..saved
+    };
+    assert_eq!(custom.apply(changed.clone()), changed);
 }
 
 #[test]

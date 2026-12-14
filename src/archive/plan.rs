@@ -95,6 +95,7 @@ fn attributes(meta: &fs::Metadata) -> u32 {
 }
 
 pub(super) struct Notice {
+    pub name: String,
     pub path: PathBuf,
     pub reason: String,
     pub optional: bool,
@@ -106,6 +107,7 @@ pub(super) struct Plan {
     pub notices: Vec<Notice>,
     pub bytes: u64,
     pub files: u64,
+    pub excluded: usize,
     largest: u64,
 }
 
@@ -198,22 +200,25 @@ impl Walk<'_> {
         let (id, meta) = Identity::at(path).map_err(|e| problem(path, e))?;
         let directory = meta.is_dir();
         let name = valid_name(path)?;
-        let mut note = |reason, optional| {
+        let mut note = |reason, optional, archive_name: &str| {
             self.plan.notices.push(Notice {
+                name: format!("{prefix}{archive_name}"),
                 path: path.to_owned(),
                 reason,
                 optional,
             })
         };
         if !supported(&meta) {
-            note(tr("arc-unsupported"), false);
+            note(tr("arc-unsupported"), false, name);
+            self.plan.excluded += 1;
             return Ok(());
         }
         if root.is_some_and(|s| s.resolve().as_deref() != Some(path)) {
             return Err(problem(path, tr("missing")));
         }
         if path == self.output {
-            note(tr("arc-output"), false);
+            note(tr("arc-output"), false, name);
+            self.plan.excluded += 1;
             return Ok(());
         }
         if !self.include.contains(path)
@@ -222,12 +227,13 @@ impl Walk<'_> {
                 .iter()
                 .find(|r| r.matches(name, relative, directory))
         {
-            note(rule.rule.clone(), true);
+            note(rule.rule.clone(), true, name);
+            self.plan.excluded += 1;
             return Ok(());
         }
         let mapped = unique(name, directory, used);
         if mapped != name {
-            note(format!("→ {mapped}"), false);
+            note(format!("{name} → {mapped}"), false, &mapped);
         }
         let internal = format!("{prefix}{mapped}");
         if internal.len() >= 65535 {
@@ -344,16 +350,31 @@ pub(super) fn prepare(
         walk.include = &moved;
     }
     let mut used = HashSet::new();
+    let mut overlaps = Vec::new();
     for (source, path) in roots {
         if path.ancestors().skip(1).any(|p| dirs.contains(p)) {
-            walk.plan.notices.push(Notice {
-                path,
-                reason: tr("arc-overlap"),
-                optional: false,
-            });
+            overlaps.push(path);
             continue;
         }
         walk.visit(&path, "", "", &mut used, Some(source), 0)?;
+    }
+    if !overlaps.is_empty() {
+        let names: std::collections::HashMap<_, _> = walk
+            .plan
+            .entries
+            .iter()
+            .map(|e| (&e.source, &e.name))
+            .collect();
+        for path in overlaps {
+            if let Some(name) = names.get(&path) {
+                walk.plan.notices.push(Notice {
+                    name: (*name).clone(),
+                    path,
+                    reason: tr("arc-overlap"),
+                    optional: false,
+                });
+            }
+        }
     }
     Ok(walk.plan)
 }
