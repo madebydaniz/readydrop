@@ -3,6 +3,8 @@ quit = Esci da ReadyDrop
 recent-shelves = Ripiani recenti
 all-shelves = Tutti i ripiani
 history-error = Impossibile salvare la cronologia degli scaffali
+restore-failed = Impossibile riaprire il ripiano
+restore-missing = I file sono stati spostati o eliminati e non sono più reperibili.
 clear-history = Cancella cronologia
 
 about = Informazioni su ReadyDrop…

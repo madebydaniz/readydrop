@@ -3,6 +3,8 @@ quit = ออกจาก ReadyDrop
 recent-shelves = ชั้นวางล่าสุด
 all-shelves = ชั้นวางทั้งหมด
 history-error = ไม่สามารถบันทึกประวัติชั้นวางได้
+restore-failed = ไม่สามารถเปิดชั้นวางอีกครั้งได้
+restore-missing = ไม่พบไฟล์เนื่องจากไฟล์ถูกย้ายหรือลบไปแล้ว
 clear-history = ล้างประวัติ
 
 about = เกี่ยวกับ ReadyDrop…

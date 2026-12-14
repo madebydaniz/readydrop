@@ -3,6 +3,8 @@ quit = Sair do ReadyDrop
 recent-shelves = Prateleiras recentes
 all-shelves = Todas as prateleiras
 history-error = Não foi possível guardar o histórico das prateleiras
+restore-failed = Não foi possível reabrir a prateleira
+restore-missing = Os ficheiros foram movidos ou eliminados e não foram encontrados.
 clear-history = Limpar histórico
 
 about = Acerca do ReadyDrop…

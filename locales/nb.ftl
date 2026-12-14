@@ -3,6 +3,8 @@ quit = Avslutt ReadyDrop
 recent-shelves = Nylige hyller
 all-shelves = Alle hyller
 history-error = Kunne ikke lagre hyllehistorikken
+restore-failed = Kunne ikke åpne hyllen igjen
+restore-missing = Filene er flyttet eller slettet og ble ikke funnet.
 clear-history = Tøm loggen
 
 about = Om ReadyDrop…

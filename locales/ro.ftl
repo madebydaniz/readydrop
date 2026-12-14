@@ -3,6 +3,8 @@ quit = Închide ReadyDrop
 recent-shelves = Rafturi recente
 all-shelves = Toate rafturile
 history-error = Istoricul rafturilor nu a putut fi salvat
+restore-failed = Raftul nu a putut fi redeschis
+restore-missing = Fișierele au fost mutate sau șterse și nu au putut fi găsite.
 clear-history = Șterge istoricul
 
 about = Despre ReadyDrop…

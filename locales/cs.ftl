@@ -3,6 +3,8 @@ quit = Ukončit ReadyDrop
 recent-shelves = Nedávné poličky
 all-shelves = Všechny poličky
 history-error = Historii polic nelze uložit
+restore-failed = Poličku se nepodařilo znovu otevřít
+restore-missing = Soubory byly přesunuty nebo smazány a nelze je najít.
 clear-history = Vymazat historii
 
 about = O aplikaci ReadyDrop…

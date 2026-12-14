@@ -3,6 +3,8 @@ quit = ReadyDrop beenden
 recent-shelves = Letzte Ablagen
 all-shelves = Alle Ablagen
 history-error = Ablageverlauf konnte nicht gespeichert werden
+restore-failed = Ablage konnte nicht wieder geöffnet werden
+restore-missing = Die Dateien wurden verschoben oder gelöscht und konnten nicht mehr gefunden werden.
 clear-history = Verlauf löschen
 
 about = Über ReadyDrop …

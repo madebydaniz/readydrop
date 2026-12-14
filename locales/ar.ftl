@@ -3,6 +3,8 @@ quit = إنهاء ReadyDrop
 recent-shelves = الرفوف الأخيرة
 all-shelves = كل الرفوف
 history-error = تعذّر حفظ سجل الرفوف
+restore-failed = تعذّر إعادة فتح الرف
+restore-missing = تعذّر العثور على الملفات لأنها نُقلت أو حُذفت.
 clear-history = مسح السجل
 
 about = حول ReadyDrop…

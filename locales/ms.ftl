@@ -3,6 +3,8 @@ quit = Keluar daripada ReadyDrop
 recent-shelves = Rak terkini
 all-shelves = Semua rak
 history-error = Sejarah rak tidak dapat disimpan
+restore-failed = Rak tidak dapat dibuka semula
+restore-missing = Fail telah dialihkan atau dipadamkan dan tidak dapat ditemukan.
 clear-history = Kosongkan sejarah
 
 about = Perihal ReadyDrop…

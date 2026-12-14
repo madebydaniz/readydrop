@@ -3,6 +3,8 @@ quit = Έξοδος από το ReadyDrop
 recent-shelves = Πρόσφατα ράφια
 all-shelves = Όλα τα ράφια
 history-error = Δεν ήταν δυνατή η αποθήκευση του ιστορικού ραφιών
+restore-failed = Δεν ήταν δυνατό το άνοιγμα του ραφιού ξανά
+restore-missing = Τα αρχεία μετακινήθηκαν ή διαγράφηκαν και δεν βρέθηκαν.
 clear-history = Εκκαθάριση ιστορικού
 
 about = Πληροφορίες για το ReadyDrop…

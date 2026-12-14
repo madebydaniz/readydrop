@@ -54,6 +54,8 @@ pub enum Availability {
 #[derive(Debug)]
 pub struct Item {
     pub path: PathBuf,
+    #[cfg(target_os = "macos")]
+    pub reference: crate::macos::file_reference::Reference,
     pub directory: bool,
     pub selected: bool,
     pub availability: Availability,
@@ -97,6 +99,8 @@ impl Shelf {
             }
             added.push(Item {
                 path: path.clone(),
+                #[cfg(target_os = "macos")]
+                reference: Default::default(),
                 directory: false,
                 selected: false,
                 availability: Availability::Checking,
@@ -118,19 +122,21 @@ impl Shelf {
         let paths: Vec<_> = self
             .items
             .iter()
-            .map(|i| (i.added, i.path.clone()))
+            .map(|i| {
+                let id = i.added;
+                let path = i.path.clone();
+                #[cfg(target_os = "macos")]
+                let reference = i.reference.clone();
+                move || {
+                    #[cfg(target_os = "macos")]
+                    let metadata = reference.metadata(&path);
+                    #[cfg(not(target_os = "macos"))]
+                    let metadata = fs::metadata(path).ok();
+                    (id, metadata.filter(|m| m.is_file() || m.is_dir()))
+                }
+            })
             .collect();
-        move || {
-            paths
-                .into_iter()
-                .map(|(id, path)| {
-                    let metadata = fs::metadata(path)
-                        .ok()
-                        .filter(|m| m.is_file() || m.is_dir());
-                    (id, metadata)
-                })
-                .collect()
-        }
+        move || paths.into_iter().map(|scan| scan()).collect()
     }
 
     pub fn apply_scan(&mut self, results: HashMap<usize, Option<fs::Metadata>>) -> bool {

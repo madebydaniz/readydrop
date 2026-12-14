@@ -3,6 +3,8 @@ quit = יציאה מ־ReadyDrop
 recent-shelves = מדפים אחרונים
 all-shelves = כל המדפים
 history-error = לא ניתן לשמור את היסטוריית המדפים
+restore-failed = לא ניתן לפתוח שוב את המדף
+restore-missing = הקבצים הועברו או נמחקו ולא ניתן למצוא אותם.
 clear-history = ניקוי ההיסטוריה
 
 about = אודות ReadyDrop…

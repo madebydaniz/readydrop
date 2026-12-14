@@ -3,6 +3,8 @@ quit = Kilépés a ReadyDropból
 recent-shelves = Legutóbbi polcok
 all-shelves = Összes polc
 history-error = A polcok előzményeit nem sikerült menteni
+restore-failed = A polcot nem sikerült újra megnyitni
+restore-missing = A fájlok nem találhatók, mert áthelyezték vagy törölték őket.
 clear-history = Előzmények törlése
 
 about = A ReadyDrop névjegye…

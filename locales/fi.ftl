@@ -3,6 +3,8 @@ quit = Lopeta ReadyDrop
 recent-shelves = Viimeisimmät hyllyt
 all-shelves = Kaikki hyllyt
 history-error = Hyllyhistorian tallennus epäonnistui
+restore-failed = Hyllyä ei voitu avata uudelleen
+restore-missing = Tiedostot on siirretty tai poistettu, eikä niitä enää löydy.
 clear-history = Tyhjennä historia
 
 about = Tietoja ReadyDropista…

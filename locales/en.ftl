@@ -3,6 +3,8 @@ quit = Quit ReadyDrop
 recent-shelves = Recent Shelves
 all-shelves = All Shelves
 history-error = Could not save shelf history
+restore-failed = Couldn’t reopen the shelf
+restore-missing = The files were moved or deleted and could no longer be found.
 clear-history = Clear History
 
 about = About ReadyDrop…

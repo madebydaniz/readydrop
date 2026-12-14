@@ -3,6 +3,8 @@ quit = Stop ReadyDrop
 recent-shelves = Recente planken
 all-shelves = Alle planken
 history-error = Plankgeschiedenis kon niet worden opgeslagen
+restore-failed = Kan de plank niet opnieuw openen
+restore-missing = De bestanden zijn verplaatst of verwijderd en zijn niet meer te vinden.
 clear-history = Wis geschiedenis
 
 about = Over ReadyDrop…

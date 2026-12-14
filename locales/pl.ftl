@@ -3,6 +3,8 @@ quit = Zakończ ReadyDrop
 recent-shelves = Ostatnie półki
 all-shelves = Wszystkie półki
 history-error = Nie udało się zapisać historii półek
+restore-failed = Nie można ponownie otworzyć półki
+restore-missing = Nie znaleziono plików. Zostały przeniesione lub usunięte.
 clear-history = Wyczyść historię
 
 about = O ReadyDrop…

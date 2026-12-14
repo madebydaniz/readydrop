@@ -3,6 +3,8 @@ quit = ReadyDrop বন্ধ করুন
 recent-shelves = সাম্প্রতিক শেলফ
 all-shelves = সব শেলফ
 history-error = শেলফের ইতিহাস সংরক্ষণ করা যায়নি
+restore-failed = শেলফটি আবার খোলা যায়নি
+restore-missing = ফাইলগুলো সরানো বা মুছে ফেলার কারণে খুঁজে পাওয়া যায়নি।
 clear-history = ইতিহাস মুছুন
 
 about = ReadyDrop সম্পর্কে…

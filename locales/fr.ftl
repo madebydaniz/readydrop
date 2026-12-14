@@ -3,6 +3,8 @@ quit = Quitter ReadyDrop
 recent-shelves = Étagères récentes
 all-shelves = Toutes les étagères
 history-error = Impossible d’enregistrer l’historique des étagères
+restore-failed = Impossible de rouvrir l’étagère
+restore-missing = Les fichiers ont été déplacés ou supprimés et sont introuvables.
 clear-history = Effacer l’historique
 
 about = À propos de ReadyDrop…

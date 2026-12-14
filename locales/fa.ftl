@@ -3,6 +3,8 @@ quit = خروج از ReadyDrop
 recent-shelves = قفسه‌های اخیر
 all-shelves = همهٔ قفسه‌ها
 history-error = ذخیرهٔ تاریخچهٔ قفسه‌ها ممکن نشد
+restore-failed = باز کردن دوبارهٔ قفسه ممکن نیست
+restore-missing = فایل‌ها جابه‌جا یا حذف شده‌اند و دیگر پیدا نمی‌شوند.
 clear-history = پاک کردن سابقه
 
 about = دربارهٔ ReadyDrop…

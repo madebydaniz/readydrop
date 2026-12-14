@@ -283,6 +283,10 @@ impl ShelfWindow {
         self.history_id = saved.id;
         self.grid = saved.grid;
         self.shelf.add(&saved.paths);
+        #[cfg(target_os = "macos")]
+        for (item, reference) in self.shelf.items.iter_mut().zip(saved.references) {
+            item.reference = reference;
+        }
         for index in saved.folders {
             if let Some(item) = self.shelf.items.get_mut(index) {
                 item.directory = true;

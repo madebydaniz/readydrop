@@ -3,6 +3,8 @@ quit = Вийти з ReadyDrop
 recent-shelves = Недавні полиці
 all-shelves = Усі полиці
 history-error = Не вдалося зберегти історію полиць
+restore-failed = Не вдалося знову відкрити полицю
+restore-missing = Файли переміщено або видалено. Знайти їх не вдалося.
 clear-history = Очистити історію
 
 about = Про ReadyDrop…

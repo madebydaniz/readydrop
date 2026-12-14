@@ -3,6 +3,8 @@ quit = Thoát ReadyDrop
 recent-shelves = Kệ gần đây
 all-shelves = Tất cả kệ
 history-error = Không thể lưu lịch sử kệ
+restore-failed = Không thể mở lại kệ
+restore-missing = Không tìm thấy các tệp vì chúng đã bị di chuyển hoặc xóa.
 clear-history = Xóa lịch sử
 
 about = Giới thiệu về ReadyDrop…

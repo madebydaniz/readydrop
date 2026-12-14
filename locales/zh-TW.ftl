@@ -3,6 +3,8 @@ quit = 結束 ReadyDrop
 recent-shelves = 最近使用的暫存架
 all-shelves = 所有暫存架
 history-error = 無法儲存置物架記錄
+restore-failed = 無法重新打開暫存架
+restore-missing = 檔案已移動或刪除，無法找到。
 clear-history = 清除記錄
 
 about = 關於 ReadyDrop…

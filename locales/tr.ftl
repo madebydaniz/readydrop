@@ -3,6 +3,8 @@ quit = ReadyDrop’tan Çık
 recent-shelves = Son raflar
 all-shelves = Tüm raflar
 history-error = Raf geçmişi kaydedilemedi
+restore-failed = Raf yeniden açılamadı
+restore-missing = Dosyalar taşındığı veya silindiği için bulunamadı.
 clear-history = Geçmişi temizle
 
 about = ReadyDrop Hakkında…
