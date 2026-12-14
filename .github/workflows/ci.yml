@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libdbus-1-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            7zip libdbus-1-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             mesa-vulkan-drivers python3-gi xauth xclip xdotool xvfb
       - name: Prepare Windows AI bindings
@@ -51,6 +51,12 @@ jobs:
           "READYDROP_WINDOWS_AI_METADATA=$sdk\metadata" >> $env:GITHUB_ENV
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Extract ZIP and 7z and check file metadata
+        if: runner.os == 'Linux'
+        run: |
+          export READYDROP_TEST_EXTRACTOR="$(command -v 7zz)"
+          "$READYDROP_TEST_EXTRACTOR" i
+          cargo test --locked archive::tests::independent_metadata_extraction -- --ignored --exact
       - run: cargo build --locked
       - name: Paste files and drag them to another X11 application
         if: runner.os == 'Linux'

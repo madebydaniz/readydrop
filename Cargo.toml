@@ -9,6 +9,7 @@ repository = "https://github.com/madebydaniz/readydrop"
 include = ["build.rs", "src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
+jiff = "0.2"
 globset = { version = "0.4.22", default-features = false }
 zip = { version = "9.9", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "aes256"] }

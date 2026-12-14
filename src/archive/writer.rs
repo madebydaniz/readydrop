@@ -95,7 +95,7 @@ impl Read for Reader<'_> {
             self.progress.bytes.fetch_add(n as u64, Ordering::Relaxed);
         } else if !buf.is_empty()
             && (self.remaining != 0
-                || self.input.get_ref().metadata()?.modified().ok() != self.entry.modified)
+                || self.input.get_ref().metadata()?.modified()? != self.entry.modified)
         {
             return Err(io::Error::other(tr("arc-changed")));
         }
@@ -104,6 +104,40 @@ impl Read for Reader<'_> {
 }
 
 impl Entry {
+    fn zip_options<'a>(
+        &self,
+        options: zip::write::FileOptions<'a, 'static, ()>,
+        zone: &jiff::tz::TimeZone,
+    ) -> io::Result<zip::write::FullFileOptions<'a, 'static>> {
+        let stamp = jiff::Timestamp::try_from(self.modified).map_err(io::Error::other)?;
+        let local = stamp.to_zoned(zone.clone());
+        // DOS readers expect local wall time. The extended field carries absolute UTC seconds.
+        let dos = zip::DateTime::from_date_and_time(
+            local.year() as u16,
+            local.month() as u8,
+            local.day() as u8,
+            local.hour() as u8,
+            local.minute() as u8,
+            local.second() as u8,
+        );
+        let mut options = options.last_modified_time(dos.unwrap_or_default());
+        #[cfg(unix)]
+        {
+            options = options.unix_permissions(self.attributes >> 16);
+        }
+        #[cfg(windows)]
+        {
+            options = options
+                .system(zip::System::Dos)
+                .external_attributes(self.attributes);
+        }
+        if let Ok(seconds) = u32::try_from(stamp.as_second()) {
+            Ok(options.with_extended_timestamp(Some(seconds), None, None)?)
+        } else {
+            Ok(options.into_full_options())
+        }
+    }
+
     fn reader<'a>(&'a self, progress: &'a Progress) -> io::Result<Option<Reader<'a>>> {
         progress.check()?;
         let changed = || io::Error::other(tr("arc-changed"));
@@ -117,7 +151,7 @@ impl Entry {
         let file = File::open(&self.source)?;
         if Identity::of(&file)? != self.id
             || meta.len() != self.bytes
-            || meta.modified().ok() != self.modified
+            || meta.modified()? != self.modified
         {
             return Err(changed());
         }
@@ -161,6 +195,7 @@ impl Job {
 
     fn zip(&self, file: &mut File) -> Result<(), String> {
         let mut writer = ZipWriter::new(file);
+        let zone = jiff::tz::TimeZone::system();
         let mut opts = SimpleFileOptions::default();
         opts = match self.options.compression.level() {
             None => opts.compression_method(CompressionMethod::Stored),
@@ -175,11 +210,18 @@ impl Job {
             let mut append = || -> io::Result<()> {
                 if let Some(mut input) = entry.reader(&self.progress)? {
                     // Reserve ZIP64 before writing, including room for deflate expansion and AES.
-                    writer
-                        .start_file(&entry.name, opts.large_file(entry.bytes >= 4_000_000_000))?;
+                    writer.start_file(
+                        &entry.name,
+                        entry
+                            .zip_options(opts, &zone)?
+                            .large_file(entry.bytes >= 4_000_000_000),
+                    )?;
                     io::copy(&mut input, &mut writer)?;
                 } else {
-                    writer.add_directory(entry.name.clone(), SimpleFileOptions::default())?;
+                    writer.add_directory(
+                        entry.name.clone(),
+                        entry.zip_options(SimpleFileOptions::default(), &zone)?,
+                    )?;
                 }
                 Ok(())
             };
@@ -228,12 +270,19 @@ impl Job {
             let reader = entry
                 .reader(&self.progress)
                 .map_err(|e| problem(&entry.source, e))?;
-            let item = if entry.directory {
+            let mut item = if entry.directory {
                 ArchiveEntry::new_directory(&entry.name)
             } else {
                 writer.set_content_methods(methods(entry.bytes));
                 ArchiveEntry::new_file(&entry.name)
             };
+            item.last_modified_date = entry
+                .modified
+                .try_into()
+                .map_err(|_| problem(&entry.source, tr("arc-unsupported")))?;
+            item.has_last_modified_date = true;
+            item.windows_attributes = entry.attributes;
+            item.has_windows_attributes = true;
             writer
                 .push_archive_entry(item, reader)
                 .map_err(|e| problem(&entry.source, e))?;

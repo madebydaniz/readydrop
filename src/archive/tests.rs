@@ -605,3 +605,90 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
             .is_some_and(|ext| ext == "part")
     }));
 }
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires an independent 7-Zip extractor"]
+fn independent_metadata_extraction() {
+    use std::{
+        os::unix::fs::PermissionsExt,
+        process::Command,
+        time::{Duration, UNIX_EPOCH},
+    };
+    let extractor =
+        std::env::var_os("READYDROP_TEST_EXTRACTOR").expect("set READYDROP_TEST_EXTRACTOR to 7zz");
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("Atlas");
+    fs::create_dir_all(root.join("empty")).unwrap();
+    let modified = UNIX_EPOCH + Duration::from_secs(1_705_313_357);
+    let entries = [
+        ("report.txt", 0o644, Some("metadata test\n")),
+        ("run.sh", 0o755, Some("#!/bin/sh\nexit 0\n")),
+        ("empty", 0o755, None),
+        ("", 0o755, None),
+    ];
+    for (name, mode, body) in entries {
+        let path = root.join(name);
+        if let Some(text) = body {
+            fs::write(&path, text).unwrap();
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        fs::File::open(path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    }
+    for format in [Format::Zip, Format::SevenZip] {
+        let out = dir.path().join(format!("Atlas.{}", format.extension()));
+        let target = dir.path().join(format.extension());
+        fs::create_dir(&target).unwrap();
+        job(
+            scan(std::slice::from_ref(&root), &out),
+            &out,
+            Options {
+                format,
+                ..Default::default()
+            },
+            None,
+        )
+        .run(Staging::new(&out).unwrap())
+        .unwrap();
+        let result = Command::new(&extractor)
+            .current_dir(&target)
+            .arg("x")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "extraction failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let extracted = target.join("Atlas");
+        assert_eq!(fs::read_dir(&extracted).unwrap().count(), 3);
+        for (name, mode, body) in entries {
+            let path = extracted.join(name);
+            let meta = fs::metadata(&path).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, mode, "{format:?} {name}");
+            let actual = meta.modified().unwrap();
+            let delta = actual
+                .duration_since(modified)
+                .unwrap_or_else(|e| e.duration());
+            assert!(
+                delta
+                    <= if format == Format::Zip {
+                        Duration::from_secs(2)
+                    } else {
+                        Duration::from_nanos(100)
+                    },
+                "{format:?} {name} {actual:?}"
+            );
+            if let Some(text) = body {
+                assert_eq!(fs::read_to_string(path).unwrap(), text);
+            } else {
+                assert!(meta.is_dir());
+            }
+        }
+        assert_eq!(fs::read_dir(extracted.join("empty")).unwrap().count(), 0);
+    }
+}
