@@ -73,8 +73,27 @@ impl Identity {
 }
 
 #[cfg(not(target_os = "macos"))]
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(from = "Option<Identity>")]
 pub struct Reference(std::sync::Arc<std::sync::OnceLock<Identity>>);
+
+#[cfg(not(target_os = "macos"))]
+impl From<Option<Identity>> for Reference {
+    fn from(id: Option<Identity>) -> Self {
+        let reference = Self::default();
+        if let Some(id) = id {
+            let _ = reference.0.set(id);
+        }
+        reference
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+impl Serialize for Reference {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.get().serialize(serializer)
+    }
+}
 
 #[cfg(not(target_os = "macos"))]
 impl Reference {
@@ -96,4 +115,23 @@ impl Reference {
         }
         Some((path, meta))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn restored_reference_rejects_a_replacement_at_the_original_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.txt");
+    fs::write(&a, "one").unwrap();
+    let original = Reference::default();
+    original.remember(&a);
+    let bytes = serde_json::to_vec(&original).unwrap();
+    let b = dir.path().join("b.txt");
+    fs::rename(&a, &b).unwrap();
+    fs::write(&a, "two").unwrap();
+    let restored: Reference = serde_json::from_slice(&bytes).unwrap();
+    if let Some((path, _)) = restored.scan(a) {
+        assert_eq!(fs::read_to_string(path).unwrap(), "one");
+    }
+    assert!(restored.scan(b).is_some());
 }
