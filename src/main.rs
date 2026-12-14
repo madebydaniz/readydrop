@@ -212,6 +212,8 @@ struct ShelfWindow {
     title_task: Option<gpui::Task<()>>,
     editor: Option<settings::Editor>,
     #[cfg(target_os = "macos")]
+    overrides: macos::interaction::Overrides,
+    #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
     #[cfg(target_os = "macos")]
     pin: Option<macos::menu::Pin>,
@@ -260,6 +262,8 @@ impl ShelfWindow {
             title_task: None,
             editor: None,
             #[cfg(target_os = "macos")]
+            overrides: Default::default(),
+            #[cfg(target_os = "macos")]
             options: None,
             #[cfg(target_os = "macos")]
             pin: None,
@@ -283,6 +287,14 @@ impl ShelfWindow {
             if let Some(item) = self.shelf.items.get_mut(index) {
                 item.directory = true;
             }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.overrides = saved.overrides.unwrap_or(macos::interaction::Overrides {
+                color: saved.settings.color != 0,
+                space: saved.settings.own_space,
+                sort: saved.sort != Sort::Added,
+            });
         }
         self.shelf.sort_by(saved.sort);
         self.title = saved.title;
@@ -337,7 +349,13 @@ impl ShelfWindow {
     fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         match action {
-            ShelfAction::Sort(sort) => self.shelf.sort_by(sort),
+            ShelfAction::Sort(sort) => {
+                #[cfg(target_os = "macos")]
+                {
+                    self.overrides.sort = true;
+                }
+                self.shelf.sort_by(sort);
+            }
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
                 #[cfg(target_os = "linux")]

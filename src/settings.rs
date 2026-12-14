@@ -140,6 +140,11 @@ impl ShelfWindow {
             settings.name.clear();
         }
         settings.name = settings.name.trim().to_owned();
+        #[cfg(target_os = "macos")]
+        {
+            self.overrides.color |= settings.color != self.settings.color;
+            self.overrides.space |= settings.own_space != self.settings.own_space;
+        }
         self.set_settings(settings, window, cx);
     }
 

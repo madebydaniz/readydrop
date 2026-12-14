@@ -93,6 +93,22 @@ impl Activation {
             .unwrap_or_default()
     }
 
+    pub(super) fn edit(cx: &mut App, change: impl FnOnce(&mut Self)) {
+        let prefs = cx.global_mut::<Self>();
+        let previous = prefs.interaction.clone();
+        let language = prefs.language.clone();
+        change(prefs);
+        if !cfg!(test) {
+            prefs.save();
+        }
+        let language_changed = prefs.language != language;
+        let next = prefs.interaction.clone();
+        if language_changed {
+            super::menu::refresh_language(cx);
+        }
+        next.refresh_open(&previous, language_changed, cx);
+    }
+
     pub fn save(&self) {
         let json = serde_json::to_string(self).expect("serializable activation settings");
         // NSString is a property list value.

@@ -1,4 +1,4 @@
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, RwLock};
 
 use fluent_bundle::{FluentArgs, FluentResource, concurrent::FluentBundle};
 use unic_langid::LanguageIdentifier;
@@ -18,7 +18,34 @@ const CATALOGS: &[Catalog] = catalogs![
     "vi", "zh", "zh-TW"
 ];
 static ENGLISH: LazyLock<Bundle> = LazyLock::new(|| bundle(CATALOGS[0]));
-static LOCAL: OnceLock<(&'static str, Bundle)> = OnceLock::new();
+static LOCAL: RwLock<Language> = RwLock::new(Language {
+    tag: "en",
+    translations: None,
+});
+
+struct Language {
+    tag: &'static str,
+    translations: Option<Bundle>,
+}
+
+impl Language {
+    fn new(preference: &str) -> Self {
+        let catalog =
+            resolve(std::iter::once(preference.to_owned()).chain(sys_locale::get_locales()));
+        Self {
+            tag: catalog.0,
+            translations: (catalog.0 != "en").then(|| bundle(catalog)),
+        }
+    }
+
+    fn translate(&self, key: &str, args: Option<&FluentArgs>) -> String {
+        self.translations
+            .as_ref()
+            .and_then(|bundle| lookup(bundle, key, args))
+            .or_else(|| lookup(&ENGLISH, key, args))
+            .unwrap_or_else(|| key.to_owned())
+    }
+}
 
 fn resolve(preferences: impl IntoIterator<Item = impl AsRef<str>>) -> Catalog {
     for preference in preferences {
@@ -68,19 +95,18 @@ pub fn system_locale() -> &'static str {
 
 pub fn init() {
     #[cfg(target_os = "macos")]
-    let catalog = resolve(
-        std::iter::once(crate::macos::activation::Activation::load().language)
-            .chain(sys_locale::get_locales()),
-    );
+    set_language(&crate::macos::activation::Activation::load().language);
     #[cfg(not(target_os = "macos"))]
-    let catalog = resolve(sys_locale::get_locales());
-    if catalog.0 != "en" {
-        LOCAL.get_or_init(|| (catalog.0, bundle(catalog)));
-    }
+    set_language("");
+}
+
+pub fn set_language(preference: &str) {
+    let next = Language::new(preference);
+    *LOCAL.write().unwrap() = next;
 }
 
 pub fn locale() -> &'static str {
-    LOCAL.get().map_or("en", |(tag, _)| tag)
+    LOCAL.read().unwrap().tag
 }
 
 pub fn rtl() -> bool {
@@ -95,11 +121,7 @@ fn lookup(bundle: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<Strin
 }
 
 fn translate(key: &str, args: Option<&FluentArgs>) -> String {
-    LOCAL
-        .get()
-        .and_then(|(_, bundle)| lookup(bundle, key, args))
-        .or_else(|| lookup(&ENGLISH, key, args))
-        .unwrap_or_else(|| key.to_owned())
+    LOCAL.read().unwrap().translate(key, args)
 }
 
 pub fn tr(key: &str) -> String {
@@ -135,6 +157,28 @@ mod tests {
         for tag in ["zh", "zh-CN", "zh-SG", "zh-Hans-TW"] {
             assert_eq!(resolve([tag]).0, "zh");
         }
+    }
+
+    #[test]
+    fn language_changes_rebuild_labels_layout_and_system_default() {
+        let current = RwLock::new(Language::new("de"));
+        assert_eq!(
+            current.read().unwrap().translate("general", None),
+            "Allgemein"
+        );
+        *current.write().unwrap() = Language::new("ar");
+        assert!(is_rtl(current.read().unwrap().tag));
+        assert_eq!(current.read().unwrap().translate("general", None), "عام");
+        *current.write().unwrap() = Language::new("en");
+        assert_eq!(
+            current.read().unwrap().translate("general", None),
+            "General"
+        );
+        *current.write().unwrap() = Language::new("");
+        assert_eq!(
+            current.read().unwrap().tag,
+            resolve(sys_locale::get_locales()).0
+        );
     }
 
     #[test]

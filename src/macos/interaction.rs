@@ -84,41 +84,82 @@ impl Interaction {
         cx: &mut Context<ShelfWindow>,
     ) {
         shelf.shelf.sort = self.sort;
-        let mut settings = Settings {
-            own_space: self.own_space,
-            ..Default::default()
-        };
-        if self.auto_color {
-            let mut used = [0; COLORS.len()];
-            for handle in cx.windows() {
-                if let Some(other) = handle
-                    .downcast::<ShelfWindow>()
-                    .and_then(|h| h.read(cx).ok())
-                {
-                    used[other.settings.color] += 1;
-                }
-            }
-            settings.color = (1..COLORS.len())
-                .min_by_key(|&i| used[i])
-                .unwrap_or_default();
+        shelf.set_settings(
+            Settings {
+                color: self.color(cx),
+                own_space: self.own_space,
+                ..Default::default()
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn color(&self, cx: &App) -> usize {
+        if !self.auto_color {
+            return 0;
         }
-        shelf.set_settings(settings, window, cx);
+        let mut used = [0; COLORS.len()];
+        for handle in cx.windows() {
+            if let Some(other) = handle
+                .downcast::<ShelfWindow>()
+                .and_then(|h| h.read(cx).ok())
+            {
+                used[other.settings.color] += 1;
+            }
+        }
+        (1..COLORS.len())
+            .min_by_key(|&i| used[i])
+            .unwrap_or_default()
+    }
+
+    pub(super) fn refresh_open(&self, previous: &Self, language_changed: bool, cx: &mut App) {
+        let titles = language_changed || self.smart_names != previous.smart_names;
+        let sort = self.sort != previous.sort;
+        let color = self.auto_color != previous.auto_color;
+        let space = self.own_space != previous.own_space;
+        let collapse = self.collapse && !previous.collapse;
+        if !(titles || sort || color || space || collapse) {
+            return;
+        }
+        for handle in cx
+            .windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<ShelfWindow>())
+        {
+            let _ = handle.update(cx, |shelf, window, cx| {
+                if sort && !shelf.overrides.sort {
+                    shelf.shelf.sort_by(self.sort);
+                }
+                let mut settings = shelf.settings.clone();
+                if color && !shelf.overrides.color {
+                    settings.color = self.color(cx);
+                }
+                if space && !shelf.overrides.space {
+                    settings.own_space = self.own_space;
+                }
+                shelf.set_settings(settings, window, cx);
+                if titles && shelf.settings.name.is_empty() {
+                    shelf.refresh_title(window, cx);
+                }
+                if collapse
+                    && !window.is_window_active()
+                    && shelf.expanded
+                    && shelf.outgoing.is_none()
+                {
+                    shelf.toggle(window, cx);
+                }
+                cx.notify();
+            });
+        }
     }
 }
 
-pub fn refresh_titles(cx: &mut App) {
-    for handle in cx
-        .windows()
-        .into_iter()
-        .filter_map(|w| w.downcast::<ShelfWindow>())
-    {
-        let _ = handle.update(cx, |shelf, window, cx| {
-            if shelf.settings.name.is_empty() {
-                shelf.refresh_title(window, cx);
-                cx.notify();
-            }
-        });
-    }
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+pub struct Overrides {
+    pub color: bool,
+    pub space: bool,
+    pub sort: bool,
 }
 
 pub fn file_click(paths: Vec<PathBuf>, cx: &mut App) {
@@ -344,6 +385,101 @@ mod tests {
     }
 
     #[gpui::test]
+    fn live_defaults_update_open_shelves_except_manual_choices(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::history::install(cx, dir.path().join("history.json"));
+            cx.set_global(Activation::default());
+            crate::open_shelf(cx);
+            crate::open_shelf(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let handles = cx.windows();
+            let a = handles[0].downcast::<ShelfWindow>().unwrap();
+            let b = handles[1].downcast::<ShelfWindow>().unwrap();
+            a.update(cx, |v, w, cx| {
+                v.collect(&[dir.path().join("z"), dir.path().join("a")], w, cx);
+            })
+            .unwrap();
+            b.update(cx, |v, w, cx| {
+                v.perform(crate::ShelfAction::Sort(Sort::Largest), w, cx);
+                v.apply_settings(
+                    Settings {
+                        name: "Mine".to_owned(),
+                        color: 2,
+                        own_space: true,
+                        ..Default::default()
+                    },
+                    w,
+                    cx,
+                );
+            })
+            .unwrap();
+            Activation::edit(cx, |p| {
+                p.interaction.sort = Sort::Name;
+                p.interaction.auto_color = true;
+                p.interaction.own_space = true;
+                p.interaction.smart_names = false;
+            });
+            let shelf = a.read(cx).unwrap();
+            assert_eq!(shelf.shelf.items[0].name(), "a");
+            assert!(shelf.settings.own_space);
+            assert!(![0, 2].contains(&shelf.settings.color));
+            assert_eq!(b.read(cx).unwrap().shelf.sort, Sort::Largest);
+            Activation::edit(cx, |p| p.interaction = Interaction::default());
+            let shelf = a.read(cx).unwrap();
+            assert_eq!(shelf.shelf.items[0].name(), "z");
+            assert_eq!(shelf.settings.color, 0);
+            assert!(!shelf.settings.own_space);
+            let custom = b.read(cx).unwrap();
+            assert_eq!(custom.title, "Mine");
+            assert_eq!(custom.shelf.sort, Sort::Largest);
+            assert_eq!(custom.settings.color, 2);
+            assert!(custom.settings.own_space);
+        });
+    }
+
+    #[gpui::test]
+    #[ignore = "Changes the process language. Run serially."]
+    fn language_changes_update_open_and_recent_shelves(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::history::install(cx, dir.path().join("history.json"));
+            cx.set_global(Activation::default());
+            crate::open_shelf(cx);
+            crate::open_shelf(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            for (i, handle) in cx.windows().into_iter().enumerate() {
+                handle
+                    .downcast::<ShelfWindow>()
+                    .unwrap()
+                    .update(cx, |shelf, window, cx| {
+                        shelf.collect(&[dir.path().join(i.to_string())], window, cx);
+                        if i == 0 {
+                            window.remove_window();
+                        }
+                    })
+                    .unwrap();
+            }
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
+            for (tag, label) in [("de", "Allgemein"), ("ar", "عام"), ("en", "General")] {
+                Activation::edit(cx, |p| p.language = tag.into());
+                assert_eq!(crate::i18n::tr("general"), label);
+                assert_eq!(crate::i18n::rtl(), tag == "ar");
+                let title = crate::i18n::counted("file-count", 1);
+                assert_eq!(handle.read(cx).unwrap().title, title);
+                assert_eq!(crate::history::entries(cx)[0].title, title);
+            }
+        });
+    }
+
+    #[gpui::test]
     fn defaults_do_not_replace_restored_sort_color_space_or_manual_title(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         cx.update(|cx| {
@@ -389,12 +525,11 @@ mod tests {
         cx.update(|cx| {
             let prefs = &mut cx.global_mut::<Activation>().interaction;
             prefs.sort = Sort::Largest;
-            prefs.smart_names = false;
             crate::history::reopen(0, cx);
         });
         cx.run_until_parked();
         cx.update(|cx| {
-            refresh_titles(cx);
+            Activation::edit(cx, |p| p.interaction.smart_names = false);
             let restored = cx
                 .windows()
                 .into_iter()

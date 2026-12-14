@@ -1,15 +1,14 @@
-use super::{Activation, Preferences, Sheet, divider, picker, pill, row, setting, target};
+use super::{Activation, Preferences, Sheet, divider, picker, pill, row, setting};
 use crate::{
     HISTORY, SLIDERS, STACK, Sort, file_size, history,
     i18n::{rtl, tr},
-    icon,
     macos::{
         activation,
         interaction::{BorderClick, FileClick},
         login,
     },
 };
-use gpui::{Context, Div, FontWeight, PromptLevel, Window, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, PromptLevel, div, prelude::*, px};
 
 const CLICK: &str = "M11 3v3M5 5l2 2M3 11h3M5 17l2-2M17 5l-2 2M10 10l10 4-4 2-2 4z";
 const STAR: &str = "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z";
@@ -50,38 +49,6 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("zh", "@简体中文"),
     ("zh-TW", "@繁體中文"),
 ];
-
-struct Hint(&'static str);
-
-impl Render for Hint {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .rounded(px(10.))
-            .shadow_md()
-            .p(px(10.))
-            .max_w(px(255.))
-            .bg(rgb(0x323236))
-            .text_color(rgb(0xffffff))
-            .text_size(px(12.))
-            .line_height(px(17.))
-            .when(rtl(), |s| s.text_right())
-            .child(tr(self.0))
-    }
-}
-
-fn info(control: impl IntoElement, key: &'static str) -> Div {
-    row().gap(px(8.)).child(control).child(
-        target(key)
-            .aria_label(tr(key))
-            .cursor_pointer()
-            .child(icon(
-                "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M12 7v1m-2 3h2v6m-2 0h4",
-                14.,
-                0x87878b,
-            ))
-            .tooltip(move |_, cx| cx.new(|_| Hint(key)).into()),
-    )
-}
 
 fn sheet_body(title: &'static str, content: Div) -> Div {
     div().child(
@@ -172,25 +139,25 @@ impl Preferences {
                         "M6 4v16M2 8l4-4 4 4M18 20V4m-4 12 4 4 4-4",
                         "default-sort",
                         None,
-                        info(sort, "new-only"),
+                        super::hint::info(sort, "manual-first", cx),
                     ))
                     .child(divider().child(setting(
                         "M11 3q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9M19 3v5m-2-3h5",
                         "smart-names",
                         None,
-                        info(smart, "smart-help"),
+                        super::hint::info(smart, "smart-help", cx),
                     )))
                     .child(divider().child(setting(
                         "M2 5h8v14H2zM14 5h8v14h-8z",
                         "align",
                         None,
-                        info(align, "align-help"),
+                        super::hint::info(align, "align-help", cx),
                     )))
                     .child(divider().child(setting(
                         "M3 4h18v16H3zM6 12h10m-4-4 4 4-4 4M18 7v10",
                         "move-aside",
                         None,
-                        info(aside, "aside-help"),
+                        super::hint::info(aside, "aside-help", cx),
                     ))),
             )
             .child(row().justify_end().child(advanced))
@@ -238,10 +205,14 @@ impl Preferences {
             |p, v| p.interaction.own_space = v,
             cx,
         );
-        sheet_body("interactions",Self::group(dark)
-            .child(setting("M2 12a10 10 0 1 1 20 0q0 3-4 3h-3q-2 0-1 3t-3 3Q2 21 2 12M6 11h1m2-4h1m4 0h1m2 4h1","auto-color",Some("new-only"),color))
-            .child(divider().child(setting(STACK,"blur-collapse",None,collapse)))
-            .child(divider().child(setting("M2 4h8v7H2zM2 15h8v5H2zM14 6h8v12h-8z","keep-space",Some("new-only"),space))))
+        const PALETTE: &str =
+            "M2 12a10 10 0 1 1 20 0q0 3-4 3h-3q-2 0-1 3t-3 3Q2 21 2 12M6 11h1m2-4h1m4 0h1m2 4h1";
+        const SPACE: &str = "M2 4h8v7H2zM2 15h8v5H2zM14 6h8v12h-8z";
+        let group = Self::group(dark)
+            .child(setting(PALETTE, "auto-color", Some("manual-first"), color))
+            .child(divider().child(setting(STACK, "blur-collapse", None, collapse)))
+            .child(divider().child(setting(SPACE, "keep-space", Some("manual-first"), space)));
+        sheet_body("interactions", group)
     }
 
     pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
@@ -272,12 +243,7 @@ impl Preferences {
                 .child(divider())
         });
         div()
-            .child(group.child(setting(
-                LANGUAGE,
-                "language",
-                Some("restart-language"),
-                language,
-            )))
+            .child(group.child(setting(LANGUAGE, "language", None, language)))
             .child(Self::group(dark).child(setting(SLIDERS, "app-data", None, manage)))
     }
 

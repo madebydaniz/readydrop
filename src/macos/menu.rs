@@ -71,12 +71,16 @@ fn set_menu_image(item: &NSMenuItem, image: Option<&NSImage>) {
 
 fn new_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
-    menu.setUserInterfaceLayoutDirection(if crate::i18n::rtl() {
+    menu.setUserInterfaceLayoutDirection(direction());
+    menu
+}
+
+fn direction() -> NSUserInterfaceLayoutDirection {
+    if crate::i18n::rtl() {
         NSUserInterfaceLayoutDirection::RightToLeft
     } else {
         NSUserInterfaceLayoutDirection::LeftToRight
-    });
-    menu
+    }
 }
 
 pub(super) fn choice_label(label: &str) -> String {
@@ -163,6 +167,14 @@ fn status_icon() -> Retained<NSImage> {
     image
 }
 
+const STATUS_LABELS: [&str; 5] = [
+    "new-shelf",
+    "clipboard-shelf",
+    "about",
+    "app-settings",
+    "quit",
+];
+
 pub fn install(cx: &mut App) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -174,30 +186,19 @@ pub fn install(cx: &mut App) {
         button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
-    let (menu, target) = menu(
-        mtm,
-        MenuKind::Actions,
-        [
-            "new-shelf",
-            "clipboard-shelf",
-            "about",
-            "app-settings",
-            "quit",
-        ],
-        move |index| {
-            app.spawn(async move |cx| {
-                cx.update(|cx| match index {
-                    0 => open_shelf(cx),
-                    1 => super::activation::paste(cx),
-                    2 => super::about::open(cx),
-                    3 => super::preferences::open(cx),
-                    4 => cx.quit(),
-                    _ => {}
-                });
-            })
-            .detach();
-        },
-    );
+    let (menu, target) = menu(mtm, MenuKind::Actions, STATUS_LABELS, move |index| {
+        app.spawn(async move |cx| {
+            cx.update(|cx| match index {
+                0 => open_shelf(cx),
+                1 => super::activation::paste(cx),
+                2 => super::about::open(cx),
+                3 => super::preferences::open(cx),
+                4 => cx.quit(),
+                _ => {}
+            });
+        })
+        .detach();
+    });
     let app = cx.to_async();
     let history_target = menu_target(mtm, move |index| {
         app.spawn(async move |cx| {
@@ -208,6 +209,7 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     });
+    let fixed_items = menu.itemArray().iter().collect();
     let about = menu.itemAtIndex(2).unwrap();
     menu.itemAtIndex(3)
         .unwrap()
@@ -218,6 +220,7 @@ pub fn install(cx: &mut App) {
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu {
         menu,
+        fixed_items,
         about,
         history_target,
     });
@@ -232,6 +235,7 @@ pub fn install(cx: &mut App) {
 }
 
 struct StatusMenu {
+    fixed_items: Vec<Retained<NSMenuItem>>,
     menu: Retained<NSMenu>,
     about: Retained<NSMenuItem>,
     history_target: Retained<ReadyDropMenuTarget>,
@@ -254,6 +258,19 @@ fn history_dates(language: &str) -> Retained<NSDateFormatter> {
     dates.setTimeStyle(NSDateFormatterStyle::ShortStyle);
     dates.setDoesRelativeDateFormatting(true);
     dates
+}
+
+pub(super) fn refresh_language(cx: &mut App) {
+    crate::i18n::set_language(&cx.global::<super::activation::Activation>().language);
+    if let Some(status) = cx.try_global::<StatusMenu>() {
+        status.menu.setUserInterfaceLayoutDirection(direction());
+        for (item, key) in status.fixed_items.iter().zip(STATUS_LABELS) {
+            item.setTitle(&NSString::from_str(&tr(key)));
+        }
+    }
+    history::refresh_language(cx);
+    refresh_history(cx);
+    cx.refresh_windows();
 }
 
 pub fn refresh_shortcuts(cx: &App) {
@@ -470,9 +487,7 @@ pub(super) fn choose<T: Copy + PartialEq + 'static>(
         let value = choices[index].0;
         app.spawn(async move |cx| {
             let _ = cx.update(|window, cx| {
-                let prefs = cx.global_mut::<super::activation::Activation>();
-                apply(prefs, value);
-                prefs.save();
+                super::activation::Activation::edit(cx, |prefs| apply(prefs, value));
                 window.refresh();
             });
         })

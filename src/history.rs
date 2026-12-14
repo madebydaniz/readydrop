@@ -60,6 +60,9 @@ pub struct SavedShelf {
     pub paths: Vec<PathBuf>,
     #[serde(default)]
     pub folders: Vec<usize>,
+    #[cfg(target_os = "macos")]
+    #[serde(default)]
+    pub overrides: Option<crate::macos::interaction::Overrides>,
     pub settings: Settings,
     pub sort: Sort,
     pub grid: bool,
@@ -67,6 +70,17 @@ pub struct SavedShelf {
 }
 
 impl SavedShelf {
+    fn localize_count(&mut self) {
+        if self.counted && self.settings.name.is_empty() {
+            let key = if self.folders.is_empty() {
+                "file-count"
+            } else {
+                "item-count"
+            };
+            self.title = crate::i18n::counted(key, self.paths.len());
+        }
+    }
+
     fn capture(view: &ShelfWindow) -> Self {
         let items = view.shelf.in_added_order();
         Self {
@@ -79,6 +93,8 @@ impl SavedShelf {
                 .filter_map(|(i, item)| item.directory.then_some(i))
                 .collect(),
             paths: items.into_iter().map(|item| item.path.clone()).collect(),
+            #[cfg(target_os = "macos")]
+            overrides: Some(view.overrides),
             settings: view.settings.clone(),
             sort: view.shelf.sort,
             grid: view.grid,
@@ -146,14 +162,7 @@ impl History {
                 {
                     entry.counted = true;
                 }
-                if entry.counted {
-                    let key = if entry.folders.is_empty() {
-                        "file-count"
-                    } else {
-                        "item-count"
-                    };
-                    entry.title = crate::i18n::counted(key, entry.paths.len());
-                }
+                entry.localize_count();
             }
             history.entries.push(Arc::new(entry));
         }
@@ -239,6 +248,17 @@ pub fn install(cx: &mut App, file: PathBuf) {
         async {}
     })
     .detach();
+}
+
+#[cfg(target_os = "macos")]
+pub fn refresh_language(cx: &mut App) {
+    if cx.has_global::<History>() {
+        for entry in &mut cx.global_mut::<History>().entries {
+            if entry.counted {
+                Arc::make_mut(entry).localize_count();
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

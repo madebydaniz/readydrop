@@ -1,3 +1,4 @@
+mod hint;
 mod pages;
 
 use gpui::{
@@ -58,6 +59,7 @@ impl Page {
 
 struct Preferences {
     page: Page,
+    hint: Option<hint::Hint>,
     login: Option<bool>,
     focus: FocusHandle,
     logo: Arc<Image>,
@@ -231,6 +233,7 @@ impl Preferences {
         .detach();
         Self {
             page: Page::Activation,
+            hint: None,
             login: None,
             focus,
             logo: about::logo(),
@@ -239,6 +242,7 @@ impl Preferences {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hint = None;
         if self.sheet.take().is_none() {
             super::close(window, cx);
         } else {
@@ -305,13 +309,7 @@ impl Preferences {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         Self::switch(label, checked).on_click(cx.listener(move |_, _, _, cx| {
-            let prefs = cx.global_mut::<Activation>();
-            let was_smart = prefs.interaction.smart_names;
-            update(prefs, !checked);
-            prefs.save();
-            if was_smart != prefs.interaction.smart_names {
-                super::interaction::refresh_titles(cx);
-            }
+            Activation::edit(cx, |prefs| update(prefs, !checked));
             cx.notify();
         }))
     }
@@ -529,6 +527,7 @@ impl Preferences {
                        .justify_center().child(icon(path,16.,0xffffff)))
                     .child(div().flex_1().when(rtl(), |s| s.text_right()).child(tr(page.title())))
                     .on_click(cx.listener(move |this,_,_,cx| {
+                        this.hint = None;
                         this.page = page;
                         if page == Page::General { this.login = super::login::enabled(); }
                         cx.notify();
@@ -593,11 +592,11 @@ impl Preferences {
                     })
                     .child(div().truncate().child(name.clone()))
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        let prefs = cx.global_mut::<Activation>();
-                        if prefs.ignored.remove(&id).is_none() {
-                            prefs.ignored.insert(id.clone(), name.clone());
-                        }
-                        prefs.save();
+                        Activation::edit(cx, |prefs| {
+                            if prefs.ignored.remove(&id).is_none() {
+                                prefs.ignored.insert(id.clone(), name.clone());
+                            }
+                        });
                         cx.notify();
                     }))
             }));
@@ -620,11 +619,11 @@ impl Preferences {
                     let Some(Sheet::Ignored(_)) = &this.sheet else {
                         return;
                     };
-                    let prefs = cx.global_mut::<Activation>();
-                    prefs
-                        .ignored
-                        .extend(paths.iter().filter_map(|path| apps::bundle(path)));
-                    prefs.save();
+                    Activation::edit(cx, |prefs| {
+                        prefs
+                            .ignored
+                            .extend(paths.iter().filter_map(|path| apps::bundle(path)));
+                    });
                     this.load_apps(window, cx);
                 });
             }
@@ -729,9 +728,7 @@ impl Preferences {
                 s.child(
                     pill("reset-actions", "restore-defaults").on_click(cx.listener(
                         |_, _, _, cx| {
-                            let prefs = cx.global_mut::<Activation>();
-                            prefs.interaction.submenu.clear();
-                            prefs.save();
+                            Activation::edit(cx, |p| p.interaction.submenu.clear());
                             cx.notify();
                         },
                     )),
@@ -859,10 +856,33 @@ mod tests {
         panel.simulate_keystrokes("escape");
         panel.simulate_click(point(px(86.), px(122.)), Default::default());
         assert!(preferences.read_with(panel, |v, _| v.page == Page::General));
-        panel.simulate_click(point(px(630.), px(172.)), Default::default());
+        panel.simulate_click(point(px(630.), px(155.)), Default::default());
         assert!(preferences.read_with(panel, |v, _| matches!(v.sheet, Some(Sheet::Data))));
         panel.simulate_keystrokes("escape");
         assert!(preferences.read_with(panel, |v, _| v.sheet.is_none() && v.page == Page::General));
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    fn info_cursor_stays_on_the_entire_target_after_hover_delay(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Activation::default()));
+        let (_, panel) = cx.add_window_view(Preferences::new);
+        panel.simulate_resize(size(px(700.), px(600.)));
+        panel.simulate_click(point(px(78.), px(90.)), Default::default());
+        for key in ["manual-first", "smart-help", "align-help", "aside-help"] {
+            let bounds = panel.debug_bounds(key).unwrap();
+            for offset in [-9., 0., 9.] {
+                let position = bounds.center() + point(px(offset), px(0.));
+                panel.simulate_mouse_move(position, None, Default::default());
+                panel
+                    .cx
+                    .executor()
+                    .advance_clock(Duration::from_millis(600));
+                panel.update(|window, cx| window.simulate_next_frame(cx));
+                let state = panel.cx.update(|cx| cx.debug_state());
+                assert_eq!(state["windows"][0]["cursor_style"], "PointingHand", "{key}");
+            }
+        }
     }
 
     #[gpui::test]
