@@ -155,7 +155,7 @@ impl Panel {
         panel.mode = if settings { Mode::Shelf } else { Mode::Create };
         panel.owner = Some(owner);
         let Ok(view) = owner.read(cx) else {
-            window.remove_window();
+            crate::close_panel(window, cx);
             return panel;
         };
         let selected = view.shelf.selection_count() > 0;
@@ -211,9 +211,9 @@ impl Panel {
             panel.message = Some(tr("arc-interrupted"));
         }
         let entity = owner.entity(cx).unwrap();
-        cx.observe_release_in(&entity, window, |this, _, w, _| {
+        cx.observe_release_in(&entity, window, |this, _, w, cx| {
             this.progress.cancel();
-            w.remove_window();
+            crate::close_panel(w, cx);
         })
         .detach();
         cx.on_release(|this, _| this.progress.cancel()).detach();
@@ -541,7 +541,7 @@ impl Panel {
         if self.busy() {
             cx.notify();
         } else {
-            w.remove_window();
+            crate::close_panel(w, cx);
         }
     }
     fn choose(&mut self, cx: &mut Context<Self>) {
