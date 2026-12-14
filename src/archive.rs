@@ -199,6 +199,22 @@ pub fn install(cx: &mut App, path: PathBuf) {
     cx.set_global(Defaults::load(path));
 }
 
+// Keep separators and numeric extensions in path order next to RTL names.
+fn display_path(path: &std::path::Path) -> String {
+    let path = path.to_string_lossy();
+    if path.is_ascii() {
+        return path.into_owned();
+    }
+    let mut display = String::from("\u{200e}");
+    for ch in path.chars() {
+        if matches!(ch, '/' | '\\' | '.') {
+            display.push('\u{200e}');
+        }
+        display.push(ch);
+    }
+    display
+}
+
 type Secret = Zeroizing<String>;
 
 fn confirmed(value: &str, confirmation: &str) -> Result<Secret, String> {

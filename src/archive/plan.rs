@@ -119,7 +119,7 @@ pub(super) fn supported(meta: &fs::Metadata) -> bool {
 }
 
 pub(super) fn problem(path: &Path, error: impl std::fmt::Display) -> String {
-    format!("{} · {error}", path.display())
+    format!("{} · {error}", super::display_path(path))
 }
 
 fn unique(name: &str, folder: bool, used: &mut HashSet<String>) -> String {

@@ -535,11 +535,7 @@ impl Panel {
                     div()
                         .min_w_0()
                         .flex_1()
-                        .child(
-                            label(path.to_string_lossy())
-                                .truncate()
-                                .text_ellipsis_middle(),
-                        )
+                        .child(label(display_path(&path)).truncate().text_ellipsis_middle())
                         .child(small(n.reason.clone())),
                 );
                 if n.optional {
@@ -569,7 +565,7 @@ impl Panel {
                         .child(
                             row()
                                 .child(
-                                    label(self.folder.to_string_lossy())
+                                    label(display_path(&self.folder))
                                         .truncate()
                                         .text_ellipsis_middle(),
                                 )
@@ -658,7 +654,7 @@ impl Panel {
                         _ => "arc-writing",
                     })),
             )
-            .child(small(output.to_string_lossy()));
+            .child(small(display_path(&output)));
         if let Phase::Done(bytes, _) = self.phase {
             let open = output.clone();
             body = body
