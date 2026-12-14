@@ -63,6 +63,7 @@ impl Staging {
 }
 impl Drop for Staging {
     fn drop(&mut self) {
+        drop(self.temp.take());
         self.partial.clean();
     }
 }
@@ -132,19 +133,11 @@ impl Entry {
 impl Job {
     pub fn run(self, mut staging: Staging) -> Result<u64, String> {
         self.progress.check().map_err(|e| e.to_string())?;
-        if self.plan.entries.is_empty() {
-            return Err(tr("arc-empty"));
-        }
+        self.plan.validate(&self.options)?;
         if self.options.protection != Protection::Off
             && self.secret.as_ref().is_none_or(|s| s.is_empty())
         {
             return Err(tr("arc-empty-password"));
-        }
-        if self.secret.is_some()
-            && self.plan.files == 0
-            && (self.options.format == Format::Zip || !self.options.encrypt_names)
-        {
-            return Err(tr("arc-no-content"));
         }
         let file = staging.temp.as_mut().unwrap().as_file_mut();
         match self.options.format {
@@ -254,4 +247,36 @@ impl Job {
             .flush()
             .map_err(|e| e.to_string())
     }
+}
+
+#[test]
+fn cancel_or_short_read_stops_an_active_stream() {
+    use crate::{Shelf, archive::plan};
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input");
+    fs::write(&input, vec![1; 128 * 1024]).unwrap();
+    let mut shelf = Shelf::default();
+    shelf.add(std::slice::from_ref(&input));
+    shelf.apply_scan(shelf.scan()());
+    let progress = Progress::default();
+    let plan = plan::prepare(
+        &shelf.batch(),
+        &Default::default(),
+        &Default::default(),
+        &dir.path().join("file.zip"),
+        &progress,
+    )
+    .unwrap();
+    let entry = &plan.entries[0];
+    let mut reader = entry.reader(&progress).unwrap().unwrap();
+    let mut block = [0; 1024];
+    reader.read_exact(&mut block).unwrap();
+    progress.cancel();
+    assert!(reader.read(&mut block).is_err());
+    assert_eq!(progress.bytes.load(Ordering::Relaxed), 1024);
+    let next = Progress::default();
+    let mut reader = entry.reader(&next).unwrap().unwrap();
+    reader.read_exact(&mut block).unwrap();
+    fs::File::create(input).unwrap().set_len(0).unwrap();
+    assert!(io::copy(&mut reader, &mut io::sink()).is_err());
 }

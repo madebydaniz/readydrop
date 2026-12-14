@@ -1,4 +1,4 @@
-use super::{Exclusions, Progress};
+use super::{Exclusions, Format, Options, Progress, Protection};
 use crate::{i18n::tr, identity::Identity, shelf::Source};
 use globset::{GlobBuilder, GlobMatcher};
 use std::{
@@ -86,6 +86,25 @@ pub(super) struct Plan {
     pub notices: Vec<Notice>,
     pub bytes: u64,
     pub files: u64,
+    largest: u64,
+}
+
+impl Plan {
+    pub fn validate(&self, options: &Options) -> Result<(), String> {
+        if self.entries.is_empty() {
+            return Err(tr("arc-empty"));
+        }
+        if options.protection != Protection::Off {
+            if self.files == 0 && (options.format == Format::Zip || !options.encrypt_names) {
+                return Err(tr("arc-no-content"));
+            }
+            // sevenz-rust2 0.28 counts encrypted bytes per stream in a u32.
+            if options.format == Format::SevenZip && self.largest >= 4_000_000_000 {
+                return Err(tr("arc-7z-limit"));
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn supported(meta: &fs::Metadata) -> bool {
@@ -200,6 +219,7 @@ impl Walk<'_> {
             .bytes
             .checked_add(bytes)
             .ok_or_else(|| tr("arc-limit"))?;
+        self.plan.largest = self.plan.largest.max(bytes);
         self.plan.files += u64::from(!directory);
         self.plan.entries.push(Entry {
             source: path.into(),

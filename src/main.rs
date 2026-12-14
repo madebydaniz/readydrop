@@ -719,6 +719,13 @@ impl ShelfWindow {
                         .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
         } else {
+            #[cfg(not(target_os = "macos"))]
+            let panel = panel.child(
+                popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
+                    .absolute()
+                    .right(px(7.))
+                    .top(px(7.)),
+            );
             panel.child(
                 div()
                     .text_size(px(15.))

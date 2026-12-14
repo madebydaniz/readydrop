@@ -70,3 +70,5 @@ arc-interrupted = Archive interrupted. Review the inputs before starting again.
 arc-done = Archive created
 arc-open = Open
 arc-reveal = Show in folder
+arc-other-shelf = An archive window is open for another shelf. Close it before starting here.
+arc-7z-limit = For encrypted 7z, each file must be smaller than 4 GB. Choose ZIP with AES for larger files.
