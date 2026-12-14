@@ -34,6 +34,19 @@ fn small(text: impl Into<String>) -> Div {
         .when(rtl(), |s| s.text_right())
         .child(text.into())
 }
+fn hint(text: String) -> gpui::AnyElement {
+    if !rtl() {
+        return small(text).into_any_element();
+    }
+    div()
+        .text_size(px(11.5))
+        .line_height(px(16.))
+        .opacity(0.75)
+        .id(gpui::SharedString::from(text.clone()))
+        .aria_label(text.clone())
+        .child(paragraph::Paragraph(text))
+        .into_any_element()
+}
 fn button(id: impl Into<gpui::ElementId>, key: &'static str, active: bool) -> Stateful<Div> {
     let title = if matches!(key, "ZIP" | "7z" | "×" | "+" | "‹" | "›") {
         key.into()
@@ -168,7 +181,7 @@ impl Panel {
                     )
                 }));
             }
-            password = password.child(small(tr(if opt.format == Format::Zip {
+            password = password.child(hint(tr(if opt.format == Format::Zip {
                 "arc-zip-hint"
             } else {
                 "arc-7z-hint"
@@ -270,7 +283,7 @@ impl Panel {
                 r.git = !r.git;
                 s.set_rules(r, cx);
             }))
-            .child(small(tr("arc-globs")));
+            .child(hint(tr("arc-globs")));
         for (i, rule) in rules.rules.iter().enumerate() {
             content = content.child(
                 row()
@@ -647,6 +660,7 @@ impl Render for Panel {
                             return;
                         }
                         s.mode = mode;
+                        s.scroll.set_offset(Default::default());
                         s.message = None;
                         s.error = None;
                         s.form = Form::default();
@@ -664,6 +678,7 @@ impl Render for Panel {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
                         .child(self.body(&opt, cx)),
                 )
                 .child(note);

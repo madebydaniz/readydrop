@@ -458,6 +458,9 @@ impl Preferences {
     fn content(&self, dark: bool, cx: &Context<Self>) -> Stateful<Div> {
         div()
             .id(self.page.title())
+            .when_some(self.archives.as_ref(), |el, panel| {
+                el.track_scroll(&panel.read(cx).scroll)
+            })
             .min_w_0()
             .flex_1()
             .h_full()

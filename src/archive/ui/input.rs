@@ -362,6 +362,7 @@ impl Panel {
         let focused = self.field == Some(field);
         let entity = cx.entity();
         let reveal = focused && self.editor(field).reveal;
+        let scroll = self.scroll.clone();
         div()
             .id(key)
             .aria_label(tr(key))
@@ -383,9 +384,20 @@ impl Panel {
             .child(
                 div().overflow_hidden().w_full().h(px(18.)).child(
                     canvas(
-                        move |bounds, w, _| {
+                        move |bounds: Bounds<Pixels>, w, _| {
                             if reveal {
-                                w.request_autoscroll(bounds);
+                                let area = scroll.bounds();
+                                if area.size.height > px(0.) {
+                                    let offset = scroll.offset();
+                                    let delta = (area.top() - bounds.top() + px(12.)).max(px(0.))
+                                        + (area.bottom() - bounds.bottom() - px(12.)).min(px(0.));
+                                    if delta != px(0.) {
+                                        w.on_next_frame(move |w, _| {
+                                            scroll.set_offset(point(offset.x, offset.y + delta));
+                                            w.refresh();
+                                        });
+                                    }
+                                }
                             }
                         },
                         move |bounds, _, w, cx| {

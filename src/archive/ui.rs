@@ -1,4 +1,5 @@
 mod input;
+mod paragraph;
 mod render;
 use super::{
     plan::{self, Plan},
@@ -50,6 +51,7 @@ enum Phase {
 pub struct Panel {
     owner: Option<WindowHandle<ShelfWindow>>,
     focus: FocusHandle,
+    pub(crate) scroll: gpui::ScrollHandle,
     mode: Mode,
     shelf: Overrides,
     patch: Overrides,
@@ -122,6 +124,7 @@ impl Panel {
         Self {
             owner: None,
             focus: cx.focus_handle(),
+            scroll: gpui::ScrollHandle::new(),
             mode: Mode::App,
             shelf: Overrides::default(),
             patch: Overrides::default(),
