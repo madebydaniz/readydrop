@@ -386,12 +386,6 @@ pub fn recover(cx: &mut App) -> bool {
 }
 
 pub fn changed(view: &mut ShelfWindow, cx: &mut gpui::Context<ShelfWindow>) {
-    if view.shelf.items.is_empty() {
-        view.retry = None;
-        if let Some(progress) = &view.running {
-            progress.cancel();
-        }
-    }
     if !cx
         .try_global::<History>()
         .is_some_and(|h| h.file.is_some() && !h.quitting)
