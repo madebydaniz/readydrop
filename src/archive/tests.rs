@@ -1,0 +1,442 @@
+use super::{
+    plan::{Plan, prepare},
+    writer::{Job, Staging},
+    *,
+};
+use crate::Shelf;
+use std::{collections::HashSet, io::Read, path::Path, sync::Arc};
+use tempfile::tempdir;
+
+fn collect(paths: &[PathBuf]) -> Vec<crate::shelf::Source> {
+    let mut shelf = Shelf::default();
+    shelf.add(paths);
+    shelf.apply_scan(shelf.scan()());
+    assert_eq!(shelf.items.len(), paths.len());
+    shelf.items.iter().map(|i| i.source()).collect()
+}
+fn job(plan: Plan, output: &Path, options: Options, secret: Option<Secret>) -> Job {
+    Job {
+        plan: Arc::new(plan),
+        output: output.to_owned(),
+        options,
+        secret,
+        progress: Progress::default(),
+    }
+}
+fn scan(paths: &[PathBuf], output: &Path) -> Plan {
+    prepare(
+        &collect(paths),
+        &Exclusions::default(),
+        &HashSet::new(),
+        output,
+        &Progress::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn before_preview_and_after_preview_replacements_are_never_archived() {
+    let dir = tempdir().unwrap();
+    let a = dir.path().join("A.txt");
+    let b = dir.path().join("B.txt");
+    let out = dir.path().join("out.zip");
+    fs::write(&a, "original").unwrap();
+    let inputs = collect(std::slice::from_ref(&a));
+    let before = scan(std::slice::from_ref(&a), &out);
+    fs::rename(&a, &b).unwrap();
+    fs::write(&a, "replacement").unwrap();
+    assert!(
+        job(before, &out, Options::default(), None)
+            .run(Staging::new(&out).unwrap())
+            .is_err()
+    );
+    assert!(!out.exists());
+    let result = prepare(
+        &inputs,
+        &Exclusions::default(),
+        &HashSet::new(),
+        &out,
+        &Progress::default(),
+    );
+    #[cfg(target_os = "macos")]
+    {
+        job(result.unwrap(), &out, Options::default(), None)
+            .run(Staging::new(&out).unwrap())
+            .unwrap();
+        let mut reader = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+        let mut contents = String::new();
+        reader
+            .by_name("B.txt")
+            .unwrap()
+            .read_to_string(&mut contents)
+            .unwrap();
+        assert_eq!(contents, "original");
+    }
+    #[cfg(not(target_os = "macos"))]
+    assert!(result.is_err());
+}
+
+#[test]
+fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("Project");
+    for folder in [
+        "nested/.git",
+        "nested/__MACOSX",
+        "build",
+        "nested/build",
+        "node_modules/inner",
+        "empty",
+    ] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    for f in [
+        ".git",
+        ".gitignore",
+        ".gitattributes",
+        ".hidden",
+        "._test",
+        "nested/build/keep.txt",
+        "nested/a.log",
+        "nested/B.LOG",
+        "nested/.DS_Store",
+        "build/c",
+        "node_modules/inner/ignored",
+    ] {
+        fs::write(root.join(f), "file").unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
+    let options = Exclusions {
+        mac: true,
+        git: true,
+        rules: ["*.log", "node_modules/", "build/**"]
+            .into_iter()
+            .map(|s| Rule {
+                pattern: s.into(),
+                enabled: true,
+            })
+            .collect(),
+    };
+    let selected = collect(&[root.join("nested/B.LOG"), root.clone()]);
+    let make = |include| {
+        prepare(
+            &selected,
+            &options,
+            &include,
+            &root.join("out.zip"),
+            &Progress::default(),
+        )
+        .unwrap()
+    };
+    let plan = make(HashSet::new());
+    let names = plan
+        .entries
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect::<Vec<_>>();
+    for file in [
+        "Project/.gitignore",
+        "Project/.gitattributes",
+        "Project/.hidden",
+        "Project/nested/build/keep.txt",
+        "Project/empty",
+        "Project/nested/B.LOG",
+    ] {
+        assert_eq!(names.iter().filter(|n| **n == file).count(), 1);
+    }
+    for file in [
+        ".git",
+        "a.log",
+        "node_modules",
+        "c",
+        "._test",
+        "loop",
+        ".DS_Store",
+        "__MACOSX",
+    ] {
+        assert!(!names.iter().any(|n| n.ends_with(&format!("/{file}"))));
+    }
+    assert!(
+        plan.notices
+            .iter()
+            .any(|n| n.path.ends_with("node_modules") && n.optional)
+    );
+    assert!(!plan.notices.iter().any(|n| n.path.ends_with("inner")));
+    let included = make(HashSet::from([root.join("nested/a.log")]));
+    assert!(
+        included
+            .entries
+            .iter()
+            .any(|e| e.name == "Project/nested/a.log")
+    );
+    for pat in ["!abc", "x\\y", "[", "/abc", "a//b"] {
+        assert!(plan::validate(pat).is_err());
+    }
+}
+#[test]
+fn override_only_detaches_changed_group_and_frozen_job_does_not_change() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("defaults.json");
+    let mut defaults = Defaults::load(path.clone());
+    let empty = Exclusions {
+        mac: false,
+        git: false,
+        rules: vec![],
+    };
+    let mut shelf = Overrides::default();
+    shelf.merge(&Overrides {
+        exclusions: Some(empty.clone()),
+        ..Default::default()
+    });
+    let temp = Overrides {
+        compression: Some(Compression::Maximum),
+        ..Default::default()
+    };
+    let snapshot = temp.apply(shelf.apply(defaults.options.clone()));
+    defaults
+        .save(Options {
+            format: Format::SevenZip,
+            protection: Protection::Saved,
+            ..Default::default()
+        })
+        .unwrap();
+    let loaded = Defaults::load(path).options;
+    let effective = shelf.apply(loaded.clone());
+    assert_eq!(effective.exclusions, empty);
+    assert_eq!(effective.format, Format::SevenZip);
+    assert_eq!(effective.protection, Protection::Saved);
+    assert_eq!(snapshot.format, Format::Zip);
+    assert_eq!(snapshot.compression, Compression::Maximum);
+    assert_eq!(snapshot.protection, Protection::Off);
+    assert_eq!(Overrides::default().apply(loaded.clone()), loaded);
+}
+
+#[test]
+fn cancelled_and_failed_jobs_never_publish_or_remove_existing_files() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("one");
+    fs::write(&input, [1; 10000]).unwrap();
+    let out = dir.path().join("out.zip");
+    let cancelled = Progress::default();
+    cancelled.cancel();
+    assert!(
+        prepare(
+            &collect(std::slice::from_ref(&input)),
+            &Exclusions::default(),
+            &HashSet::new(),
+            &out,
+            &cancelled
+        )
+        .is_err()
+    );
+    for mode in 0..4 {
+        let task = job(
+            scan(std::slice::from_ref(&input), &out),
+            &out,
+            Options::default(),
+            None,
+        );
+        let stage = Staging::new(&out).unwrap();
+        match mode {
+            0 => task.progress.cancel(),
+            1 => fs::write(&input, "changed").unwrap(),
+            2 => {
+                fs::remove_file(&input).unwrap();
+                fs::write(&input, "new").unwrap();
+            }
+            _ => fs::write(&out, "prior").unwrap(),
+        }
+        assert!(task.run(stage).is_err());
+        assert_eq!(
+            fs::read_dir(dir.path()).unwrap().count(),
+            if mode == 3 { 2 } else { 1 }
+        );
+    }
+    assert_eq!(fs::read(&out).unwrap(), b"prior");
+    assert!(Staging::new(&out).is_err());
+}
+
+fn external(path: &Path, password: Option<&str>) {
+    let Some(bin) = std::env::var_os("READYDROP_TEST_EXTRACTOR") else {
+        return;
+    };
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(bin)
+        .arg("t")
+        .arg(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    if let Some(value) = password {
+        writeln!(child.stdin.take().unwrap(), "{value}").unwrap();
+    }
+    assert!(
+        child.wait().unwrap().success(),
+        "independent extraction failed for {}",
+        path.display()
+    );
+}
+
+#[test]
+fn both_writers_round_trip_all_levels_and_require_password_when_requested() {
+    let dir = tempdir().unwrap();
+    let folder = dir.path().join("نمونه");
+    let other = dir.path().join("other");
+    fs::create_dir_all(folder.join("empty")).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    let a = folder.join("notes.txt");
+    let b = other.join("notes.txt");
+    let bytes = "متن تست".repeat(2000);
+    fs::write(&a, &bytes).unwrap();
+    fs::write(&b, "second").unwrap();
+    fs::write(folder.join(".DS_Store"), "hidden").unwrap();
+    let secret = Zeroizing::new(uuid::Uuid::new_v4().to_string());
+    for format in [Format::Zip, Format::SevenZip] {
+        for compression in [
+            Compression::Store,
+            Compression::Fast,
+            Compression::Balanced,
+            Compression::Maximum,
+        ] {
+            for protection in [Protection::Off, Protection::Ask] {
+                let encrypted = protection == Protection::Ask;
+                let output = folder.join(format!("test.{}", format.extension()));
+                let options = Options {
+                    format,
+                    compression,
+                    protection,
+                    ..Default::default()
+                };
+                let plan = scan(&[a.clone(), b.clone(), folder.clone()], &output);
+                assert_eq!(plan.files, 2);
+                let task = job(plan, &output, options, encrypted.then(|| secret.clone()));
+                let progress = task.progress.clone();
+                let size = task.run(Staging::new(&output).unwrap()).unwrap();
+                assert_eq!(size, fs::metadata(&output).unwrap().len());
+                assert_eq!(
+                    progress.bytes.load(Ordering::Relaxed),
+                    bytes.len() as u64 + 6
+                );
+                match format {
+                    Format::Zip => {
+                        let mut reader =
+                            zip::ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+                        assert!(
+                            reader
+                                .file_names()
+                                .any(|n| n.is_ok_and(|s| s == "نمونه/empty/"))
+                        );
+                        assert_eq!(reader.len(), 4);
+                        if encrypted {
+                            assert!(reader.by_name("نمونه/notes.txt").is_err());
+                            assert!(
+                                reader
+                                    .by_name_decrypt("نمونه/notes.txt", b"incorrect")
+                                    .is_err()
+                            );
+                        }
+                        let mut data = String::new();
+                        reader
+                            .by_name_decrypt("نمونه/notes.txt", secret.as_bytes())
+                            .unwrap()
+                            .read_to_string(&mut data)
+                            .unwrap();
+                        assert_eq!(data, bytes);
+                    }
+                    Format::SevenZip => {
+                        use sevenz_rust2::{ArchiveReader, Password};
+                        if encrypted {
+                            assert!(ArchiveReader::open(&output, Password::empty()).is_err());
+                            assert!(ArchiveReader::open(&output, "incorrect".into()).is_err());
+                        }
+                        let mut reader = ArchiveReader::open(
+                            &output,
+                            if encrypted {
+                                secret.as_str().into()
+                            } else {
+                                Password::empty()
+                            },
+                        )
+                        .unwrap();
+                        assert_eq!(reader.archive().files.len(), 4);
+                        assert_eq!(
+                            reader.read_file("نمونه/notes.txt").unwrap(),
+                            bytes.as_bytes()
+                        );
+                    }
+                }
+                external(&output, encrypted.then_some(secret.as_str()));
+                fs::remove_file(output).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn same_names_are_disambiguated_after_rules_and_7z_can_list_encrypted_contents() {
+    let dir = tempdir().unwrap();
+    let left = dir.path().join("left");
+    let right = dir.path().join("right");
+    for d in [&left, &right] {
+        fs::create_dir(d).unwrap();
+        fs::write(d.join("a.txt"), "test").unwrap();
+    }
+    let out = dir.path().join("open.7z");
+    let plan = scan(&[left.join("a.txt"), right.join("a.txt")], &out);
+    assert_eq!(plan.entries[1].name, "a (2).txt");
+    assert!(plan.notices[0].reason.contains("a (2).txt"));
+    let options = Options {
+        format: Format::SevenZip,
+        protection: Protection::Ask,
+        encrypt_names: false,
+        ..Default::default()
+    };
+    let secret = Zeroizing::new(uuid::Uuid::new_v4().to_string());
+    job(plan, &out, options, Some(secret.clone()))
+        .run(Staging::new(&out).unwrap())
+        .unwrap();
+    let mut reader = sevenz_rust2::ArchiveReader::open(&out, Default::default()).unwrap();
+    assert_eq!(reader.archive().files[1].name, "a (2).txt");
+    assert!(reader.read_file("a.txt").is_err());
+    external(&out, Some(&secret));
+}
+
+#[test]
+fn storage_errors_never_downgrade_encryption() {
+    let secret = Zeroizing::new(uuid::Uuid::new_v4().to_string());
+    assert!(confirmed("", "").is_err());
+    assert!(confirmed(&secret, "").is_err());
+    let pw = resolve_password(Protection::Saved, None, || Ok(secret.to_string()))
+        .unwrap()
+        .unwrap();
+    assert!(pw.as_str() == secret.as_str());
+    for error in [
+        keyring::Error::NoEntry,
+        keyring::Error::NoStorageAccess(io::Error::other("locked").into()),
+        keyring::Error::PlatformFailure(io::Error::other("offline").into()),
+    ] {
+        assert!(resolve_password(Protection::Saved, None, || Err(error)).is_err());
+    }
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("test");
+    fs::write(&path, "content").unwrap();
+    let output = dir.path().join("private.zip");
+    let options = Options {
+        protection: Protection::Saved,
+        ..Default::default()
+    };
+    assert!(
+        !serde_json::to_string(&options)
+            .unwrap()
+            .contains(secret.as_str())
+    );
+    assert!(
+        job(scan(&[path], &output), &output, options, None)
+            .run(Staging::new(&output).unwrap())
+            .is_err()
+    );
+    assert!(!output.exists());
+}

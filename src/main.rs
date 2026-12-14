@@ -1,3 +1,4 @@
+mod archive;
 mod grip;
 mod history;
 mod i18n;
@@ -1266,6 +1267,7 @@ fn main() -> io::Result<()> {
         }
     });
     app.run(move |cx| {
+        archive::install(cx, dir.join("archives.json"));
         history::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
