@@ -16,35 +16,57 @@ pub const RECENT: usize = 3;
 const LIMIT: usize = 50;
 
 // Keep ordinary paths readable, but preserve native filenames that are not UTF-8.
-mod paths {
-    use serde::{Deserialize, Deserializer, Serializer, ser::SerializeSeq};
-    use std::{ffi::OsString, path::PathBuf};
+pub(crate) mod paths {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::{
+        ffi::OsString,
+        path::{Path, PathBuf},
+    };
 
-    pub fn serialize<S: Serializer>(paths: &[PathBuf], serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(paths.len()))?;
-        for path in paths {
-            if let Some(text) = path.to_str() {
-                seq.serialize_element(text)?;
-            } else {
-                seq.serialize_element(path.as_os_str())?;
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Text(String),
+        Native(OsString),
+    }
+    impl Stored {
+        fn path(self) -> PathBuf {
+            match self {
+                Self::Text(text) => text.into(),
+                Self::Native(name) => name.into(),
             }
         }
-        seq.end()
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<PathBuf>, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Stored {
-            Text(String),
-            Native(OsString),
+    pub mod single {
+        use super::*;
+        pub fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+            match path.to_str() {
+                Some(text) => serializer.serialize_str(text),
+                None => path.as_os_str().serialize(serializer),
+            }
         }
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<PathBuf, D::Error> {
+            Stored::deserialize(d).map(Stored::path)
+        }
+    }
+
+    #[derive(Serialize)]
+    struct NativePath<'a>(#[serde(serialize_with = "single::serialize")] &'a Path);
+
+    pub fn serialize<'a, S: Serializer>(
+        paths: impl IntoIterator<Item = &'a PathBuf>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(paths.into_iter().map(|p| NativePath(p)))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>, T: FromIterator<PathBuf>>(
+        d: D,
+    ) -> Result<T, D::Error> {
         Ok(Vec::<Stored>::deserialize(d)?
             .into_iter()
-            .map(|value| match value {
-                Stored::Text(text) => PathBuf::from(text),
-                Stored::Native(name) => PathBuf::from(name),
-            })
+            .map(Stored::path)
             .collect())
     }
 }

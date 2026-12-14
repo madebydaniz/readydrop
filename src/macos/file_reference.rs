@@ -55,6 +55,13 @@ impl Reference {
         self.0.get().and_then(Option::as_ref)
     }
 
+    pub fn identity(&self) -> Option<crate::identity::Identity> {
+        let b = self.get()?;
+        Some(crate::identity::Identity::from_bookmark(
+            b.device, b.inode, b.created,
+        ))
+    }
+
     pub fn remember(&self, path: &Path) {
         if self.0.get().is_none()
             && let Ok(meta) = fs::symlink_metadata(path)

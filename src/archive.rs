@@ -150,10 +150,60 @@ impl Overrides {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Retry {
     options: Options,
+    #[serde(with = "crate::history::paths::single")]
     output: PathBuf,
-    sources: Vec<PathBuf>,
+    // Older path-only requests cannot prove which files were selected.
+    #[serde(default)]
+    inputs: Vec<RetryInput>,
+    #[serde(with = "crate::history::paths")]
     include: std::collections::HashSet<PathBuf>,
     pub partial: writer::Partial,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct RetryInput {
+    #[serde(with = "crate::history::paths::single")]
+    path: PathBuf,
+    identity: crate::identity::Identity,
+}
+
+impl RetryInput {
+    fn capture(source: &crate::shelf::Source) -> Result<Self, String> {
+        Ok(Self {
+            path: source.path.clone(),
+            identity: source
+                .reference
+                .identity()
+                .ok_or_else(|| plan::problem(&source.path, tr("missing")))?,
+        })
+    }
+}
+
+impl Retry {
+    fn restore(&self, shelf: &crate::Shelf) -> Result<Vec<crate::shelf::Source>, String> {
+        if self.inputs.is_empty() {
+            return Err(tr("arc-changed"));
+        }
+        let mut by_id = std::collections::HashMap::<_, Vec<_>>::new();
+        for item in &shelf.items {
+            if let Some(id) = item.reference.identity() {
+                by_id.entry(id).or_default().push(item);
+            }
+        }
+        self.inputs
+            .iter()
+            .map(|input| {
+                let missing = || plan::problem(&input.path, tr("missing"));
+                let candidates = by_id.get_mut(&input.identity).ok_or_else(missing)?;
+                let index = candidates
+                    .iter()
+                    .position(|i| i.path == input.path)
+                    .or_else(|| (candidates.len() == 1).then_some(0))
+                    .ok_or_else(missing)?;
+                Ok(candidates.swap_remove(index).source())
+            })
+            .collect()
+    }
 }
 
 pub struct Defaults {

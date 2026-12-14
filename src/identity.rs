@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct Identity {
     volume: u64,
     index: u64,
@@ -17,6 +17,14 @@ pub struct Identity {
 }
 
 impl Identity {
+    #[cfg(target_os = "macos")]
+    pub fn from_bookmark(volume: u64, index: u64, created: Option<std::time::Duration>) -> Self {
+        Self {
+            volume,
+            index,
+            created: created.and_then(|t| std::time::UNIX_EPOCH.checked_add(t)),
+        }
+    }
     #[cfg(unix)]
     pub fn from_meta(meta: &Metadata) -> Self {
         use std::os::unix::fs::MetadataExt;
@@ -97,6 +105,10 @@ impl Serialize for Reference {
 
 #[cfg(not(target_os = "macos"))]
 impl Reference {
+    pub fn identity(&self) -> Option<Identity> {
+        self.0.get().cloned()
+    }
+
     pub fn remember(&self, path: &Path) {
         if self.0.get().is_none()
             && let Ok((id, _)) = Identity::at(path)

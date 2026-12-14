@@ -19,6 +19,7 @@ use zip::{AesMode, CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Partial {
+    #[serde(with = "crate::history::paths::single")]
     path: PathBuf,
     id: Identity,
 }

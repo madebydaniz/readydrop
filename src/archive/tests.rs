@@ -556,8 +556,10 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
             s.retry = Some(Retry {
                 options: task.options.clone(),
                 output: output.clone(),
-                sources: vec![input.clone()],
-                include: HashSet::new(),
+                inputs: vec![
+                    RetryInput::capture(&collect(std::slice::from_ref(&input))[0]).unwrap(),
+                ],
+                include: HashSet::from([input.clone()]),
                 partial: stage.partial.clone(),
             });
             history::checkpoint(s, c);
@@ -594,8 +596,35 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
         assert!(s.running.is_none());
         let retry = s.retry.as_ref().unwrap();
         assert_eq!(retry.options.protection, Protection::Ask);
-        assert_eq!(retry.sources, [input]);
+        assert_eq!(retry.inputs[0].path, input);
         assert_eq!(retry.output, output);
+    });
+    let moved = dir.path().join("renamed.txt");
+    fs::rename(&input, &moved).unwrap();
+    fs::write(&input, "replacement").unwrap();
+    let extra = dir.path().join("extra");
+    fs::write(&extra, "new").unwrap();
+    cx.update(|c| {
+        let owner = c.windows()[0].downcast::<ShelfWindow>().unwrap();
+        owner
+            .update(c, |s, w, cx| {
+                s.shelf.add(&[extra]);
+                s.shelf.apply_scan(s.shelf.scan()());
+                ui::open(w, false, true, cx);
+            })
+            .unwrap();
+    });
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(150));
+    cx.run_until_parked();
+    cx.update(|c| {
+        let panel = c
+            .windows()
+            .into_iter()
+            .find_map(|w| w.downcast::<ui::Panel>())
+            .unwrap();
+        panel.read(c).unwrap().check_retry(&moved, c);
     });
     assert!(!output.exists());
     assert!(fs::read_dir(dir.path()).unwrap().all(|e| {
@@ -691,4 +720,119 @@ fn independent_metadata_extraction() {
         }
         assert_eq!(fs::read_dir(extracted.join("empty")).unwrap().count(), 0);
     }
+}
+
+fn native_component() -> std::ffi::OsString {
+    use std::ffi::OsString;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        OsString::from_vec(vec![b'x', 0xff])
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        OsString::from_wide(&[0x78, 0xd800])
+    }
+}
+
+#[test]
+fn retry_preserves_native_path_units() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("input");
+    fs::write(&input, "data").unwrap();
+    let stage = Staging::new(&dir.path().join("out.zip")).unwrap();
+    let mut source = collect(&[input]).remove(0);
+    let folder = dir.path().join(native_component());
+    source.path = folder.join("ok.txt");
+    let retry = Retry {
+        options: Options::default(),
+        inputs: vec![RetryInput::capture(&source).unwrap()],
+        output: folder.join("out.zip"),
+        include: HashSet::from([source.path.clone()]),
+        partial: stage.partial.clone(),
+    };
+    let mut stored = serde_json::to_value(&retry).unwrap();
+    stored["partial"]["path"] = serde_json::to_value(folder.as_os_str()).unwrap();
+    let loaded: Retry = serde_json::from_slice(&serde_json::to_vec(&stored).unwrap()).unwrap();
+    assert_eq!(loaded.inputs[0].path, source.path);
+    assert_eq!(
+        loaded.inputs[0].identity,
+        source.reference.identity().unwrap()
+    );
+    assert_eq!(loaded.output, retry.output);
+    assert_eq!(loaded.include, retry.include);
+    assert_eq!(serde_json::to_value(loaded).unwrap(), stored);
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn native_paths_survive_retry_snapshot_and_write(cx: &mut gpui::TestAppContext) {
+    use crate::{ShelfWindow, history};
+    let dir = tempdir().unwrap();
+    let folder = dir.path().join(native_component());
+    assert!(folder.to_str().is_none());
+    fs::create_dir(&folder).unwrap();
+    let input = folder.join("ok.txt");
+    let output = folder.join("trial.zip");
+    fs::write(&input, "data").unwrap();
+    let stage = Staging::new(&output).unwrap();
+    let db = dir.path().join("history.json");
+    cx.update(|c| history::install(c, db.clone()));
+    let (view, panel) = cx.add_window_view(ShelfWindow::new);
+    panel.update(|_, c| {
+        view.update(c, |s, c| {
+            s.shelf.add(std::slice::from_ref(&input));
+            s.shelf.apply_scan(s.shelf.scan()());
+            s.retry = Some(Retry {
+                options: Options::default(),
+                inputs: vec![RetryInput::capture(&s.shelf.items[0].source()).unwrap()],
+                output: output.clone(),
+                include: HashSet::from([input.clone()]),
+                partial: stage.partial.clone(),
+            });
+            history::checkpoint(s, c);
+        })
+    });
+    panel.run_until_parked();
+    let saved: Vec<history::SavedShelf> = serde_json::from_slice(&fs::read(db).unwrap()).unwrap();
+    let retry = saved[0].retry.as_ref().unwrap();
+    assert_eq!(saved[0].paths[0], input);
+    assert_eq!(retry.inputs[0].path, input);
+    assert_eq!(retry.output, output);
+    assert!(retry.include.contains(&input));
+    assert_eq!(
+        retry.inputs[0].identity,
+        saved[0].references[0].identity().unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(&retry.partial).unwrap(),
+        serde_json::to_value(&stage.partial).unwrap()
+    );
+    let mut shelf = Shelf::default();
+    shelf.add(&saved[0].paths);
+    shelf.items[0].reference = saved[0].references[0].clone();
+    let plan = prepare(
+        &retry.restore(&shelf).unwrap(),
+        &retry.options.exclusions,
+        &retry.include,
+        &retry.output,
+        &Progress::default(),
+    )
+    .unwrap();
+    assert_eq!(plan.entries[0].name, "ok.txt");
+    job(plan, &retry.output, retry.options.clone(), None)
+        .run(stage)
+        .unwrap();
+    assert!(output.exists());
+    assert!(
+        prepare(
+            &collect(&[folder]),
+            &Exclusions::default(),
+            &HashSet::new(),
+            &output,
+            &Progress::default()
+        )
+        .is_err()
+    );
 }

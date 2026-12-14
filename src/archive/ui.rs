@@ -108,9 +108,9 @@ fn basename(name: &str) -> String {
     {
         return stem
             .file_stem()
+            .and_then(|s| s.to_str())
             .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+            .to_owned();
     }
     name.into()
 }
@@ -176,9 +176,9 @@ impl Panel {
         panel.name = if panel.sources.len() == 1 && view.settings.name.is_empty() {
             first
                 .and_then(|s| s.path.file_stem())
+                .and_then(|s| s.to_str())
                 .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
+                .to_owned()
         } else {
             view.title.clone()
         };
@@ -188,25 +188,26 @@ impl Panel {
             panel.name = request
                 .output
                 .file_stem()
+                .and_then(|s| s.to_str())
                 .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
+                .to_owned();
             panel.folder = request.output.parent().unwrap_or(Path::new("")).into();
-            panel.include = request.include.clone();
-            panel.sources = request
-                .sources
-                .iter()
-                .filter_map(|path| {
-                    view.shelf
-                        .items
-                        .iter()
-                        .find(|i| i.path == *path)
-                        .map(|i| i.source())
-                })
-                .collect();
-            if panel.sources.len() != request.sources.len() {
-                panel.sources.clear();
-                panel.error = Some(tr("missing"));
+            match request.restore(&view.shelf) {
+                Ok(sources) => {
+                    panel.include = plan::rebase(
+                        &request.include,
+                        request
+                            .inputs
+                            .iter()
+                            .zip(&sources)
+                            .map(|(old, new)| (&old.path, &new.path)),
+                    );
+                    panel.sources = sources;
+                }
+                Err(e) => {
+                    panel.sources.clear();
+                    panel.error = Some(e);
+                }
             }
             panel.message = Some(tr("arc-interrupted"));
         }
@@ -260,6 +261,12 @@ impl Panel {
         self.detail = 0;
         self.phase = Phase::Idle;
         if self.mode != Mode::Create {
+            cx.notify();
+            return;
+        }
+        if self.sources.is_empty() {
+            self.error.get_or_insert_with(|| tr("missing"));
+            self.phase = Phase::Failed;
             cx.notify();
             return;
         }
@@ -456,11 +463,7 @@ impl Panel {
         self.phase = Phase::Writing(output.clone());
         let progress = self.progress.clone();
         let _ = owner.update(cx, |v, _, _| v.running = Some(progress.clone()));
-        let sources = self
-            .sources
-            .iter()
-            .map(|s| s.path.clone())
-            .collect::<Vec<_>>();
+        let sources = self.sources.clone();
         let include = self.include.clone();
         let policy = options.protection;
         let dest = output.clone();
@@ -475,7 +478,10 @@ impl Panel {
             let stage = Staging::new(&dest).map_err(|e| e.to_string())?;
             let retry = Retry {
                 options: options.clone(),
-                sources,
+                inputs: sources
+                    .iter()
+                    .map(RetryInput::capture)
+                    .collect::<Result<_, _>>()?,
                 output: dest.clone(),
                 include,
                 partial: stage.partial.clone(),
@@ -574,5 +580,32 @@ impl Panel {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+impl Panel {
+    pub(super) fn check_retry(&self, moved: &Path, cx: &App) {
+        assert_eq!(self.sources.len(), 1);
+        assert_eq!(self.options(cx).protection, Protection::Ask);
+        assert_eq!(self.options(cx).compression, Compression::Balanced);
+        assert!(!self.busy());
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(
+                self.sources[0].path.canonicalize().unwrap(),
+                moved.canonicalize().unwrap()
+            );
+            assert!(self.include.contains(&self.sources[0].path));
+            let plan = self.plan.as_ref().expect("retry preview");
+            assert_eq!(plan.entries.len(), 1);
+            assert_eq!(plan.entries[0].source, self.sources[0].path);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_ne!(self.sources[0].path, moved);
+            assert!(self.plan.is_none());
+            assert!(self.error.as_ref().unwrap().contains(&tr("missing")));
+        }
     }
 }

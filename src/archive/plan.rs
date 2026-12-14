@@ -275,6 +275,29 @@ impl Walk<'_> {
     }
 }
 
+// Map one-time exceptions only under roots that were matched by identity.
+pub(super) fn rebase<'a>(
+    include: &HashSet<PathBuf>,
+    roots: impl Iterator<Item = (&'a PathBuf, &'a PathBuf)>,
+) -> HashSet<PathBuf> {
+    let roots: std::collections::HashMap<_, _> =
+        roots.map(|(old, new)| (old.as_path(), new)).collect();
+    include
+        .iter()
+        .map(|path| {
+            for parent in path.ancestors() {
+                if let Some(new) = roots.get(parent) {
+                    if parent == path {
+                        return (*new).clone();
+                    }
+                    return new.join(path.strip_prefix(parent).unwrap());
+                }
+            }
+            path.clone()
+        })
+        .collect()
+}
+
 pub(super) fn prepare(
     sources: &[Source],
     exclusions: &Exclusions,
@@ -314,6 +337,11 @@ pub(super) fn prepare(
             dirs.insert(path.clone());
         }
         roots.push((source, path));
+    }
+    let moved;
+    if !include.is_empty() && roots.iter().any(|(s, p)| s.path != *p) {
+        moved = rebase(include, roots.iter().map(|(s, p)| (&s.path, p)));
+        walk.include = &moved;
     }
     let mut used = HashSet::new();
     for (source, path) in roots {
