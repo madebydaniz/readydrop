@@ -167,7 +167,7 @@ pub fn file_click(paths: Vec<PathBuf>, cx: &mut App) {
         return;
     };
     match prefs.file {
-        FileClick::Reveal => reveal(&paths),
+        FileClick::Reveal => reveal(paths, cx),
         FileClick::Preview => quick_look(paths, cx),
         FileClick::Open => {
             for path in paths {
@@ -178,7 +178,17 @@ pub fn file_click(paths: Vec<PathBuf>, cx: &mut App) {
     }
 }
 
-pub fn reveal(paths: &[PathBuf]) {
+pub fn reveal(paths: Vec<PathBuf>, cx: &App) {
+    if paths.is_empty() {
+        return;
+    }
+    // Finder may run a nested event loop. Let GPUI release the app before calling it.
+    cx.foreground_executor()
+        .spawn(async move { reveal_in_finder(&paths) })
+        .detach();
+}
+
+fn reveal_in_finder(paths: &[PathBuf]) {
     let mut folders = BTreeMap::<_, Vec<_>>::new();
     for path in paths {
         if let Some(url) = NSURL::from_file_path(path) {
@@ -371,6 +381,22 @@ mod tests {
     }
 
     #[gpui::test]
+    fn finder_reveal_waits_until_gpui_releases_the_app(cx: &mut TestAppContext) {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_owned();
+        SELECTIONS.set(Some(Vec::new()));
+        cx.update(|cx| {
+            let mut prefs = Activation::default();
+            prefs.interaction.file = FileClick::Reveal;
+            cx.set_global(prefs);
+            file_click(vec![path.clone()], cx);
+            SELECTIONS.with_borrow(|record| assert!(record.as_ref().unwrap().is_empty()));
+        });
+        cx.run_until_parked();
+        assert_eq!(SELECTIONS.take().unwrap(), [vec![path]]);
+    }
+
+    #[gpui::test]
     fn compact_double_click_reveals_all_available_files_by_folder(cx: &mut TestAppContext) {
         use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, point, px};
 
@@ -424,6 +450,7 @@ mod tests {
                 click_count: 2,
                 modifiers: Default::default(),
             });
+            panel.run_until_parked();
             let selections = SELECTIONS.take().unwrap();
             if reveal {
                 assert_eq!(selections, expected, "x = {x}");

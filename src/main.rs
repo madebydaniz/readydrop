@@ -377,7 +377,7 @@ impl ShelfWindow {
                 self.paste(None, window, cx);
             }
             #[cfg(target_os = "macos")]
-            ShelfAction::Reveal => macos::interaction::reveal(&self.available_paths()),
+            ShelfAction::Reveal => macos::interaction::reveal(self.available_paths(), cx),
             #[cfg(target_os = "macos")]
             ShelfAction::CopyPaths => macos::interaction::copy_paths(&self.available_paths(), cx),
             #[cfg(target_os = "macos")]
