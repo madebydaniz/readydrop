@@ -32,7 +32,9 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
         if event.click_count() == 2
             && let Some(owner) = window.root::<crate::ShelfWindow>().flatten()
         {
-            crate::macos::interaction::file_click(owner.read(cx).available_paths(), cx);
+            owner.update(cx, |shelf, cx| {
+                shelf.perform(crate::ShelfAction::Reveal, window, cx);
+            });
         }
     });
     div().absolute().top(px(50.)).flex().justify_center().child(

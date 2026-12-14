@@ -179,8 +179,17 @@ pub fn file_click(paths: Vec<PathBuf>, cx: &mut App) {
 }
 
 pub fn reveal(paths: &[PathBuf]) {
-    let urls: Vec<_> = paths.iter().filter_map(NSURL::from_file_path).collect();
-    if !urls.is_empty() {
+    let mut folders = BTreeMap::<_, Vec<_>>::new();
+    for path in paths {
+        if let Some(url) = NSURL::from_file_path(path) {
+            folders.entry(path.parent()).or_default().push(url);
+        }
+    }
+    for urls in folders.into_values() {
+        #[cfg(test)]
+        if tests::capture_selection(&urls) {
+            continue;
+        }
         NSWorkspace::sharedWorkspace()
             .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&urls));
     }
@@ -347,6 +356,83 @@ mod tests {
     use super::*;
     use gpui::TestAppContext;
     use objc2_foundation::NSSize;
+
+    thread_local! {
+        static SELECTIONS: std::cell::RefCell<Option<Vec<Vec<PathBuf>>>> = const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn capture_selection(urls: &[objc2::rc::Retained<NSURL>]) -> bool {
+        SELECTIONS.with_borrow_mut(|record| {
+            record.as_mut().is_some_and(|selections| {
+                selections.push(urls.iter().map(|url| url.to_file_path().unwrap()).collect());
+                true
+            })
+        })
+    }
+
+    #[gpui::test]
+    fn compact_double_click_reveals_all_available_files_by_folder(cx: &mut TestAppContext) {
+        use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, point, px};
+
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("Desktop");
+        let b = dir.path().join("Output");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        let files = [
+            a.join("First file.txt"),
+            b.join("First file.txt"),
+            a.join("Last.txt"),
+        ];
+        for path in &files {
+            std::fs::write(path, "example").unwrap();
+        }
+        let mut prefs = Activation::default();
+        prefs.interaction.file = FileClick::None;
+        cx.update(|cx| cx.set_global(prefs));
+        let (view, panel) = cx.add_window_view(ShelfWindow::new);
+        panel.simulate_resize(crate::panel_size(false));
+        panel.update(|window, cx| {
+            view.update(cx, |shelf, cx| {
+                let mut paths = files.to_vec();
+                paths.push(a.join("offline"));
+                shelf.collect(&paths, window, cx);
+                shelf.shelf.items[0].selected = true;
+            });
+        });
+        panel.run_until_parked();
+        let expected = vec![
+            vec![files[0].clone(), files[2].clone()],
+            vec![files[1].clone()],
+        ];
+        SELECTIONS.set(Some(Vec::new()));
+        panel.simulate_click(point(px(99.), px(94.)), Default::default());
+        assert!(SELECTIONS.take().unwrap().is_empty());
+        for (x, reveal) in [(99., true), (32., true), (5., false)] {
+            let position = point(px(x), px(94.));
+            SELECTIONS.set(Some(Vec::new()));
+            panel.simulate_event(MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 2,
+                modifiers: Default::default(),
+                first_mouse: false,
+            });
+            panel.simulate_event(MouseUpEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 2,
+                modifiers: Default::default(),
+            });
+            let selections = SELECTIONS.take().unwrap();
+            if reveal {
+                assert_eq!(selections, expected, "x = {x}");
+            } else {
+                assert!(selections.is_empty());
+            }
+        }
+        assert!(view.read_with(panel, |v, _| !v.expanded && v.shelf.items.len() == 4));
+    }
 
     #[test]
     fn placement_uses_nearest_edge_or_corner_on_offset_screen() {

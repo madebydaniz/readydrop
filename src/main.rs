@@ -1030,12 +1030,21 @@ impl Render for ShelfWindow {
                     #[cfg(target_os = "macos")]
                     if let Some(prefs) = macos::interaction::Interaction::get(cx) {
                         if _event.click_count == 2 {
-                            macos::interaction::move_to(
-                                window,
-                                cx,
-                                prefs.border,
-                                &mut this.transition,
-                            );
+                            let body = Bounds::new(Default::default(), window.viewport_size())
+                                .inset(px(12.));
+                            if !this.expanded
+                                && !this.shelf.items.is_empty()
+                                && body.contains(&_event.position)
+                            {
+                                this.perform(ShelfAction::Reveal, window, cx);
+                            } else {
+                                macos::interaction::move_to(
+                                    window,
+                                    cx,
+                                    prefs.border,
+                                    &mut this.transition,
+                                );
+                            }
                             return;
                         }
                         if prefs.align && !_event.modifiers.platform {
