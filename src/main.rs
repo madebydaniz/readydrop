@@ -207,6 +207,7 @@ impl Render for MissingTooltip {
 struct ShelfWindow {
     shelf: Shelf,
     history_id: uuid::Uuid,
+    autosave: Option<gpui::Task<()>>,
     scan_task: Option<gpui::Task<()>>,
     settings: Settings,
     title: String,
@@ -232,6 +233,7 @@ struct ShelfWindow {
 impl ShelfWindow {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.on_release(history::closed).detach();
+        cx.observe_self(history::changed).detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.observe_window_activation(window, |this, window, cx| {
@@ -257,6 +259,7 @@ impl ShelfWindow {
         Self {
             shelf: Shelf::default(),
             history_id: uuid::Uuid::new_v4(),
+            autosave: None,
             scan_task: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
@@ -1266,9 +1269,12 @@ fn main() -> io::Result<()> {
         history::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
+        history::recover(cx);
         #[cfg(not(target_os = "macos"))]
         {
-            open_shelf(cx);
+            if cx.windows().is_empty() {
+                open_shelf(cx);
+            }
             cx.activate(true);
         }
     });
