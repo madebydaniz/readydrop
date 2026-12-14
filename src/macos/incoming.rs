@@ -220,7 +220,7 @@ mod tests {
         }
         cx.run_until_parked();
         assert_eq!(
-            shelf.read_with(cx, |s, _| s.shelf.batch()),
+            shelf.read_with(cx, |s, _| s.shelf.batch_paths()),
             [first, second].map(|f| (f.path().to_owned(), false))
         );
     }

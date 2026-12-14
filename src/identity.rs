@@ -1,0 +1,99 @@
+#[cfg(target_os = "macos")]
+pub use crate::macos::file_reference::Reference;
+
+#[cfg(not(target_os = "macos"))]
+pub use native::Reference;
+#[cfg(not(target_os = "macos"))]
+mod native {
+    use serde::{Deserialize, Serialize};
+    #[cfg(windows)]
+    use std::fs::File;
+    use std::{
+        fs::{self, Metadata},
+        io,
+        path::Path,
+    };
+
+    #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+    pub struct Identity {
+        volume: u64,
+        index: u64,
+        created: Option<std::time::SystemTime>,
+    }
+
+    impl Identity {
+        #[cfg(unix)]
+        pub fn from_meta(meta: &Metadata) -> Self {
+            use std::os::unix::fs::MetadataExt;
+            Self {
+                volume: meta.dev(),
+                index: meta.ino(),
+                created: meta.created().ok(),
+            }
+        }
+
+        pub fn at(path: &Path) -> io::Result<(Self, Metadata)> {
+            let meta = fs::symlink_metadata(path)?;
+            #[cfg(unix)]
+            let id = Self::from_meta(&meta);
+            #[cfg(windows)]
+            let id = {
+                use std::os::windows::fs::OpenOptionsExt;
+                use windows::Win32::Storage::FileSystem::{
+                    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+                };
+                let file = File::options()
+                    .access_mode(0)
+                    .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+                    .open(path)?;
+                Self::of(&file)?
+            };
+            Ok((id, meta))
+        }
+
+        #[cfg(windows)]
+        pub fn of(file: &File) -> io::Result<Self> {
+            use std::os::windows::io::AsRawHandle;
+            use windows::Win32::{
+                Foundation::HANDLE,
+                Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
+            };
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+                .map_err(io::Error::other)?;
+            let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+            if index == 0 {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+            Ok(Self {
+                volume: info.dwVolumeSerialNumber.into(),
+                index,
+                created: file.metadata()?.created().ok(),
+            })
+        }
+    }
+
+    #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+    pub struct Reference(std::sync::Arc<std::sync::OnceLock<Identity>>);
+
+    impl Reference {
+        pub fn remember(&self, path: &Path) {
+            if self.0.get().is_none()
+                && let Ok((id, _)) = Identity::at(path)
+            {
+                let _ = self.0.set(id);
+            }
+        }
+
+        pub fn scan(&self, path: std::path::PathBuf) -> Option<(std::path::PathBuf, Metadata)> {
+            let (id, mut meta) = Identity::at(&path).ok()?;
+            if self.0.get_or_init(|| id.clone()) != &id {
+                return None;
+            }
+            if meta.is_symlink() {
+                meta = fs::metadata(&path).ok()?;
+            }
+            Some((path, meta))
+        }
+    }
+}

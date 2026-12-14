@@ -58,9 +58,8 @@ pub struct SavedShelf {
     pub counted: bool,
     #[serde(with = "paths")]
     pub paths: Vec<PathBuf>,
-    #[cfg(target_os = "macos")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub references: Vec<crate::macos::file_reference::Reference>,
+    pub references: Vec<crate::identity::Reference>,
     #[serde(default)]
     pub folders: Vec<usize>,
     #[cfg(target_os = "macos")]
@@ -118,7 +117,6 @@ impl SavedShelf {
                 .enumerate()
                 .filter_map(|(i, item)| item.directory.then_some(i))
                 .collect(),
-            #[cfg(target_os = "macos")]
             references: items.iter().map(|item| item.reference.clone()).collect(),
             paths: items.into_iter().map(|item| item.path.clone()).collect(),
             #[cfg(target_os = "macos")]
@@ -210,7 +208,6 @@ impl History {
 
     fn save(&self) -> io::Result<()> {
         let path = self.file.as_ref().ok_or(io::ErrorKind::NotConnected)?;
-        #[cfg(target_os = "macos")]
         for entry in &self.entries {
             for (reference, path) in entry.references.iter().zip(&entry.paths) {
                 reference.remember(path);
@@ -465,7 +462,7 @@ mod tests {
         window_cx.run_until_parked();
         view.read_with(window_cx, |view, _| {
             assert_eq!(view.shelf.items.len(), 2);
-            assert_eq!(view.shelf.batch(), [(paths[1].clone(), false)]);
+            assert_eq!(view.shelf.batch_paths(), [(paths[1].clone(), false)]);
             assert_eq!(view.shelf.items[0].path, paths[1]);
             assert_eq!(view.settings.color, 2);
             assert!(view.settings.pinned && view.grid);
@@ -588,7 +585,7 @@ mod tests {
             assert_eq!(cx.windows().len(), 1);
             let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
             assert_eq!(
-                handle.read(cx).unwrap().shelf.batch(),
+                handle.read(cx).unwrap().shelf.batch_paths(),
                 [(files[1].clone(), false)]
             );
         });
@@ -624,7 +621,7 @@ mod tests {
             assert_eq!(cx.windows().len(), 1);
             let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
             let shelf = handle.read(cx).unwrap();
-            let batch = shelf.shelf.batch();
+            let batch = shelf.shelf.batch_paths();
             assert_eq!(batch.len(), 2);
             assert_eq!(
                 batch[0].0.canonicalize().unwrap(),

@@ -36,7 +36,11 @@ pub struct Reference(Arc<OnceLock<Option<Bookmark>>>);
 
 impl From<Option<Bookmark>> for Reference {
     fn from(value: Option<Bookmark>) -> Self {
-        Self(Arc::new(OnceLock::from(value)))
+        if value.is_none() {
+            Self::default()
+        } else {
+            Self(Arc::new(OnceLock::from(value)))
+        }
     }
 }
 
@@ -52,8 +56,11 @@ impl Reference {
     }
 
     pub fn remember(&self, path: &Path) {
-        self.0
-            .get_or_init(|| Bookmark::new(path, &fs::symlink_metadata(path).ok()?));
+        if self.0.get().is_none()
+            && let Ok(meta) = fs::symlink_metadata(path)
+        {
+            self.0.get_or_init(|| Bookmark::new(path, &meta));
+        }
     }
 
     // Update the path only after the candidate matches the original file identity.
@@ -61,7 +68,7 @@ impl Reference {
         match fs::symlink_metadata(&*path) {
             Ok(meta) => {
                 let bookmark = self.0.get_or_init(|| Bookmark::new(path, &meta));
-                if bookmark.as_ref().is_none_or(|b| b.matches(&meta)) {
+                if bookmark.as_ref().is_some_and(|b| b.matches(&meta)) {
                     return Ok(meta);
                 }
             }
@@ -123,23 +130,27 @@ impl Reference {
 
 impl Bookmark {
     fn new(path: &Path, meta: &Metadata) -> Option<Self> {
-        let url = NSURL::from_file_path(path)?;
-        let data = url
-            .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+        let url = NSURL::from_file_path(path);
+        let data = url.as_ref().and_then(|u| {
+            u.bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
                 Create::WithoutImplicitSecurityScope,
                 None,
                 None,
             )
-            .ok()?;
+            .ok()
+        });
         Some(Self {
             inode: meta.ino(),
             device: meta.dev(),
             created: Self::created(meta),
             data: data
-                .base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
-                .to_string(),
+                .map(|d| {
+                    d.base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
+                        .to_string()
+                })
+                .unwrap_or_default(),
             file_url: url
-                .fileReferenceURL()
+                .and_then(|u| u.fileReferenceURL())
                 .and_then(|u| u.absoluteString())
                 .map(|s| s.to_string()),
         })
@@ -150,7 +161,7 @@ impl Bookmark {
     }
 
     fn matches(&self, meta: &Metadata) -> bool {
-        self.inode == meta.ino() && self.created == Self::created(meta)
+        self.device == meta.dev() && self.inode == meta.ino() && self.created == Self::created(meta)
     }
 
     // A path-based bookmark can resolve to a replacement at the old name.

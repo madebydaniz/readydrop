@@ -41,15 +41,21 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     let file = first.path().join("test.txt");
     std::fs::write(&file, "first").unwrap();
     for path in [file.clone(), second.path().to_owned()] {
-        let before = view.read_with(cx, |view, _| view.shelf.batch());
+        let before = view.read_with(cx, |view, _| view.shelf.batch_paths());
         cx.simulate_event(FileDropEvent::Entered {
             position,
             paths: ExternalPaths([path.clone()].into_iter().collect()),
         });
         cx.simulate_event(FileDropEvent::Pending { position });
-        assert_eq!(view.read_with(cx, |view, _| view.shelf.batch()), before);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.shelf.batch_paths()),
+            before
+        );
         cx.simulate_event(FileDropEvent::Exited);
-        assert_eq!(view.read_with(cx, |view, _| view.shelf.batch()), before);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.shelf.batch_paths()),
+            before
+        );
 
         cx.simulate_event(FileDropEvent::Entered {
             position,
@@ -60,7 +66,7 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     assert_eq!(
-        view.read_with(cx, |view, _| view.shelf.batch()),
+        view.read_with(cx, |view, _| view.shelf.batch_paths()),
         [(file.clone(), false), (second.path().to_owned(), true)]
     );
 
@@ -81,12 +87,15 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     cx.simulate_click(point(px(340.), px(27.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.grid));
     assert_eq!(
-        view.read_with(cx, |view, _| view.shelf.batch()),
+        view.read_with(cx, |view, _| view.shelf.batch_paths()),
         [(file, false)]
     );
     cx.simulate_click(point(px(26.), px(27.)), Default::default());
     assert!(!view.read_with(cx, |view, _| view.expanded));
-    assert_eq!(view.read_with(cx, |view, _| view.shelf.batch().len()), 2);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.shelf.batch_paths().len()),
+        2
+    );
 }
 
 #[gpui::test]
@@ -162,7 +171,7 @@ fn pasting_files_and_folders_adds_each_path_once(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-v ctrl-v");
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shelf.batch()),
+        view.read_with(cx, |v, _| v.shelf.batch_paths()),
         [(paths[0].clone(), false), (paths[1].clone(), true)]
     );
 }
@@ -260,7 +269,10 @@ fn open_shelf_follows_a_move_and_put_back_without_adopting_a_replacement(cx: &mu
     cx.executor().advance_clock(Duration::from_secs(6));
     cx.run_until_parked();
     view.read_with(cx, |v, _| {
-        assert_eq!(v.shelf.batch(), [(moved.canonicalize().unwrap(), false)]);
+        assert_eq!(
+            v.shelf.batch_paths(),
+            [(moved.canonicalize().unwrap(), false)]
+        );
         assert_eq!(
             v.available_paths(),
             [other.clone(), moved.canonicalize().unwrap()]
@@ -272,7 +284,10 @@ fn open_shelf_follows_a_move_and_put_back_without_adopting_a_replacement(cx: &mu
     cx.executor().advance_clock(Duration::from_secs(6));
     cx.run_until_parked();
     view.read_with(cx, |v, _| {
-        assert_eq!(v.shelf.batch(), [(original.canonicalize().unwrap(), false)]);
+        assert_eq!(
+            v.shelf.batch_paths(),
+            [(original.canonicalize().unwrap(), false)]
+        );
         assert_eq!(
             v.available_paths(),
             [original.canonicalize().unwrap(), other]
@@ -297,10 +312,12 @@ fn offline_shelf_recovers_in_place_and_never_drags_missing_files(cx: &mut TestAp
             v.shelf.items[0].availability,
             shelf::Availability::Unavailable
         );
-        assert!(v.shelf.batch().is_empty());
+        assert!(v.shelf.batch_paths().is_empty());
     });
     std::fs::write(&path, "back").unwrap();
     cx.executor().advance_clock(Duration::from_secs(6));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert_eq!(v.shelf.batch(), [(path, false)]));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.shelf.batch_paths(), [(path, false)])
+    });
 }

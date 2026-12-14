@@ -4,35 +4,41 @@ use gpui::{
 };
 
 #[derive(Clone)]
-pub struct Batch(std::rc::Rc<FileDragPaths>);
+pub struct Batch(std::rc::Rc<Vec<crate::shelf::Source>>);
 
 impl Batch {
-    pub fn new(paths: impl IntoIterator<Item = (std::path::PathBuf, bool)>) -> Self {
-        Self(std::rc::Rc::new(FileDragPaths::new(paths)))
+    pub fn new(paths: Vec<crate::shelf::Source>) -> Self {
+        Self(std::rc::Rc::new(paths))
     }
-
     pub fn len(&self) -> usize {
-        self.0.entries().len()
+        self.0.len()
     }
-
     pub fn contains(&self, path: &std::path::Path) -> bool {
-        self.0.entries().iter().any(|(entry, _)| entry == path)
+        self.0.iter().any(|entry| entry.path == path)
     }
 
-    fn available(&self, window: &mut Window, cx: &mut App) -> bool {
-        if let Some((path, _)) = self.0.entries().iter().find(|(path, directory)| {
-            !std::fs::metadata(path)
-                .is_ok_and(|m| if *directory { m.is_dir() } else { m.is_file() })
-        }) {
-            super::warn(window, cx, "missing", &path.to_string_lossy());
-            return false;
-        }
-        true
+    fn resolve(&self) -> Result<FileDragPaths, &std::path::Path> {
+        let paths = self
+            .0
+            .iter()
+            .map(|item| {
+                item.resolve()
+                    .map(|p| (p, item.directory))
+                    .ok_or(item.path.as_path())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(FileDragPaths::new(paths))
+    }
+
+    fn payload(&self, window: &mut Window, cx: &mut App) -> Option<FileDragPaths> {
+        self.resolve()
+            .map_err(|path| super::warn(window, cx, "missing", &path.to_string_lossy()))
+            .ok()
     }
 }
 
 struct DragPreview {
-    paths: std::rc::Rc<FileDragPaths>,
+    paths: Batch,
     offset: Point<Pixels>,
 }
 
@@ -47,8 +53,8 @@ impl Render for DragPreview {
             .flex()
             .items_center()
             .justify_center()
-            .when_some(self.paths.entries().last(), |el, (path, directory)| {
-                el.child(preview(path, *directory, side))
+            .when_some(self.paths.0.last(), |el, item| {
+                el.child(preview(&item.path, item.directory, side))
             })
     }
 }
@@ -66,8 +72,8 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                     let paths = batch.clone();
                     window.defer(cx, move |window, cx| {
                         cx.stop_active_drag(window);
-                        if paths.available(window, cx)
-                            && let Err(error) = crate::linux::start_drag(&paths.0, window, cx)
+                        if let Some(paths) = paths.payload(window, cx)
+                            && let Err(error) = crate::linux::start_drag(&paths, window, cx)
                         {
                             super::warn(window, cx, "drag-failed", &error.to_string());
                         }
@@ -78,11 +84,10 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                     let paths = batch.clone();
                     window.defer(cx, move |window, cx| {
                         cx.stop_active_drag(window);
-                        if !paths.available(window, cx) {
+                        let Some(paths) = paths.payload(window, cx) else {
                             return;
-                        }
+                        };
                         let files = paths
-                            .0
                             .entries()
                             .iter()
                             .map(|(path, _)| path.clone())
@@ -99,7 +104,7 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                     });
                 }
                 let preview = cx.new(|_| DragPreview {
-                    paths: batch.0.clone(),
+                    paths: batch.clone(),
                     offset,
                 });
                 // The platform retains the preview when it takes over the drag, even
@@ -128,7 +133,32 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
             return None;
         }
         batch
-            .available(window, cx)
-            .then(|| gpui::ExternalDragPayload::Files((*batch.0).clone()))
+            .payload(window, cx)
+            .map(gpui::ExternalDragPayload::Files)
     })
+}
+
+#[test]
+fn replacing_a_drag_source_between_scan_and_payload_never_transfers_the_replacement() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("A.txt");
+    let b = dir.path().join("B.txt");
+    fs::write(&a, "original").unwrap();
+    let mut shelf = crate::Shelf::default();
+    shelf.add(std::slice::from_ref(&a));
+    shelf.apply_scan(shelf.scan()());
+    let batch = Batch::new(shelf.batch());
+    assert_eq!(batch.len(), 1);
+    fs::rename(&a, &b).unwrap();
+    fs::write(&a, "replacement").unwrap();
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        fs::read_to_string(&batch.resolve().unwrap().entries()[0].0).unwrap(),
+        "original"
+    );
+    #[cfg(not(target_os = "macos"))]
+    assert!(batch.resolve().is_err());
+    fs::remove_file(b).unwrap();
+    assert!(batch.resolve().is_err());
 }

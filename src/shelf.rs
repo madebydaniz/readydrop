@@ -54,8 +54,7 @@ pub enum Availability {
 #[derive(Debug)]
 pub struct Item {
     pub path: PathBuf,
-    #[cfg(target_os = "macos")]
-    pub reference: crate::macos::file_reference::Reference,
+    pub reference: crate::identity::Reference,
     pub directory: bool,
     pub selected: bool,
     pub availability: Availability,
@@ -63,7 +62,34 @@ pub struct Item {
     added: usize,
 }
 
+#[derive(Clone)]
+pub struct Source {
+    pub path: PathBuf,
+    pub directory: bool,
+    pub reference: crate::identity::Reference,
+}
+
+impl Source {
+    pub fn resolve(&self) -> Option<PathBuf> {
+        let (path, meta) = self.reference.scan(self.path.clone())?;
+        (if self.directory {
+            meta.is_dir()
+        } else {
+            meta.is_file()
+        })
+        .then_some(path)
+    }
+}
+
 impl Item {
+    pub fn source(&self) -> Source {
+        Source {
+            path: self.path.clone(),
+            directory: self.directory,
+            reference: self.reference.clone(),
+        }
+    }
+
     pub fn available(&self) -> bool {
         self.availability == Availability::Available
     }
@@ -101,7 +127,6 @@ impl Shelf {
             }
             added.push(Item {
                 path: path.clone(),
-                #[cfg(target_os = "macos")]
                 reference: Default::default(),
                 directory: false,
                 selected: false,
@@ -127,13 +152,9 @@ impl Shelf {
             .map(|i| {
                 let id = i.added;
                 let path = i.path.clone();
-                #[cfg(target_os = "macos")]
                 let reference = i.reference.clone();
                 move || {
-                    #[cfg(target_os = "macos")]
                     let found = reference.scan(path);
-                    #[cfg(not(target_os = "macos"))]
-                    let found = fs::metadata(&path).ok().map(|meta| (path, meta));
                     (
                         id,
                         found.filter(|(_, meta)| meta.is_file() || meta.is_dir()),
@@ -250,12 +271,20 @@ impl Shelf {
         items
     }
 
-    pub fn batch(&self) -> Vec<(PathBuf, bool)> {
+    #[cfg(test)]
+    pub fn batch_paths(&self) -> Vec<(PathBuf, bool)> {
+        self.batch()
+            .into_iter()
+            .map(|s| (s.path, s.directory))
+            .collect()
+    }
+
+    pub fn batch(&self) -> Vec<Source> {
         let all = !self.items.iter().any(|item| item.selected);
         self.items
             .iter()
             .filter(|item| item.available() && (all || item.selected))
-            .map(|item| (item.path.clone(), item.directory))
+            .map(Item::source)
             .collect()
     }
 }
@@ -296,7 +325,7 @@ mod tests {
             0
         );
         assert_eq!(
-            shelf.batch(),
+            shelf.batch_paths(),
             [
                 (first.clone(), false),
                 (second.clone(), false),
@@ -307,11 +336,11 @@ mod tests {
         shelf.items[0].selected = true;
         shelf.items[2].selected = true;
         assert_eq!(
-            shelf.batch(),
+            shelf.batch_paths(),
             [(first.clone(), false), (folder.clone(), true)]
         );
         shelf.remove_selection();
-        assert_eq!(shelf.batch(), [(second.clone(), false)]);
+        assert_eq!(shelf.batch_paths(), [(second.clone(), false)]);
         assert_eq!(fs::read_to_string(first).unwrap(), "one");
         assert_eq!(fs::read_to_string(second).unwrap(), "two");
         assert!(folder.is_dir());
@@ -338,7 +367,7 @@ mod tests {
         add(&mut shelf, &paths[3..]);
         assert_eq!(names(&shelf), ["Other.png", "a.txt", "Beta.txt", "z.png"]);
         assert_eq!(shelf.total_size(), Some(10));
-        assert_eq!(shelf.batch(), [(paths[1].clone(), false)]);
+        assert_eq!(shelf.batch_paths(), [(paths[1].clone(), false)]);
         shelf.remove_selection();
         shelf.sort_by(Sort::Added);
         assert_eq!(names(&shelf), ["z.png", "a.txt", "Other.png"]);
@@ -386,12 +415,12 @@ mod tests {
         let missing = path.join("missing");
         assert_eq!(add(&mut shelf, &[missing.clone(), path.clone()]), 0);
         assert_eq!(shelf.items.len(), 2);
-        assert_eq!(shelf.batch(), [(path, true)]);
+        assert_eq!(shelf.batch_paths(), [(path, true)]);
         shelf.items[0].selected = true;
-        assert!(shelf.batch().is_empty());
+        assert!(shelf.batch_paths().is_empty());
         fs::write(&missing, "test").unwrap();
         assert!(shelf.apply_scan(shelf.scan()()));
-        assert_eq!(shelf.batch(), [(missing, false)]);
+        assert_eq!(shelf.batch_paths(), [(missing, false)]);
         assert_eq!(shelf.items[0].bytes, Some(4));
     }
 
@@ -411,7 +440,7 @@ mod tests {
         assert!(shelf.apply_scan(shelf.scan()()));
         assert_eq!(shelf.items.len(), 1);
         assert!(shelf.items[0].selected);
-        assert_eq!(shelf.batch(), [(new, false)]);
+        assert_eq!(shelf.batch_paths(), [(new, false)]);
     }
 
     #[test]
@@ -423,6 +452,6 @@ mod tests {
         shelf.items.clear();
         shelf.add(&[dir.path().join("different")]);
         assert!(!shelf.apply_scan(stale));
-        assert!(shelf.batch().is_empty());
+        assert!(shelf.batch_paths().is_empty());
     }
 }
