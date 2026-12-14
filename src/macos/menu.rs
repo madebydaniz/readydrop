@@ -47,6 +47,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "copy-paths" => "doc.on.doc",
         "paste" | "clipboard-shelf" => "doc.on.clipboard",
         "clear" => "xmark.circle",
+        "arc-create" | "arc-shelf" => "archivebox",
         "date-added" => "calendar",
         "name-az" => "arrow.up",
         "name-za" => "arrow.down",

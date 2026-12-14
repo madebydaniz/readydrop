@@ -85,6 +85,17 @@ fn bundle((tag, source): Catalog) -> Bundle {
     bundle.set_use_isolating(is_rtl(tag));
     let resource = FluentResource::try_new(source.to_owned()).expect("invalid translation");
     bundle.add_resource(resource).expect("duplicate message");
+    let archive = match tag {
+        "en" => include_str!("../locales/archives.en.ftl"),
+        "de" => include_str!("../locales/archives.de.ftl"),
+        "fa" => include_str!("../locales/archives.fa.ftl"),
+        _ => return bundle,
+    };
+    bundle
+        .add_resource(
+            FluentResource::try_new(archive.to_owned()).expect("invalid archive translations"),
+        )
+        .expect("duplicate archive message");
     bundle
 }
 
@@ -205,6 +216,21 @@ mod tests {
                 let value =
                     lookup(&bundle, key, Some(&args)).unwrap_or_else(|| panic!("{tag}: {key}"));
                 assert!(!value.trim().is_empty(), "{tag}: {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn archive_messages_format_including_rtl_and_fallback() {
+        for language in ["en", "fa", "de", "fr"] {
+            let strings = Language::new(language);
+            for line in include_str!("../locales/archives.en.ftl").lines() {
+                let key = line.split_once(" = ").unwrap().0;
+                let value = strings.translate(key, None);
+                assert_ne!(value, key);
+                if matches!(language, "fa" | "de") {
+                    assert!(lookup(strings.translations.as_ref().unwrap(), key, None).is_some());
+                }
             }
         }
     }

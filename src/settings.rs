@@ -104,6 +104,10 @@ impl ShelfWindow {
         self.title_task = None;
         if self.shelf.items.is_empty() {
             self.scan_task = None;
+            if let Some(job) = &self.running {
+                job.cancel();
+            }
+            self.retry = None;
         }
         self.title = if self.settings.name.is_empty() {
             #[cfg(local_model)]

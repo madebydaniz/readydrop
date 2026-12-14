@@ -42,6 +42,7 @@ pub(super) fn capture(binding: Binding, cx: &mut App) -> bool {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
+    Archives,
     Activation,
     Interaction,
     General,
@@ -53,12 +54,14 @@ impl Page {
             Self::Activation => "activation",
             Self::Interaction => "interactions",
             Self::General => "general",
+            Self::Archives => "archives",
         }
     }
 }
 
 struct Preferences {
     page: Page,
+    archives: Option<Entity<crate::archive::ui::Panel>>,
     hint: Option<hint::Hint>,
     login: Option<bool>,
     focus: FocusHandle,
@@ -233,6 +236,7 @@ impl Preferences {
         .detach();
         Self {
             page: Page::Activation,
+            archives: None,
             hint: None,
             login: None,
             focus,
@@ -472,6 +476,7 @@ impl Preferences {
                 Page::Activation => self.activation(dark, cx),
                 Page::Interaction => self.interactions(dark, cx),
                 Page::General => self.general(dark, cx),
+                Page::Archives => div().child(self.archives.clone().unwrap()),
             })
     }
 
@@ -516,7 +521,8 @@ impl Preferences {
             .child(div().children([
                 (Page::Activation, CURSOR, 0x2bbe50),
                 (Page::Interaction, "M12 2v20M9 5H3v14h6m6 0h6V5h-6M6 12h2m8-1 2 3",0xb54ce1),
-                (Page::General, "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",0x96969c)
+                (Page::General, "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",0x96969c),
+                (Page::Archives,"M3 4h18v5H3zM5 9v11h14V9M10 13h4",0xed9727)
             ].into_iter().enumerate().map(|(i,(page,path,color))| {
                 row().id(("page",i)).aria_label(tr(page.title()))
                     .gap(px(6.)).px(px(6.)).min_h(px(32.)).rounded(px(8.))
@@ -529,6 +535,7 @@ impl Preferences {
                     .on_click(cx.listener(move |this,_,_,cx| {
                         this.hint = None;
                         this.page = page;
+                        this.archives=(page==Page::Archives).then(||cx.new(crate::archive::ui::Panel::defaults));
                         if page == Page::General { this.login = super::login::enabled(); }
                         cx.notify();
                     }))

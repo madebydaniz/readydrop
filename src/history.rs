@@ -68,6 +68,10 @@ pub struct SavedShelf {
     #[serde(default)]
     pub overrides: Option<crate::macos::interaction::Overrides>,
     pub settings: Settings,
+    #[serde(default)]
+    pub archive: crate::archive::Overrides,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<crate::archive::Retry>,
     pub sort: Sort,
     pub grid: bool,
     pub closed_at: u64,
@@ -125,6 +129,8 @@ impl SavedShelf {
             #[cfg(target_os = "macos")]
             overrides: Some(view.overrides),
             settings: view.settings.clone(),
+            archive: view.archive.clone(),
+            retry: view.retry.clone(),
             sort: view.shelf.sort,
             grid: view.grid,
             closed_at: SystemTime::now()
@@ -285,6 +291,20 @@ pub fn install(cx: &mut App, file: PathBuf) {
         report(cx, err);
         History::default()
     });
+    let partials: Vec<_> = history
+        .open
+        .values()
+        .chain(&history.entries)
+        .filter_map(|s| s.retry.as_ref().map(|r| r.partial.clone()))
+        .collect();
+    if !partials.is_empty() {
+        cx.background_spawn(async move {
+            for p in partials {
+                p.clean();
+            }
+        })
+        .detach();
+    }
     cx.set_global(history);
     cx.on_app_quit(|cx| {
         let open: Vec<_> = cx
@@ -292,6 +312,9 @@ pub fn install(cx: &mut App, file: PathBuf) {
             .into_iter()
             .filter_map(|w| {
                 let view = w.downcast::<ShelfWindow>()?.read(cx).ok()?;
+                if let Some(progress) = &view.running {
+                    progress.cancel();
+                }
                 Some(SavedShelf::capture(view))
             })
             .collect();
@@ -353,11 +376,13 @@ fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
     crate::macos::menu::refresh_history(cx);
 }
 
-pub fn recover(cx: &mut App) {
+pub fn recover(cx: &mut App) -> bool {
     let shelves: Vec<_> = cx.global::<History>().open.values().cloned().collect();
+    let recovered = !shelves.is_empty();
     for saved in shelves {
         crate::open_window(cx, Some((*saved).clone()), None, false);
     }
+    recovered
 }
 
 pub fn changed(view: &mut ShelfWindow, cx: &mut gpui::Context<ShelfWindow>) {
@@ -387,15 +412,34 @@ pub fn checkpoint(view: &ShelfWindow, cx: &mut App) {
         }
         return;
     }
+    if let Some(write) = snapshot(view, cx) {
+        cx.spawn(async move |cx| {
+            if let Err(e) = write.await {
+                cx.update(|cx| report(cx, e));
+            }
+        })
+        .detach();
+    }
+}
+
+pub fn snapshot(view: &ShelfWindow, cx: &mut App) -> Option<gpui::Task<io::Result<()>>> {
+    let history = cx.global_mut::<History>();
+    if history.quitting || history.file.is_none() || view.shelf.items.is_empty() {
+        return None;
+    }
     let mut shelf = SavedShelf::capture(view);
     shelf.open = true;
-    update(cx, |h| {
-        h.open.insert(shelf.id, Arc::new(shelf));
-    });
+    history.open.insert(shelf.id, Arc::new(shelf));
+    history.revision += 1;
+    let snapshot = history.clone();
+    Some(cx.background_spawn(async move { snapshot.save() }))
 }
 
 pub fn closed(view: &mut ShelfWindow, cx: &mut App) {
     view.autosave = None;
+    if let Some(progress) = view.running.take() {
+        progress.cancel();
+    }
     if cx.has_global::<History>() {
         update(cx, |history| history.finish(SavedShelf::capture(view)));
     }

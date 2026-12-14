@@ -137,6 +137,8 @@ fn motion(ms: u64) -> Animation {
 
 #[derive(Clone, Copy)]
 enum ShelfAction {
+    Archive,
+    ArchiveSettings,
     Review,
     Paste,
     Clear,
@@ -152,6 +154,7 @@ enum ShelfAction {
 impl ShelfAction {
     fn icon_path(self) -> &'static str {
         match self {
+            Self::Archive | Self::ArchiveSettings => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
             Self::Review => GRID,
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
             Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
@@ -176,15 +179,21 @@ impl ShelfAction {
             return Sort::OPTIONS
                 .into_iter()
                 .map(|(sort, label)| (Self::Sort(sort), label))
+                .chain([
+                    (Self::Archive, "arc-create"),
+                    (Self::ArchiveSettings, "arc-shelf"),
+                ])
                 .collect();
         }
         [
             (Self::Review, "review"),
             (Self::Paste, "paste"),
             (Self::Clear, "clear"),
+            (Self::Archive, "arc-create"),
+            (Self::ArchiveSettings, "arc-shelf"),
         ]
         .into_iter()
-        .filter(move |(action, _)| !empty || matches!(action, Self::Paste))
+        .filter(move |(action, _)| !empty || matches!(action, Self::Paste | Self::ArchiveSettings))
         .collect()
     }
 }
@@ -208,6 +217,9 @@ impl Render for MissingTooltip {
 struct ShelfWindow {
     shelf: Shelf,
     history_id: uuid::Uuid,
+    archive: archive::Overrides,
+    retry: Option<archive::Retry>,
+    running: Option<archive::Progress>,
     autosave: Option<gpui::Task<()>>,
     scan_task: Option<gpui::Task<()>>,
     settings: Settings,
@@ -260,6 +272,9 @@ impl ShelfWindow {
         Self {
             shelf: Shelf::default(),
             history_id: uuid::Uuid::new_v4(),
+            archive: Default::default(),
+            retry: None,
+            running: None,
             autosave: None,
             scan_task: None,
             settings: Settings::default(),
@@ -286,6 +301,8 @@ impl ShelfWindow {
 
     fn restore(&mut self, saved: history::SavedShelf, window: &mut Window, cx: &mut Context<Self>) {
         self.history_id = saved.id;
+        self.archive = saved.archive;
+        self.retry = saved.retry;
         self.grid = saved.grid;
         self.shelf.add(&saved.paths);
         for (item, reference) in self.shelf.items.iter_mut().zip(saved.references) {
@@ -364,6 +381,12 @@ impl ShelfWindow {
                 }
                 self.shelf.sort_by(sort);
             }
+            ShelfAction::Archive | ShelfAction::ArchiveSettings => archive::ui::open(
+                window,
+                matches!(action, ShelfAction::ArchiveSettings),
+                false,
+                cx,
+            ),
             ShelfAction::Review => self.toggle(window, cx),
             ShelfAction::Paste => {
                 #[cfg(target_os = "linux")]
@@ -635,12 +658,31 @@ impl ShelfWindow {
             .find(|i| i.available())
             .or_else(|| items.last())
         {
-            let panel = panel.child(
-                popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
-                    .absolute()
-                    .right(px(7.))
-                    .top(px(7.)),
-            );
+            let panel = panel
+                .when(self.retry.is_some() && self.running.is_none(), |s| {
+                    s.child(
+                        target("retry-archive")
+                            .absolute()
+                            .top(px(13.))
+                            .px_2()
+                            .py_1()
+                            .rounded_full()
+                            .bg(rgb(BLUE))
+                            .text_color(rgb(0xffffff))
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .child(tr("arc-retry"))
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                archive::ui::open(window, false, true, cx)
+                            })),
+                    )
+                })
+                .child(
+                    popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
+                        .absolute()
+                        .right(px(7.))
+                        .top(px(7.)),
+                );
             if self.outgoing.is_some() {
                 return panel.child(div().absolute().top(px(50.)).child(blurred(item, 86.)));
             }
@@ -1271,10 +1313,10 @@ fn main() -> io::Result<()> {
         history::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
-        history::recover(cx);
+        let _recovered = history::recover(cx);
         #[cfg(not(target_os = "macos"))]
         {
-            if cx.windows().is_empty() {
+            if !_recovered {
                 open_shelf(cx);
             }
             cx.activate(true);

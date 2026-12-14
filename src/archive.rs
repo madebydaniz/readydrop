@@ -1,4 +1,5 @@
 mod plan;
+pub mod ui;
 mod writer;
 
 use crate::i18n::tr;
@@ -108,6 +109,15 @@ pub struct Overrides {
     exclusions: Option<Exclusions>,
 }
 impl Overrides {
+    fn from_options(v: Options) -> Self {
+        Self {
+            format: Some(v.format),
+            compression: Some(v.compression),
+            protection: Some(v.protection),
+            encrypt_names: Some(v.encrypt_names),
+            exclusions: Some(v.exclusions),
+        }
+    }
     fn apply(&self, mut base: Options) -> Options {
         if let Some(v) = self.format {
             base.format = v;
@@ -135,6 +145,15 @@ impl Overrides {
             self.exclusions.clone_from(&patch.exclusions);
         }
     }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Retry {
+    options: Options,
+    output: PathBuf,
+    sources: Vec<PathBuf>,
+    include: std::collections::HashSet<PathBuf>,
+    pub partial: writer::Partial,
 }
 
 pub struct Defaults {
