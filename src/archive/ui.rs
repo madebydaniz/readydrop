@@ -210,11 +210,6 @@ impl Panel {
             .collect();
         panel.shelf = view.archive.clone();
         let first = panel.sources.first();
-        panel.folder = first
-            .and_then(|s| s.path.parent())
-            .map(Path::to_owned)
-            .or_else(dirs::download_dir)
-            .unwrap_or_default();
         let name = if panel.sources.len() == 1 && view.settings.name.is_empty() {
             first
                 .and_then(|s| s.path.file_stem())
@@ -246,6 +241,12 @@ impl Panel {
                 }
             }
             panel.message = Some(tr("arc-interrupted"));
+        } else if mode == Mode::Create {
+            panel.folder = dirs::desktop_dir()
+                .filter(|dir| dir.is_dir())
+                .or_else(|| first.and_then(|s| s.path.parent()).map(Path::to_owned))
+                .or_else(dirs::download_dir)
+                .unwrap_or_default();
         }
         let entity = owner.entity(cx).unwrap();
         if mode == Mode::Create {
@@ -714,6 +715,34 @@ impl Panel {
     }
 }
 
+#[cfg(test)]
+#[gpui::test]
+fn new_archive_uses_desktop_and_keeps_a_chosen_destination(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("notes.txt");
+    std::fs::write(&input, "data").unwrap();
+    let owner = cx.add_window(ShelfWindow::new);
+    owner.update(cx, |s, _, _| s.shelf.add(&[input])).unwrap();
+    let (panel, window) =
+        cx.add_window_view(|w, cx| Panel::for_shelf(owner, Mode::Create, false, w, cx));
+    window.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            let desktop = dirs::desktop_dir().filter(|path| path.is_dir());
+            let expected = desktop.as_deref().unwrap_or(dir.path());
+            assert_eq!(p.output(&p.options(cx)), expected.join("notes.zip"));
+            p.folder = dir.path().join("Chosen");
+            p.change(
+                Overrides {
+                    format: Some(Format::SevenZip),
+                    ..Default::default()
+                },
+                cx,
+            );
+            assert_eq!(p.output(&p.options(cx)), dir.path().join("Chosen/notes.7z"));
+        });
+    });
+}
+
 #[cfg(all(test, not(target_os = "macos")))]
 #[gpui::test]
 fn app_settings_open_independently_of_the_archive_window(cx: &mut gpui::TestAppContext) {
@@ -891,7 +920,8 @@ fn shelf_panels_keep_app_defaults_read_only(cx: &mut gpui::TestAppContext) {
 
 #[cfg(test)]
 impl Panel {
-    pub(super) fn check_retry(&self, moved: &Path, cx: &App) {
+    pub(super) fn check_retry(&self, moved: &Path, output: &Path, cx: &App) {
+        assert_eq!(self.output(&self.options(cx)), output);
         assert_eq!(self.sources.len(), 1);
         assert_eq!(self.options(cx).protection, Protection::Ask);
         assert_eq!(self.options(cx).compression, Compression::Balanced);

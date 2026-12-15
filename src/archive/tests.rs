@@ -827,7 +827,7 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
             .into_iter()
             .find_map(|w| w.downcast::<ui::Panel>())
             .unwrap();
-        panel.read(c).unwrap().check_retry(&moved, c);
+        panel.read(c).unwrap().check_retry(&moved, &output, c);
     });
     assert!(!output.exists());
     assert!(fs::read_dir(dir.path()).unwrap().all(|e| {
