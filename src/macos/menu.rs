@@ -1,3 +1,6 @@
+mod shelf;
+pub use shelf::popup;
+
 use block2::StackBlock;
 use gpui::{App, Bounds, Context, Global, Pixels, Window};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel};
@@ -10,7 +13,7 @@ use objc2_foundation::{
     NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::{Shelf, ShelfAction, ShelfWindow, Sort, history, i18n::tr, open_shelf};
+use crate::{ShelfAction, ShelfWindow, history, i18n::tr, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -19,6 +22,11 @@ define_class!(
     struct ReadyDropMenuTarget;
 
     impl ReadyDropMenuTarget {
+        #[unsafe(method(readyDropColor:))]
+        fn color(&self, button: &objc2_app_kit::NSButton) {
+            (self.ivars())(button.tag() as usize);
+        }
+
         #[unsafe(method(readyDropSelect:))]
         fn select(&self, item: &NSMenuItem) {
             (self.ivars())(item.tag() as usize);
@@ -29,6 +37,23 @@ define_class!(
 fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     if key == "new-shelf" {
         return Some(status_icon());
+    }
+    let bundle = match key {
+        "reveal" => Some("com.apple.finder"),
+        "menu-mail" => Some("com.apple.mail"),
+        "menu-airdrop" => Some("com.apple.AirDrop"),
+        _ => None,
+    };
+    if let Some(id) = bundle {
+        let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+        if let Some(path) = workspace
+            .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+            .and_then(|url| url.path())
+        {
+            let icon = workspace.iconForFile(&path);
+            icon.setSize(NSSize::new(16., 16.));
+            return Some(icon);
+        }
     }
     if !objc2::available!(macos = 11.0) {
         return None;
@@ -46,7 +71,21 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "quick-look" => "eye",
         "copy-paths" => "doc.on.doc",
         "paste" | "clipboard-shelf" => "doc.on.clipboard",
-        "clear" => "xmark.circle",
+        "clear" => "delete.left",
+        "menu-mail" => "envelope.fill",
+        "menu-airdrop" => "airplayaudio",
+        "menu-copy" => "doc.on.doc",
+        "menu-copy-to" => "arrow.right.circle.fill",
+        "menu-move-to" => "arrow.right.circle",
+        "menu-all" => "ellipsis",
+        "sort-by" => "arrow.up.arrow.down",
+        "snap-edge" => "rectangle.lefthalf.inset.filled",
+        "menu-customize" => "slider.horizontal.3",
+        "menu-rename" | "menu-rename-files" => "pencil",
+        "keep-space" => "rectangle.3.offgrid",
+        "menu-text" => "doc.text",
+        "menu-info" => "info.circle.fill",
+        "menu-trash" => "trash",
         "arc-create" | "arc-shelf" => "archivebox",
         "date-added" => "calendar",
         "name-az" => "arrow.up",
@@ -501,6 +540,24 @@ pub(super) fn choose<T: Copy + PartialEq + 'static>(
     window: &Window,
     cx: &App,
 ) {
+    choose_value(
+        choices,
+        selected,
+        move |v, cx| {
+            super::activation::Activation::edit(cx, |prefs| apply(prefs, v));
+        },
+        window,
+        cx,
+    );
+}
+
+pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
+    choices: &'static [(T, &'static str)],
+    selected: T,
+    apply: impl Fn(T, &mut App) + Clone + 'static,
+    window: &Window,
+    cx: &App,
+) {
     let Some(view) = super::view(window) else {
         return;
     };
@@ -509,9 +566,10 @@ pub(super) fn choose<T: Copy + PartialEq + 'static>(
     let labels = choices.iter().map(|(_, key)| *key);
     let (menu, target) = menu(view.mtm(), MenuKind::Settings, labels, move |index| {
         let value = choices[index].0;
+        let apply = apply.clone();
         app.spawn(async move |cx| {
             let _ = cx.update(|window, cx| {
-                super::activation::Activation::edit(cx, |prefs| apply(prefs, value));
+                apply(value, cx);
                 window.refresh();
             });
         })
@@ -563,79 +621,6 @@ pub(super) fn file_menu() -> Vec<(ShelfAction, &'static str)> {
         (ShelfAction::CopyPaths, "copy-paths"),
     ]);
     actions
-}
-
-pub fn popup(
-    shelf: &Shelf,
-    expanded: bool,
-    button: Bounds<Pixels>,
-    window: &Window,
-    cx: &mut Context<ShelfWindow>,
-) -> bool {
-    let Some(view) = super::view(window) else {
-        return false;
-    };
-    let view = view.retain();
-    let app = window.to_async(cx);
-    let this = cx.weak_entity();
-    let choices = if !expanded && shelf.items.iter().any(|item| item.available()) {
-        file_menu()
-    } else {
-        ShelfAction::menu(shelf.items.is_empty(), expanded)
-    };
-    let labels: Vec<_> = choices.iter().map(|(_, label)| *label).collect();
-    let nested: Vec<_> = labels
-        .iter()
-        .enumerate()
-        .filter_map(|(i, label)| {
-            (!expanded
-                && !shelf.items.is_empty()
-                && super::interaction::Interaction::get(cx)?.in_submenu(label))
-            .then_some(i)
-        })
-        .collect();
-    let (menu, target) = menu(view.mtm(), MenuKind::Actions, labels, move |index| {
-        if let Some(&(action, _)) = choices.get(index) {
-            let this = this.clone();
-            app.spawn(async move |cx| {
-                let _ = cx.update(|window, cx| {
-                    let _ = this.update(cx, |shelf, cx| shelf.perform(action, window, cx));
-                });
-            })
-            .detach();
-        }
-    });
-    if expanded {
-        if let Some((index, _)) = Sort::OPTIONS
-            .iter()
-            .enumerate()
-            .find(|(_, (sort, _))| *sort == shelf.sort)
-            && let Some(item) = menu.itemAtIndex(index as isize)
-        {
-            item.setState(1);
-        }
-        if objc2::available!(macos = 14.0) {
-            let title =
-                NSMenuItem::sectionHeaderWithTitle(&NSString::from_str(&tr("sort-by")), view.mtm());
-            menu.insertItem_atIndex(&title, 0);
-        }
-    }
-    if !nested.is_empty() {
-        let submenu = new_menu(view.mtm());
-        for index in nested.into_iter().rev() {
-            if let Some(item) = menu.itemAtIndex(index as isize) {
-                menu.removeItem(&item);
-                submenu.insertItem_atIndex(&item, 0);
-            }
-        }
-        let more = NSMenuItem::new(view.mtm());
-        more.setTitle(&NSString::from_str(&tr("more-actions")));
-        more.setSubmenu(Some(&submenu));
-        menu.addItem(&more);
-    }
-    let anchor = gpui::point(button.center().x, button.bottom() + gpui::px(4.));
-    show_popup(view, menu, target, anchor, None, cx);
-    true
 }
 
 #[cfg(test)]
@@ -691,6 +676,21 @@ mod tests {
                 "history",
                 "all-shelves",
                 "clear-history",
+                "menu-mail",
+                "menu-airdrop",
+                "menu-copy",
+                "menu-copy-to",
+                "menu-move-to",
+                "menu-all",
+                "menu-customize",
+                "menu-rename",
+                "menu-rename-files",
+                "menu-info",
+                "menu-text",
+                "menu-trash",
+                "sort-by",
+                "snap-edge",
+                "keep-space",
             ]) {
                 assert!(super::menu_symbol(key).is_some(), "{key}");
             }

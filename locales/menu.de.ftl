@@ -1,0 +1,15 @@
+menu-mail = Mail
+menu-airdrop = AirDrop
+menu-copy = { $count } Dateien kopieren
+menu-copy-one = 1 Datei kopieren
+menu-copy-to = Kopieren zu …
+menu-move-to = Bewegen zu …
+menu-all = Alle Aktionen
+menu-customize = Ablage anpassen
+menu-rename = Name ändern …
+menu-text-actions = Textaktionen
+menu-text = Textinhalt kopieren
+menu-general = Allgemeine Aktionen
+menu-info = Weitere Infos
+menu-rename-files = Dateien umbenennen …
+menu-trash = In den Papierkorb legen

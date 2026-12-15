@@ -252,7 +252,7 @@ impl Panel {
             }
             return;
         }
-        if self.busy() || matches!(self.phase, Phase::Done(..)) {
+        if self.busy() {
             return;
         }
         if k.key == "tab" {

@@ -224,6 +224,7 @@ struct ShelfWindow {
     shelf: Shelf,
     history_id: uuid::Uuid,
     archive: archive::Overrides,
+    archive_panel: Option<gpui::Entity<archive::ui::Panel>>,
     retry: Option<archive::Retry>,
     running: Option<archive::Progress>,
     autosave: Option<gpui::Task<()>>,
@@ -258,6 +259,7 @@ impl ShelfWindow {
         cx.observe_window_activation(window, |this, window, cx| {
             #[cfg(target_os = "macos")]
             if !window.is_window_active()
+                && this.archive_panel.is_none()
                 && this.expanded
                 && this.outgoing.is_none()
                 && !this
@@ -279,6 +281,7 @@ impl ShelfWindow {
             shelf: Shelf::default(),
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
+            archive_panel: None,
             retry: None,
             running: None,
             autosave: None,
@@ -440,7 +443,7 @@ impl ShelfWindow {
 
     fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if macos::menu::popup(&self.shelf, self.expanded, _button, _window, cx) {
+        if macos::menu::popup(self, _button, _window, cx) {
             return;
         }
         self.all_shelves = false;
@@ -595,7 +598,10 @@ impl ShelfWindow {
         for item in &mut self.shelf.items {
             item.selected = false;
         }
-        let size = panel_size(self.expanded);
+        self.resize_panel(panel_size(self.expanded), window, cx);
+    }
+
+    fn resize_panel(&mut self, size: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         {
             self.transition = macos::Transition::new(window, size, false);
@@ -1057,6 +1063,16 @@ impl Render for ShelfWindow {
         let previous = macos::Transition::previous_opacity(&mut self.transition, _window, cx);
         #[cfg(not(target_os = "macos"))]
         let previous: Option<f32> = None;
+        if let Some(panel) = &self.archive_panel {
+            return div()
+                .id("archive-shelf")
+                .size_full()
+                .rounded(px(RADIUS))
+                .overflow_hidden()
+                .border_1()
+                .border_color(rgba(0x0000002a))
+                .child(panel.clone());
+        }
         div()
             .id("shelf")
             .track_focus(&self.focus)

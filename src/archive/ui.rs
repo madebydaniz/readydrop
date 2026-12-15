@@ -41,11 +41,57 @@ impl Form {
         Ok(value)
     }
 }
+#[derive(Clone, Copy, PartialEq, Default)]
+enum ShowIn {
+    #[default]
+    FileManager,
+    Current,
+    New,
+}
+
+impl ShowIn {
+    const CHOICES: [(Self, &'static str); 3] = [
+        (
+            Self::FileManager,
+            if cfg!(target_os = "macos") {
+                "arc-finder"
+            } else {
+                "arc-file-manager"
+            },
+        ),
+        (Self::Current, "arc-current"),
+        (Self::New, "arc-new"),
+    ];
+
+    fn present(
+        self,
+        output: PathBuf,
+        view: &mut ShelfWindow,
+        window: &mut Window,
+        cx: &mut Context<ShelfWindow>,
+    ) {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::FileManager => crate::macos::interaction::reveal(vec![output], cx),
+            #[cfg(not(target_os = "macos"))]
+            Self::FileManager => cx.defer(move |cx| cx.reveal_path(&output)),
+            Self::Current => view.collect(&[output], window, cx),
+            Self::New => cx.defer(move |cx| {
+                crate::open_window(
+                    cx,
+                    None,
+                    Some(gpui::ExternalPaths([output].into_iter().collect())),
+                    false,
+                )
+            }),
+        }
+    }
+}
+
 enum Phase {
     Idle,
     Preparing,
     Writing(PathBuf),
-    Done(u64, PathBuf),
     Failed,
 }
 pub struct Panel {
@@ -73,7 +119,7 @@ pub struct Panel {
     phase: Phase,
     version: u64,
     detail: usize,
-    shown_path: Option<usize>,
+    show_in: ShowIn,
     contents: bool,
     vault_busy: bool,
 }
@@ -82,16 +128,39 @@ pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<Shelf
     let Some(owner) = window.window_handle().downcast::<ShelfWindow>() else {
         return;
     };
-    let mode = if settings { Mode::Shelf } else { Mode::Create };
-    open_panel(mode, Some(owner), retry, cx);
+    if settings {
+        open_panel(Mode::Shelf, Some(owner), cx);
+        return;
+    }
+    let shelf = cx.entity();
+    window.defer(cx, move |w, cx| {
+        if shelf.read(cx).archive_panel.is_some() || shelf.read(cx).running.is_some() {
+            return;
+        }
+        let panel = cx.new(|cx| Panel::for_shelf(owner, Mode::Create, retry, w, cx));
+        shelf.update(cx, |view, cx| {
+            let mut size = panel.read(cx).size(cx);
+            view.resize_panel(size, w, cx);
+            cx.observe_in(&panel, w, move |view, panel, w, cx| {
+                let next = panel.read(cx).size(cx);
+                if size != next && view.archive_panel.as_ref() == Some(&panel) {
+                    size = next;
+                    view.resize_panel(next, w, cx);
+                }
+            })
+            .detach();
+            view.archive_panel = Some(panel);
+            cx.notify();
+        });
+    });
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn open_settings(cx: &mut App) {
-    open_panel(Mode::App, None, false, cx);
+    open_panel(Mode::App, None, cx);
 }
 
-fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, retry: bool, cx: &mut App) {
+fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, cx: &mut App) {
     cx.defer(move |cx| {
         if let Some(active) = cx
             .windows()
@@ -118,7 +187,7 @@ fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, retry: bool,
             },
             move |window, cx| {
                 cx.new(|cx| match owner {
-                    Some(owner) => Panel::for_shelf(owner, mode, retry, window, cx),
+                    Some(owner) => Panel::for_shelf(owner, mode, false, window, cx),
                     None => {
                         let panel = Panel::defaults(cx);
                         window.set_window_title(&format!("ReadyDrop — {}", tr("arc-app-title")));
@@ -175,7 +244,7 @@ impl Panel {
             phase: Phase::Idle,
             version: 0,
             detail: 0,
-            shown_path: None,
+            show_in: ShowIn::default(),
             contents: false,
             vault_busy: false,
         }
@@ -189,17 +258,17 @@ impl Panel {
     ) -> Self {
         let mut panel = Self::defaults(cx);
         window.focus(&panel.focus, cx);
-        window.set_window_title(&tr(if mode == Mode::Shelf {
-            "arc-shelf-title"
-        } else {
-            "arc-create-title"
-        }));
         panel.mode = mode;
         panel.owner = Some(owner);
-        let Ok(view) = owner.read(cx) else {
+        let inline = window.root::<ShelfWindow>().flatten();
+        if mode == Mode::Shelf {
+            window.set_window_title(&tr("arc-shelf-title"));
+        }
+        let Some(entity) = inline.or_else(|| owner.entity(cx).ok()) else {
             crate::close_panel(window, cx);
             return panel;
         };
+        let view = entity.read(cx);
         let selected = view.shelf.selection_count() > 0;
         panel.sources = view
             .shelf
@@ -229,7 +298,6 @@ impl Panel {
                 .unwrap_or_default()
                 .to_owned()
                 .into();
-            panel.folder = request.output.parent().unwrap_or(Path::new("")).into();
             match request.restore(&view.shelf) {
                 Ok((sources, include)) => {
                     panel.sources = sources;
@@ -241,42 +309,36 @@ impl Panel {
                 }
             }
             panel.message = Some(tr("arc-interrupted"));
-        } else if mode == Mode::Create {
-            panel.folder = dirs::desktop_dir()
-                .filter(|dir| dir.is_dir())
-                .or_else(|| first.and_then(|s| s.path.parent()).map(Path::to_owned))
-                .or_else(dirs::download_dir)
-                .unwrap_or_default();
         }
-        let entity = owner.entity(cx).unwrap();
         if mode == Mode::Create {
             cx.observe(&entity, |this, shelf, cx| {
                 let overrides = &shelf.read(cx).archive;
-                if !this.use_app_defaults && this.shelf != *overrides && this.can_refresh() {
+                if !this.use_app_defaults && this.shelf != *overrides && !this.busy() {
                     this.shelf.clone_from(overrides);
                     this.refresh_inherited(cx);
                 }
             })
             .detach();
         }
-        cx.observe_release_in(&entity, window, |this, _, w, cx| {
-            this.drag = None;
-            this.progress.cancel();
-            crate::close_panel(w, cx);
-        })
-        .detach();
+        if mode == Mode::Shelf {
+            cx.observe_release_in(&entity, window, |this, _, w, cx| {
+                this.drag = None;
+                crate::close_panel(w, cx);
+            })
+            .detach();
+            let weak = cx.weak_entity();
+            window.on_window_should_close(cx, move |w, cx| {
+                let _ = weak.update(cx, |this, cx| this.close(w, cx));
+                false
+            });
+        }
         cx.on_release(|this, _| this.progress.cancel()).detach();
         cx.observe_global::<Defaults>(|this, cx| {
-            if this.can_refresh() {
+            if !this.busy() {
                 this.refresh_inherited(cx);
             }
         })
         .detach();
-        let weak = cx.weak_entity();
-        window.on_window_should_close(cx, move |w, cx| {
-            let _ = weak.update(cx, |this, cx| this.close(w, cx));
-            false
-        });
         panel.prepare(cx);
         panel
     }
@@ -284,8 +346,19 @@ impl Panel {
     fn busy(&self) -> bool {
         matches!(self.phase, Phase::Writing(_))
     }
-    fn can_refresh(&self) -> bool {
-        !self.busy() && !matches!(self.phase, Phase::Done(..))
+    fn size(&self, cx: &App) -> gpui::Size<gpui::Pixels> {
+        if self.busy() {
+            return size(px(410.), px(234.));
+        }
+        if self.expanded {
+            return size(px(484.), px(576.));
+        }
+        let options = self.options(cx);
+        let manual = options.protection == Protection::Ask;
+        let note =
+            self.error.is_some() || self.message.is_some() || self.invalid(&options, cx).is_some();
+        let height = 288. + if manual { 42. } else { 0. } + if note { 42. } else { 0. };
+        size(px(410.), px(height))
     }
 
     fn refresh_inherited(&mut self, cx: &mut Context<Self>) {
@@ -332,19 +405,20 @@ impl Panel {
         self.drag = None;
         self.prepare(cx);
     }
-    fn output(&self, options: &Options) -> PathBuf {
-        self.folder.join(format!(
-            "{}.{}",
-            basename(&self.name),
-            options.format.extension()
-        ))
+    fn output(&self, options: &Options) -> Option<PathBuf> {
+        self.folder.is_absolute().then(|| {
+            self.folder.join(format!(
+                "{}.{}",
+                basename(&self.name),
+                options.format.extension()
+            ))
+        })
     }
     fn prepare(&mut self, cx: &mut Context<Self>) {
         self.progress.cancel();
         self.version += 1;
         self.plan = None;
         self.detail = 0;
-        self.shown_path = None;
         self.contents = false;
         self.phase = Phase::Idle;
         if self.mode != Mode::Create {
@@ -379,7 +453,7 @@ impl Panel {
                         &mut sources,
                         &options.exclusions,
                         &mut include,
-                        &output,
+                        output.as_deref().unwrap_or(Path::new("")),
                         &progress,
                     )
                     .map(|plan| (plan.validate(&options).is_err(), plan, sources, include))
@@ -546,10 +620,7 @@ impl Panel {
             return Some(message);
         }
         let stem = basename(&self.name);
-        if stem.is_empty()
-            || stem.contains(['/', '\\', ':'])
-            || stem.chars().any(char::is_control)
-            || !self.folder.is_absolute()
+        if stem.is_empty() || stem.contains(['/', '\\', ':']) || stem.chars().any(char::is_control)
         {
             return Some(tr("arc-invalid-name"));
         }
@@ -558,19 +629,23 @@ impl Panel {
         }
         self.plan.as_ref().and_then(|p| p.validate(options).err())
     }
-    fn start(&mut self, cx: &mut Context<Self>) {
+    fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
         let options = self.options(cx);
         if !matches!(self.phase, Phase::Idle) || self.invalid(&options, cx).is_some() {
             return;
         }
-        let (Some(owner), Some(plan)) = (self.owner, self.plan.clone()) else {
+        let (Some(owner), Some(plan), Some(output), Some(shelf)) = (
+            self.owner,
+            self.plan.clone(),
+            self.output(&options),
+            window.root::<ShelfWindow>().flatten(),
+        ) else {
             return;
         };
         let supplied = if options.protection == Protection::Ask {
             match self.form.take() {
                 Ok(pw) => Some(pw),
                 Err(e) => {
-                    self.expanded = true;
                     self.field = Some(if self.form.password.is_empty() {
                         Field::Password
                     } else {
@@ -585,14 +660,14 @@ impl Panel {
         } else {
             None
         };
-        let output = self.output(&options);
+        let show_in = self.show_in;
         self.error = None;
         self.message = None;
         self.field = None;
         self.progress = Progress::default();
         self.phase = Phase::Writing(output.clone());
         let progress = self.progress.clone();
-        let _ = owner.update(cx, |v, _, _| v.running = Some(progress.clone()));
+        shelf.update(cx, |v, _| v.running = Some(progress.clone()));
         let sources = self.sources.clone();
         let include = self.include.clone();
         let policy = options.protection;
@@ -648,36 +723,43 @@ impl Panel {
                 view.running = None;
                 view.retry = None;
                 if result.is_ok() {
-                    view.collect(std::slice::from_ref(&output), w, cx);
+                    Self::restore_shelf(view, w, cx);
+                    show_in.present(output, view, w, cx);
                 }
                 history::checkpoint(view, cx);
                 cx.notify();
             });
-            let _ = this.update(cx, |this, cx| {
-                match result {
-                    Ok(bytes) => this.phase = Phase::Done(bytes, output),
-                    Err(e) => {
-                        this.expanded = true;
-                        this.phase = Phase::Failed;
-                        this.plan = None;
-                        this.error = Some(if this.progress.check().is_err() {
-                            tr("arc-cancelled")
-                        } else {
-                            e
-                        });
-                    }
-                }
-                cx.notify();
-            });
+            if let Err(e) = result {
+                let _ = this.update(cx, |this, cx| {
+                    this.phase = Phase::Failed;
+                    this.plan = None;
+                    this.error = Some(if this.progress.check().is_err() {
+                        tr("arc-cancelled")
+                    } else {
+                        e
+                    });
+                    this.scroll.set_offset(Default::default());
+                    cx.notify();
+                });
+            }
         })
         .detach();
         cx.notify();
     }
+
+    fn restore_shelf(view: &mut ShelfWindow, w: &mut Window, cx: &mut Context<ShelfWindow>) {
+        view.archive_panel = None;
+        w.focus(&view.focus, cx);
+        view.resize_panel(crate::panel_size(view.expanded), w, cx);
+    }
+
     fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.drag = None;
         self.progress.cancel();
         if self.busy() {
             cx.notify();
+        } else if let Some(shelf) = w.root::<ShelfWindow>().flatten() {
+            shelf.update(cx, |view, cx| Self::restore_shelf(view, w, cx));
         } else {
             crate::close_panel(w, cx);
         }
@@ -692,7 +774,7 @@ impl Panel {
         cx.spawn(async move |this, cx| {
             let result = response.await;
             let _ = this.update(cx, |s, cx| {
-                if s.busy() || matches!(s.phase, Phase::Done(..)) {
+                if s.busy() {
                     return;
                 }
                 match result {
@@ -717,19 +799,31 @@ impl Panel {
 
 #[cfg(test)]
 #[gpui::test]
-fn new_archive_uses_desktop_and_keeps_a_chosen_destination(cx: &mut gpui::TestAppContext) {
+fn archive_requires_a_folder_and_returns_to_the_same_shelf(cx: &mut gpui::TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("notes.txt");
     std::fs::write(&input, "data").unwrap();
-    let owner = cx.add_window(ShelfWindow::new);
-    owner.update(cx, |s, _, _| s.shelf.add(&[input])).unwrap();
-    let (panel, window) =
-        cx.add_window_view(|w, cx| Panel::for_shelf(owner, Mode::Create, false, w, cx));
-    window.update(|_, cx| {
+    let (owner, window) = cx.add_window_view(ShelfWindow::new);
+    window.update(|w, cx| {
+        owner.update(cx, |s, cx| {
+            s.shelf.add(&[input]);
+            s.shelf.items[0].selected = true;
+            s.expanded = true;
+            s.perform(crate::ShelfAction::Archive, w, cx);
+        })
+    });
+    window.run_until_parked();
+    window.executor().advance_clock(Duration::from_millis(150));
+    window.run_until_parked();
+    window.update(|w, cx| {
+        assert_eq!(cx.windows().len(), 1);
+        let panel = owner.read(cx).archive_panel.clone().unwrap();
         panel.update(cx, |p, cx| {
-            let desktop = dirs::desktop_dir().filter(|path| path.is_dir());
-            let expected = desktop.as_deref().unwrap_or(dir.path());
-            assert_eq!(p.output(&p.options(cx)), expected.join("notes.zip"));
+            assert!(p.plan.is_some());
+            assert!(p.output(&p.options(cx)).is_none());
+            p.start(w, cx);
+            assert!(!p.busy());
+            assert!(owner.read(cx).running.is_none());
             p.folder = dir.path().join("Chosen");
             p.change(
                 Overrides {
@@ -738,8 +832,126 @@ fn new_archive_uses_desktop_and_keeps_a_chosen_destination(cx: &mut gpui::TestAp
                 },
                 cx,
             );
-            assert_eq!(p.output(&p.options(cx)), dir.path().join("Chosen/notes.7z"));
+            assert_eq!(
+                p.output(&p.options(cx)),
+                Some(dir.path().join("Chosen/notes.7z"))
+            );
+            p.close(w, cx);
         });
+    });
+    window.run_until_parked();
+    window.update(|_, cx| {
+        let view = owner.read(cx);
+        assert!(view.archive_panel.is_none());
+        assert!(view.expanded && view.shelf.items[0].selected);
+    });
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn inline_manual_password_and_result_shelves(cx: &mut gpui::TestAppContext) {
+    use std::{fs, io::Read};
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("notes.txt");
+    let history_path = dir.path().join("history.json");
+    let defaults = dir.path().join("archives.json");
+    fs::write(&input, "data").unwrap();
+    cx.update(|cx| {
+        install(cx, defaults.clone());
+        history::install(cx, history_path.clone());
+    });
+    let (owner, window) = cx.add_window_view(ShelfWindow::new);
+    window.update(|w, cx| {
+        owner.update(cx, |s, cx| {
+            s.shelf.add(&[input]);
+            s.perform(crate::ShelfAction::Archive, w, cx);
+        })
+    });
+    window.run_until_parked();
+    window.simulate_resize(size(px(410.), px(288.)));
+    assert!(window.debug_bounds("arc-contents").is_none());
+    assert!(window.debug_bounds("arc-ask").is_none());
+    assert!(window.debug_bounds("arc-use-default").is_none());
+    window.update(|_, cx| {
+        let options = &mut cx.global_mut::<Defaults>().options;
+        options.protection = Protection::Saved;
+        options.compression = Compression::Fast;
+        options.format = Format::SevenZip;
+    });
+    window.run_until_parked();
+    assert!(window.debug_bounds("arc-use-default").is_some());
+    let manual = window.debug_bounds("arc-manual").unwrap();
+    window.simulate_click(manual.center(), Default::default());
+    let panel = window.update(|_, cx| owner.read(cx).archive_panel.clone().unwrap());
+    window.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            assert_eq!(p.options(cx).protection, Protection::Ask);
+            assert_eq!(p.options(cx).compression, Compression::Fast);
+            assert_eq!(p.options(cx).format, Format::SevenZip);
+            p.folder = dir.path().to_owned();
+            p.show_in = ShowIn::Current;
+            p.change(
+                Overrides {
+                    format: Some(Format::Zip),
+                    ..Default::default()
+                },
+                cx,
+            );
+            p.form.password = "manual-test-only".to_owned().into();
+        })
+    });
+    window.executor().advance_clock(Duration::from_millis(150));
+    window.run_until_parked();
+    window.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.start(w, cx);
+            assert!(!p.busy());
+            assert!(p.error.is_some());
+            p.form.confirm = "manual-test-only".to_owned().into();
+            p.start(w, cx);
+            assert!(p.busy());
+            assert!(p.form.password.is_empty() && p.form.confirm.is_empty());
+        })
+    });
+    window.run_until_parked();
+    let output = dir.path().join("notes.zip");
+    let mut zip = zip::ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+    assert!(zip.by_name("notes.txt").is_err());
+    let mut contents = String::new();
+    zip.by_name_decrypt("notes.txt", b"manual-test-only")
+        .unwrap()
+        .read_to_string(&mut contents)
+        .unwrap();
+    assert_eq!(contents, "data");
+    assert!(
+        !fs::read_to_string(history_path)
+            .unwrap()
+            .contains("manual-test-only")
+    );
+    assert!(!defaults.exists());
+    window.update(|w, cx| {
+        assert_eq!(
+            cx.global::<Defaults>().options.protection,
+            Protection::Saved
+        );
+        assert_eq!(cx.global::<Defaults>().options.format, Format::SevenZip);
+        owner.update(cx, |view, cx| {
+            assert!(view.archive_panel.is_none() && view.running.is_none());
+            assert_eq!(view.shelf.items.len(), 2);
+            assert!(view.shelf.items.iter().any(|i| i.path == output));
+            ShowIn::New.present(output.clone(), view, w, cx);
+        });
+    });
+    window.run_until_parked();
+    window.update(|_, cx| {
+        assert_eq!(cx.windows().len(), 2);
+        assert!(
+            cx.windows()
+                .into_iter()
+                .filter_map(|w| w.downcast::<ShelfWindow>())
+                .filter_map(|w| w.read(cx).ok())
+                .any(|v| v.shelf.items.len() == 1 && v.shelf.items[0].path == output)
+        );
     });
 }
 
@@ -765,8 +977,8 @@ fn app_settings_open_independently_of_the_archive_window(cx: &mut gpui::TestAppC
                 (p.mode, p.owner)
             })
             .collect::<Vec<_>>();
-        assert_eq!(panels.len(), 2);
-        assert!(panels.contains(&(Mode::Create, Some(owner))));
+        assert_eq!(panels.len(), 1);
+        assert!(owner.read(cx).unwrap().archive_panel.is_some());
         assert!(panels.contains(&(Mode::App, None)));
     });
 }
@@ -921,7 +1133,8 @@ fn shelf_panels_keep_app_defaults_read_only(cx: &mut gpui::TestAppContext) {
 #[cfg(test)]
 impl Panel {
     pub(super) fn check_retry(&self, moved: &Path, output: &Path, cx: &App) {
-        assert_eq!(self.output(&self.options(cx)), output);
+        assert!(self.output(&self.options(cx)).is_none());
+        assert_eq!(&*self.name, output.file_stem().unwrap().to_str().unwrap());
         assert_eq!(self.sources.len(), 1);
         assert_eq!(self.options(cx).protection, Protection::Ask);
         assert_eq!(self.options(cx).compression, Compression::Balanced);

@@ -119,10 +119,8 @@ fn toggle(view: &NSView, title: &str, top: f64, on: bool) -> Retained<NSSwitch> 
     switch
 }
 
-fn swatch(view: &NSView, index: usize, color: u32) -> Retained<NSButton> {
-    let x = 119. + (index % 5) as f64 * 36.;
-    let top = 79. + (index / 5) as f64 * 36.;
-    let button = NSButton::initWithFrame(NSButton::alloc(view.mtm()), rect(x, top, 25., 25.));
+pub(super) fn swatch(view: &NSView, index: usize, color: u32, frame: NSRect) -> Retained<NSButton> {
+    let button = NSButton::initWithFrame(NSButton::alloc(view.mtm()), frame);
     button.setTitle(ns_string!(""));
     button.setBordered(false);
     button.setTag(index as isize);
@@ -136,7 +134,7 @@ fn swatch(view: &NSView, index: usize, color: u32) -> Retained<NSButton> {
             NSColor::colorWithSRGBRed_green_blue_alpha(channel(16), channel(8), channel(0), 1.);
         layer.setBackgroundColor(Some(&fill.CGColor()));
         layer.setBorderColor(Some(&NSColor::controlAccentColor().CGColor()));
-        layer.setCornerRadius(12.5);
+        layer.setCornerRadius(frame.size.width / 2.);
     }
     view.addSubview(&button);
     button
@@ -194,7 +192,11 @@ pub fn show(
     let swatches = COLORS
         .into_iter()
         .enumerate()
-        .map(|(i, color)| swatch(&view, i, color))
+        .map(|(i, color)| {
+            let x = 119. + (i % 5) as f64 * 36.;
+            let top = 79. + (i / 5) as f64 * 36.;
+            swatch(&view, i, color, rect(x, top, 25., 25.))
+        })
         .collect();
     let pin = toggle(&view, "pin", 167., settings.pinned);
     let space = toggle(&view, "keep-space", 205., settings.own_space);

@@ -1,0 +1,15 @@
+menu-mail = ایمیل
+menu-airdrop = AirDrop
+menu-copy = کپی { $count } فایل
+menu-copy-one = کپی یک فایل
+menu-copy-to = کپی به…
+menu-move-to = انتقال به…
+menu-all = همهٔ اقدامات
+menu-customize = سفارشی‌سازی قفسه
+menu-rename = تغییر نام…
+menu-text-actions = اقدامات متن
+menu-text = کپی محتوای متن
+menu-general = اقدامات عمومی
+menu-info = اطلاعات بیشتر
+menu-rename-files = تغییر نام فایل‌ها…
+menu-trash = انتقال به سطل زباله

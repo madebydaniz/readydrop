@@ -86,9 +86,21 @@ fn bundle((tag, source): Catalog) -> Bundle {
     let resource = FluentResource::try_new(source.to_owned()).expect("invalid translation");
     bundle.add_resource(resource).expect("duplicate message");
     let archive = match tag {
-        "en" => include_str!("../locales/archives.en.ftl"),
-        "de" => include_str!("../locales/archives.de.ftl"),
-        "fa" => include_str!("../locales/archives.fa.ftl"),
+        "en" => concat!(
+            include_str!("../locales/archives.en.ftl"),
+            "\n",
+            include_str!("../locales/menu.en.ftl")
+        ),
+        "de" => concat!(
+            include_str!("../locales/archives.de.ftl"),
+            "\n",
+            include_str!("../locales/menu.de.ftl")
+        ),
+        "fa" => concat!(
+            include_str!("../locales/archives.fa.ftl"),
+            "\n",
+            include_str!("../locales/menu.fa.ftl")
+        ),
         _ => return bundle,
     };
     bundle
@@ -224,7 +236,14 @@ mod tests {
     fn archive_messages_format_including_rtl_and_fallback() {
         for language in ["en", "fa", "de", "fr"] {
             let strings = Language::new(language);
-            for line in include_str!("../locales/archives.en.ftl").lines() {
+            for line in concat!(
+                include_str!("../locales/archives.en.ftl"),
+                "\n",
+                include_str!("../locales/menu.en.ftl")
+            )
+            .lines()
+            .filter(|l| !l.is_empty())
+            {
                 let key = line.split_once(" = ").unwrap().0;
                 let mut args = FluentArgs::new();
                 args.set("count", 3);

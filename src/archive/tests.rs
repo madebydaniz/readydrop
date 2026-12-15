@@ -822,12 +822,9 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
         .advance_clock(std::time::Duration::from_millis(150));
     cx.run_until_parked();
     cx.update(|c| {
-        let panel = c
-            .windows()
-            .into_iter()
-            .find_map(|w| w.downcast::<ui::Panel>())
-            .unwrap();
-        panel.read(c).unwrap().check_retry(&moved, &output, c);
+        let owner = c.windows()[0].downcast::<ShelfWindow>().unwrap();
+        let panel = owner.read(c).unwrap().archive_panel.as_ref().unwrap();
+        panel.read(c).check_retry(&moved, &output, c);
     });
     assert!(!output.exists());
     assert!(fs::read_dir(dir.path()).unwrap().all(|e| {

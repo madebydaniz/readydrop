@@ -1,0 +1,15 @@
+menu-mail = Mail
+menu-airdrop = AirDrop
+menu-copy = Copy { $count } files
+menu-copy-one = Copy 1 file
+menu-copy-to = Copy to…
+menu-move-to = Move to…
+menu-all = All Actions
+menu-customize = Customize Shelf
+menu-rename = Change name…
+menu-text-actions = Text Actions
+menu-text = Copy text contents
+menu-general = General Actions
+menu-info = Get Info
+menu-rename-files = Rename files…
+menu-trash = Move to Trash
