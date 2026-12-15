@@ -203,6 +203,7 @@ impl Panel {
         cx.notify();
     }
     pub(super) fn focus_field(&mut self, field: Field, w: &mut Window, cx: &mut Context<Self>) {
+        self.drag = None;
         self.unmark_text(w, cx);
         self.field = Some(field);
         let e = self.editor_mut(field);
@@ -236,6 +237,7 @@ impl Panel {
     }
 
     pub(super) fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        self.drag = None;
         let k = &event.keystroke;
         let m = k.modifiers;
         if self.active().is_some_and(|e| e.marked.is_some()) {
@@ -352,7 +354,97 @@ impl Panel {
     }
 }
 
+const INPUT_PADDING: f32 = 8.;
+
+pub(super) struct Drag {
+    field: Field,
+    x: Pixels,
+    timer: Option<gpui::Task<()>>,
+    _blur: gpui::Subscription,
+    _activation: gpui::Subscription,
+}
+
 impl Panel {
+    fn begin_drag(&mut self, field: Field, x: Pixels, w: &mut Window, cx: &mut Context<Self>) {
+        self.drag = Some(Drag {
+            field,
+            x,
+            timer: None,
+            _blur: cx.on_blur(&self.focus, w, |p, _, _| p.drag = None),
+            _activation: cx.observe_window_activation(w, |p, w, _| {
+                if !w.is_window_active() {
+                    p.drag = None;
+                }
+            }),
+        });
+    }
+
+    fn extend_drag(&mut self, tick: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(drag) = &self.drag else { return false };
+        if self.field != Some(drag.field) || !self.focus.is_focused(w) {
+            self.drag = None;
+            return false;
+        }
+        let (field, x) = (drag.field, drag.x);
+        let e = self.editor_mut(field);
+        let (index, more) = e.layout.drag_hit(x, tick);
+        e.go(index, true);
+        self.selection_changed(w, cx);
+        if !more && let Some(drag) = &mut self.drag {
+            drag.timer = None;
+        }
+        more
+    }
+
+    fn move_drag(&mut self, event: &gpui::MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if !event.dragging() {
+            self.drag = None;
+            return;
+        }
+        let Some(drag) = &mut self.drag else { return };
+        drag.x = event.position.x;
+        let running = drag.timer.is_some();
+        if self.extend_drag(false, w, cx) && !running {
+            let timer = cx.spawn_in(w, async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    let Ok(true) = this.update_in(cx, |p, w, cx| p.extend_drag(true, w, cx)) else {
+                        break;
+                    };
+                }
+            });
+            if let Some(drag) = &mut self.drag {
+                drag.timer = Some(timer);
+            }
+        }
+        cx.stop_propagation();
+    }
+
+    fn dragging(&self, field: Field) -> bool {
+        self.drag.as_ref().is_some_and(|d| d.field == field)
+    }
+
+    // Window capture keeps the original input in charge across hitboxes.
+    fn track_drag(field: Field, w: &mut Window, cx: &Context<Self>) {
+        let panel = cx.entity();
+        w.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, w, cx| {
+            if phase.capture() && panel.read(cx).dragging(field) {
+                panel.update(cx, |p, cx| p.move_drag(event, w, cx));
+            }
+        });
+        let panel = cx.entity();
+        w.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
+            if phase.capture()
+                && event.button == MouseButton::Left
+                && panel.read(cx).dragging(field)
+            {
+                panel.update(cx, |p, _| p.drag = None);
+            }
+        });
+    }
+
     pub(super) fn input(
         &self,
         key: &'static str,
@@ -379,7 +471,7 @@ impl Panel {
             })
             .bg(rgba(0x88888810))
             .h(px(29.))
-            .px(px(8.))
+            .px(px(INPUT_PADDING))
             .rounded(px(7.))
             .child(
                 div().overflow_hidden().w_full().h(px(18.)).child(
@@ -402,6 +494,7 @@ impl Panel {
                         },
                         move |bounds, _, w, cx| {
                             entity.update(cx, |panel, cx| {
+                                Self::track_drag(field, w, cx);
                                 if focused {
                                     w.handle_input(
                                         &panel.focus,
@@ -420,6 +513,11 @@ impl Panel {
                     .size_full(),
                 ),
             )
+            .on_mouse_down_out(cx.listener(move |p, _, _, _| {
+                if p.dragging(field) {
+                    p.drag = None;
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |p, event: &gpui::MouseDownEvent, w, cx| {
@@ -442,17 +540,11 @@ impl Panel {
                     } else {
                         e.go(index, extend);
                     }
+                    p.begin_drag(field, event.position.x, w, cx);
                     p.selection_changed(w, cx);
                     cx.stop_propagation();
                 }),
             )
-            .on_mouse_move(cx.listener(move |p, event: &gpui::MouseMoveEvent, w, cx| {
-                if event.dragging() && p.field == Some(field) {
-                    let e = p.editor_mut(field);
-                    e.go(e.layout.hit(event.position.x), true);
-                    p.selection_changed(w, cx);
-                }
-            }))
     }
 
     fn insert(
@@ -606,6 +698,137 @@ mod tests {
     }
 
     #[gpui::test]
+    fn drag_stays_with_its_field_until_release(cx: &mut TestAppContext) {
+        let (panel, cx) = cx.add_window_view(|_, cx| {
+            let mut p = Panel::defaults(cx);
+            p.mode = Mode::Create;
+            p.expanded = true;
+            p.name = "Atlas Export".to_owned().into();
+            p.pattern = "*.bak".to_owned().into();
+            p
+        });
+        cx.run_until_parked();
+        let (start, outside, other) = cx.update(|_, c| {
+            let p = panel.read(c);
+            let start = p.name.layout.rects(2..2)[0].center();
+            let end = p.name.layout.rects(7..7)[0].center();
+            let other = p.pattern.layout.rects(3..3)[0].center();
+            (start, point(end.x, other.y), other)
+        });
+        let left = MouseButton::Left;
+        cx.simulate_mouse_down(start, left, Default::default());
+        cx.simulate_mouse_move(outside, left, Default::default());
+        cx.update(|_, c| {
+            let p = panel.read(c);
+            assert_eq!(p.name.selection(), 2..7);
+            assert_eq!(p.pattern.selection(), 5..5);
+        });
+        cx.simulate_mouse_up(outside, left, Default::default());
+        cx.simulate_mouse_move(start, left, Default::default());
+        cx.update(|_, c| assert_eq!(panel.read(c).name.selection(), 2..7));
+        cx.simulate_mouse_down(other, left, Default::default());
+        cx.simulate_mouse_move(start, left, Default::default());
+        cx.simulate_mouse_up(start, left, Default::default());
+        cx.update(|_, c| assert_eq!(panel.read(c).name.selection(), 2..7));
+
+        cx.simulate_mouse_down(start, left, Default::default());
+        cx.simulate_keystrokes("escape");
+        cx.simulate_mouse_move(outside, left, Default::default());
+        cx.update(|_, c| {
+            assert!(panel.read(c).drag.is_none());
+            assert_eq!(panel.read(c).name.selection(), 2..2);
+        });
+    }
+
+    #[gpui::test]
+    fn drag_started_outside_does_not_extend_a_focused_selection(cx: &mut TestAppContext) {
+        let (panel, cx) = cx.add_window_view(|w, cx| {
+            let mut p = Panel::defaults(cx);
+            p.pattern = "*.bak".to_owned().into();
+            p.focus_field(Field::Pattern, w, cx);
+            p
+        });
+        cx.run_until_parked();
+        let inside = cx.update(|_, c| panel.read(c).pattern.layout.rects(2..2)[0].center());
+        let outside = point(inside.x, inside.y - px(36.));
+        cx.simulate_mouse_down(outside, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(inside, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(inside, MouseButton::Left, Default::default());
+        cx.update(|_, c| assert_eq!(panel.read(c).pattern.selection(), 0..5));
+    }
+
+    #[gpui::test]
+    fn stationary_drag_scrolls_both_ways_and_stops_on_release_or_blur(cx: &mut TestAppContext) {
+        let (panel, cx) = cx.add_window_view(|_, cx| {
+            let mut p = Panel::defaults(cx);
+            p.pattern = "abcdef".repeat(150).into();
+            p
+        });
+        cx.run_until_parked();
+        let bounds = cx.update(|_, c| panel.read(c).pattern.layout.viewport);
+        let start = bounds.center();
+        let left = point(bounds.left() - px(36.), start.y);
+        let right = point(bounds.right() + px(36.), start.y);
+        let state = |c: &App| {
+            let p = panel.read(c);
+            (p.pattern.state.head, p.pattern.layout.scroll)
+        };
+        let button = MouseButton::Left;
+        cx.simulate_mouse_down(start, button, Default::default());
+        cx.simulate_mouse_move(left, button, Default::default());
+        let initial = cx.update(|_, c| state(c));
+        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.run_until_parked();
+        let after = cx.update(|_, c| state(c));
+        assert!(after.0 < initial.0 && after.1 < initial.1);
+        cx.simulate_mouse_up(left, button, Default::default());
+        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.run_until_parked();
+        cx.update(|_, c| {
+            assert_eq!(state(c), after);
+            assert!(panel.read(c).drag.is_none());
+        });
+
+        cx.simulate_mouse_down(start, button, Default::default());
+        cx.simulate_mouse_move(right, button, Default::default());
+        let initial = cx.update(|_, c| state(c));
+        cx.executor().advance_clock(Duration::from_millis(64));
+        cx.run_until_parked();
+        let after = cx.update(|_, c| state(c));
+        assert!(after.0 > initial.0 && after.1 > initial.1);
+        cx.simulate_mouse_move(
+            point(start.x, start.y - px(60.)),
+            button,
+            Default::default(),
+        );
+        let vertical = cx.update(|_, c| state(c));
+        cx.executor().advance_clock(Duration::from_millis(64));
+        cx.run_until_parked();
+        cx.update(|_, c| {
+            assert_eq!(state(c), vertical);
+            assert_eq!(after.1, vertical.1);
+        });
+        cx.simulate_mouse_move(right, button, Default::default());
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        cx.update(|_, c| {
+            let p = panel.read(c);
+            assert_eq!(state(c), (p.pattern.len(), p.pattern.layout.max_scroll));
+            assert!(p.drag.as_ref().unwrap().timer.is_none());
+        });
+        cx.simulate_mouse_move(left, button, Default::default());
+        cx.update(|w, c| w.blur(c));
+        cx.run_until_parked();
+        let at_blur = cx.update(|_, c| state(c));
+        cx.executor().advance_clock(Duration::from_millis(80));
+        cx.run_until_parked();
+        cx.update(|_, c| {
+            assert_eq!(state(c), at_blur);
+            assert!(panel.read(c).drag.is_none());
+        });
+    }
+
+    #[gpui::test]
     fn native_editing_and_shortcuts(cx: &mut TestAppContext) {
         let (panel, cx) = cx.add_window_view(|w, cx| {
             let mut p = Panel::defaults(cx);
@@ -662,6 +885,15 @@ mod tests {
                 assert_eq!(p.selected_text_range(false, w, c).unwrap().range, 1..6);
                 assert_eq!(&*p.form.password, "a🧑‍💻b");
             })
+        });
+        cx.update(|_, c| c.write_to_clipboard(ClipboardItem::new_string("unchanged".into())));
+        cx.simulate_keystrokes(&format!("{primary}-c {primary}-x"));
+        cx.update(|_, c| {
+            assert_eq!(
+                c.read_from_clipboard().unwrap().text().as_deref(),
+                Some("unchanged")
+            );
+            assert_eq!(panel.read(c).form.password.selection(), 1.."a🧑‍💻".len());
         });
         cx.simulate_keystrokes("delete end backspace");
         cx.update(|_, c| assert_eq!(&*panel.read(c).form.password, "a"));

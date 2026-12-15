@@ -63,6 +63,7 @@ pub struct Panel {
     pattern: Editor,
     edit_rule: Option<usize>,
     field: Option<Field>,
+    drag: Option<input::Drag>,
     expanded: bool,
     message: Option<String>,
     error: Option<String>,
@@ -138,6 +139,7 @@ impl Panel {
             pattern: Editor::default(),
             edit_rule: None,
             field: None,
+            drag: None,
             expanded: false,
             message: None,
             error: None,
@@ -216,6 +218,7 @@ impl Panel {
         }
         let entity = owner.entity(cx).unwrap();
         cx.observe_release_in(&entity, window, |this, _, w, cx| {
+            this.drag = None;
             this.progress.cancel();
             crate::close_panel(w, cx);
         })
@@ -569,6 +572,7 @@ impl Panel {
         cx.notify();
     }
     fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.drag = None;
         self.progress.cancel();
         if self.busy() {
             cx.notify();

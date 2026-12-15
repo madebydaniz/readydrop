@@ -13,7 +13,9 @@ pub(super) struct Layout {
     cells: Vec<Cell>,
     stops: Vec<(usize, Pixels)>,
     origin: Point<Pixels>,
-    scroll: Pixels,
+    pub(super) scroll: Pixels,
+    pub(super) viewport: Bounds<Pixels>,
+    pub(super) max_scroll: Pixels,
 }
 
 impl Layout {
@@ -97,6 +99,27 @@ impl Layout {
             .min_by_key(|s| (self.origin.x + s.1 - x).abs())
             .map_or(0, |s| s.0)
     }
+    pub(super) fn drag_hit(&mut self, x: Pixels, tick: bool) -> (usize, bool) {
+        let left = self.viewport.left();
+        let right = (self.viewport.right() - px(2.)).max(left);
+        let inset = px(INPUT_PADDING + 1.);
+        let step = if x < left - inset {
+            ((x - left) * 0.4).max(px(-24.))
+        } else if x > self.viewport.right() + inset {
+            ((x - right) * 0.4).min(px(24.))
+        } else {
+            px(0.)
+        };
+        // Apply movement on the timer only, independent of mouse event frequency.
+        if tick {
+            let next = (self.scroll + step).clamp(px(0.), self.max_scroll);
+            self.origin.x -= next - self.scroll;
+            self.scroll = next;
+        }
+        let more = (step < px(0.) && self.scroll > px(0.))
+            || (step > px(0.) && self.scroll < self.max_scroll);
+        (self.hit(x.clamp(left, right)), more)
+    }
     fn caret(&self, index: usize) -> Pixels {
         self.stops
             .iter()
@@ -164,12 +187,14 @@ impl Editor {
         let layout = &mut self.layout;
         layout.shape(&self.state.text, &line, masked);
         let width = (bounds.size.width - px(2.)).max(px(1.));
+        layout.viewport = bounds;
+        layout.max_scroll = (line.width - width).max(px(0.));
         let head = layout.caret(self.state.head);
         layout.scroll = layout
             .scroll
             .min(head)
             .max(head - width)
-            .min((line.width - width).max(px(0.)));
+            .min(layout.max_scroll);
         let align = if crate::i18n::rtl() && line.width < width {
             width - line.width
         } else {
