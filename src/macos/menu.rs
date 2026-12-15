@@ -251,6 +251,28 @@ fn pin_end(menu: &NSMenu) -> usize {
         .count()
 }
 
+fn shelf_menu_label(title: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+
+    let line = title.replace(['\n', '\r', '\u{2028}', '\u{2029}'], " ");
+    let glyphs: Vec<_> = line.graphemes(true).collect();
+    if glyphs.len() <= 28 {
+        return line;
+    }
+    format!(
+        "{}…{}",
+        glyphs[..18].concat(),
+        glyphs[glyphs.len() - 9..].concat()
+    )
+}
+
+fn set_shelf_title(item: &NSMenuItem, title: &str) {
+    let label = shelf_menu_label(title);
+    item.setTitle(&NSString::from_str(&label));
+    let full = (label != title).then(|| NSString::from_str(title));
+    item.setToolTip(full.as_deref());
+}
+
 fn history_dates(language: &str) -> Retained<NSDateFormatter> {
     let dates = NSDateFormatter::new();
     let locale = NSLocale::localeWithLocaleIdentifier(&NSString::from_str(language));
@@ -343,7 +365,8 @@ pub fn refresh_history(cx: &App) {
         let date = NSDate::dateWithTimeIntervalSince1970(entry.closed_at as f64);
         let subtitle = dates.stringFromDate(&date);
         let row = || {
-            let item = menu_item(&NSString::from_str(&entry.title), &status.history_target);
+            let item = menu_item(ns_string!(""), &status.history_target);
+            set_shelf_title(&item, &entry.title);
             item.setTag(index as isize + 1);
             if index == 0 && bindings[2].enabled {
                 bindings[2].menu_key(&item);
@@ -444,9 +467,8 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
     let Some(status) = cx.try_global::<StatusMenu>() else {
         return;
     };
-    let title = NSString::from_str(title);
     if let Some(pin) = pin {
-        pin.item.setTitle(&title);
+        set_shelf_title(&pin.item, title);
         return;
     }
     let mtm = status.menu.mtm();
@@ -458,7 +480,8 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
         .detach();
     };
     let target = menu_target(mtm, select);
-    let item = menu_item(&title, &target);
+    let item = menu_item(ns_string!(""), &target);
+    set_shelf_title(&item, title);
     set_menu_image(&item, menu_symbol("pin").as_deref());
     status
         .menu
@@ -618,6 +641,20 @@ pub fn popup(
 #[cfg(test)]
 mod tests {
     use super::{NSDate, history_dates, status_key};
+
+    #[test]
+    fn shelf_menu_labels_are_compact_and_keep_graphemes_intact() {
+        use super::shelf_menu_label;
+        let accent = "e\u{301}";
+        let exact = accent.repeat(28);
+        assert_eq!(shelf_menu_label(&exact), exact);
+        let long = format!("{exact}ReadyDrop");
+        assert_eq!(
+            shelf_menu_label(&long),
+            format!("{}…ReadyDrop", accent.repeat(18))
+        );
+        assert_eq!(shelf_menu_label("Atlas\nLogs"), "Atlas Logs");
+    }
 
     #[test]
     fn settings_choices_are_plain_text_even_when_actions_have_icons() {
