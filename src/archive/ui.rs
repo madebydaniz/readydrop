@@ -203,16 +203,9 @@ impl Panel {
                 .into();
             panel.folder = request.output.parent().unwrap_or(Path::new("")).into();
             match request.restore(&view.shelf) {
-                Ok(sources) => {
-                    panel.include = plan::rebase(
-                        &request.include,
-                        request
-                            .inputs
-                            .iter()
-                            .zip(&sources)
-                            .map(|(old, new)| (&old.path, &new.path)),
-                    );
+                Ok((sources, include)) => {
                     panel.sources = sources;
+                    panel.include = include;
                 }
                 Err(e) => {
                     panel.sources.clear();
@@ -284,10 +277,10 @@ impl Panel {
         }
         self.progress = Progress::default();
         let progress = self.progress.clone();
-        let sources = self.sources.clone();
+        let mut sources = self.sources.clone();
         let options = self.options(cx);
 
-        let include = self.include.clone();
+        let mut include = self.include.clone();
         let output = self.output(&options);
         let version = self.version;
         self.phase = Phase::Preparing;
@@ -300,8 +293,14 @@ impl Panel {
             }
             let scan = cx
                 .background_spawn(async move {
-                    plan::prepare(&sources, &options.exclusions, &include, &output, &progress)
-                        .map(|plan| (plan.validate(&options).is_err(), plan))
+                    plan::prepare(
+                        &mut sources,
+                        &options.exclusions,
+                        &mut include,
+                        &output,
+                        &progress,
+                    )
+                    .map(|plan| (plan.validate(&options).is_err(), plan, sources, include))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -309,7 +308,9 @@ impl Panel {
                     return;
                 }
                 match scan {
-                    Ok((invalid, plan)) => {
+                    Ok((invalid, plan, sources, include)) => {
+                        this.sources = sources;
+                        this.include = include;
                         if invalid {
                             this.expanded = true;
                         }

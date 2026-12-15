@@ -518,11 +518,13 @@ impl Panel {
                         })),
                     );
                 if optional {
+                    let version = self.version;
                     let path = path.clone();
                     line = line.child(button(("include", index), "arc-include", false).on_click(
                         cx.listener(move |s, _, _, cx| {
-                            s.include.insert(path.clone());
-                            s.prepare(cx);
+                            if s.version == version && s.include.insert(path.clone()) {
+                                s.prepare(cx);
+                            }
                         }),
                     ));
                 }

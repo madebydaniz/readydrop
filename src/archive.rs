@@ -6,6 +6,7 @@ use crate::i18n::tr;
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs,
     io::{self, Write},
     path::PathBuf,
@@ -185,7 +186,7 @@ pub struct Retry {
     #[serde(default)]
     inputs: Vec<RetryInput>,
     #[serde(with = "crate::history::paths")]
-    include: std::collections::HashSet<PathBuf>,
+    include: HashSet<PathBuf>,
     pub partial: writer::Partial,
 }
 
@@ -209,7 +210,10 @@ impl RetryInput {
 }
 
 impl Retry {
-    fn restore(&self, shelf: &crate::Shelf) -> Result<Vec<crate::shelf::Source>, String> {
+    fn restore(
+        &self,
+        shelf: &crate::Shelf,
+    ) -> Result<(Vec<crate::shelf::Source>, HashSet<PathBuf>), String> {
         if self.inputs.is_empty() {
             return Err(tr("arc-changed"));
         }
@@ -219,7 +223,8 @@ impl Retry {
                 by_id.entry(id).or_default().push(item);
             }
         }
-        self.inputs
+        let sources = self
+            .inputs
             .iter()
             .map(|input| {
                 let missing = || plan::problem(&input.path, tr("missing"));
@@ -231,7 +236,15 @@ impl Retry {
                     .ok_or_else(missing)?;
                 Ok(candidates.swap_remove(index).source())
             })
-            .collect()
+            .collect::<Result<Vec<_>, String>>()?;
+        let include = plan::rebase(
+            &self.include,
+            self.inputs
+                .iter()
+                .zip(&sources)
+                .map(|(old, new)| (&old.path, &new.path)),
+        )?;
+        Ok((sources, include))
     }
 }
 

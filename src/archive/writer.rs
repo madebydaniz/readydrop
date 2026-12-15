@@ -310,9 +310,9 @@ fn cancel_or_short_read_stops_an_active_stream() {
     shelf.apply_scan(shelf.scan()());
     let progress = Progress::default();
     let plan = plan::prepare(
-        &shelf.batch(),
+        &mut shelf.batch(),
         &Default::default(),
-        &Default::default(),
+        &mut Default::default(),
         &dir.path().join("file.zip"),
         &progress,
     )

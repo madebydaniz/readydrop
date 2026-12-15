@@ -285,7 +285,7 @@ impl Walk<'_> {
 pub(super) fn rebase<'a>(
     include: &HashSet<PathBuf>,
     roots: impl Iterator<Item = (&'a PathBuf, &'a PathBuf)>,
-) -> HashSet<PathBuf> {
+) -> Result<HashSet<PathBuf>, String> {
     let roots: std::collections::HashMap<_, _> =
         roots.map(|(old, new)| (old.as_path(), new)).collect();
     include
@@ -294,32 +294,24 @@ pub(super) fn rebase<'a>(
             for parent in path.ancestors() {
                 if let Some(new) = roots.get(parent) {
                     if parent == path {
-                        return (*new).clone();
+                        return Ok((*new).clone());
                     }
-                    return new.join(path.strip_prefix(parent).unwrap());
+                    return Ok(new.join(path.strip_prefix(parent).unwrap()));
                 }
             }
-            path.clone()
+            Err(problem(path, tr("arc-changed")))
         })
         .collect()
 }
 
 pub(super) fn prepare(
-    sources: &[Source],
+    sources: &mut [Source],
     exclusions: &Exclusions,
-    include: &HashSet<PathBuf>,
+    include: &mut HashSet<PathBuf>,
     output: &Path,
     progress: &Progress,
 ) -> Result<Plan, String> {
-    let mut walk = Walk {
-        rules: exclusions.compile()?,
-        include,
-        output,
-        progress,
-        plan: Plan::default(),
-        budget: 32 * 1024 * 1024,
-        remaining: 100_000,
-    };
+    let rules = exclusions.compile()?;
     let mut roots = Vec::new();
     let mut dirs = HashSet::new();
     let mut seen = HashSet::new();
@@ -328,6 +320,9 @@ pub(super) fn prepare(
         let path = source
             .resolve()
             .or_else(|| {
+                if include.iter().any(|p| p.starts_with(&source.path)) {
+                    return None;
+                }
                 fs::symlink_metadata(&source.path)
                     .ok()
                     .filter(|m| !supported(m))
@@ -344,14 +339,24 @@ pub(super) fn prepare(
         }
         roots.push((source, path));
     }
-    let moved;
+    // Resolve the entire snapshot before changing any paths. A moved root can
+    // occupy a different input's old path in the same scan.
     if !include.is_empty() && roots.iter().any(|(s, p)| s.path != *p) {
-        moved = rebase(include, roots.iter().map(|(s, p)| (&s.path, p)));
-        walk.include = &moved;
+        *include = rebase(include, roots.iter().map(|(s, p)| (&s.path, p)))?;
     }
+    let mut walk = Walk {
+        rules,
+        include,
+        output,
+        progress,
+        plan: Plan::default(),
+        budget: 32 * 1024 * 1024,
+        remaining: 100_000,
+    };
     let mut used = HashSet::new();
     let mut overlaps = Vec::new();
     for (source, path) in roots {
+        source.path.clone_from(&path);
         if path.ancestors().skip(1).any(|p| dirs.contains(p)) {
             overlaps.push(path);
             continue;

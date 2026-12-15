@@ -25,9 +25,9 @@ fn job(plan: Plan, output: &Path, options: Options, secret: Option<Secret>) -> J
 }
 fn scan(paths: &[PathBuf], output: &Path) -> Plan {
     prepare(
-        &collect(paths),
+        &mut collect(paths),
         &Exclusions::default(),
-        &HashSet::new(),
+        &mut HashSet::new(),
         output,
         &Progress::default(),
     )
@@ -41,7 +41,7 @@ fn before_preview_and_after_preview_replacements_are_never_archived() {
     let b = dir.path().join("B.txt");
     let out = dir.path().join("out.zip");
     fs::write(&a, "original").unwrap();
-    let inputs = collect(std::slice::from_ref(&a));
+    let mut inputs = collect(std::slice::from_ref(&a));
     let before = scan(std::slice::from_ref(&a), &out);
     fs::rename(&a, &b).unwrap();
     fs::write(&a, "replacement").unwrap();
@@ -52,9 +52,9 @@ fn before_preview_and_after_preview_replacements_are_never_archived() {
     );
     assert!(!out.exists());
     let result = prepare(
-        &inputs,
+        &mut inputs,
         &Exclusions::default(),
-        &HashSet::new(),
+        &mut HashSet::new(),
         &out,
         &Progress::default(),
     );
@@ -74,6 +74,103 @@ fn before_preview_and_after_preview_replacements_are_never_archived() {
     }
     #[cfg(not(target_os = "macos"))]
     assert!(result.is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn include_once_tracks_the_preview_root_when_another_source_reuses_its_path() {
+    let dir = tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let atlas = base.join("Atlas");
+    let moved = base.join("Atlas Moved");
+    let logs = base.join("Logs");
+    for (root, content) in [(&atlas, "original Atlas"), (&logs, "original Logs")] {
+        fs::create_dir(root).unwrap();
+        fs::write(root.join("session.log"), content).unwrap();
+        fs::write(root.join("keep.txt"), "keep").unwrap();
+    }
+    let mut shelf = Shelf::default();
+    shelf.add(&[atlas.clone(), logs.clone()]);
+    shelf.apply_scan(shelf.scan()());
+    let mut sources = shelf.batch();
+    let mut options = Options::default();
+    options.exclusions.rules.push(Rule {
+        pattern: "*.log".into(),
+        enabled: true,
+    });
+    let mut include = HashSet::new();
+    let mut out = dir.path().join("first.zip");
+    let preview = |sources: &mut [crate::shelf::Source],
+                   include: &mut HashSet<PathBuf>,
+                   out: &Path,
+                   options: &Options| {
+        prepare(
+            sources,
+            &options.exclusions,
+            include,
+            out,
+            &Progress::default(),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        preview(&mut sources, &mut include, &out, &options).excluded,
+        2
+    );
+    fs::rename(&atlas, &moved).unwrap();
+    fs::rename(&logs, &atlas).unwrap();
+    let refreshed = preview(&mut sources, &mut include, &out, &options);
+    let chosen = refreshed
+        .notices
+        .iter()
+        .find(|n| n.name == "Atlas/session.log")
+        .unwrap();
+    assert_eq!(chosen.path, atlas.join("session.log"));
+    include.insert(chosen.path.clone());
+
+    let check = |plan: &Plan| {
+        assert_eq!(plan.files, 3);
+        assert_eq!(plan.excluded, 1);
+        assert_eq!(plan.notices[0].name, "Atlas Moved/session.log");
+        assert!(plan.entries.iter().any(|e| e.name == "Atlas/session.log"));
+    };
+    check(&preview(&mut sources, &mut include, &out, &options));
+    out = dir.path().join("second.zip");
+    options.compression = Compression::Fast;
+    check(&preview(&mut sources, &mut include, &out, &options));
+    let stage = Staging::new(&out).unwrap();
+    let retry = Retry {
+        options: options.clone(),
+        inputs: sources
+            .iter()
+            .map(RetryInput::capture)
+            .collect::<Result<_, _>>()
+            .unwrap(),
+        output: out.clone(),
+        include,
+        partial: stage.partial.clone(),
+    };
+    let saved: Retry = serde_json::from_slice(&serde_json::to_vec(&retry).unwrap()).unwrap();
+    shelf.apply_scan(shelf.scan()());
+    let (mut restored, mut include) = saved.restore(&shelf).unwrap();
+    assert_eq!(saved.options, options);
+    let unrelated = base.join("unrelated");
+    fs::create_dir(&unrelated).unwrap();
+    let mut replacement = Shelf::default();
+    replacement.add(&[unrelated]);
+    replacement.apply_scan(replacement.scan()());
+    assert!(saved.restore(&replacement).is_err());
+    let plan = preview(&mut restored, &mut include, &saved.output, &saved.options);
+    check(&plan);
+    job(plan, &out, saved.options, None).run(stage).unwrap();
+    let mut zip = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+    assert!(zip.by_name("Atlas Moved/session.log").is_err());
+    let mut content = String::new();
+    zip.by_name("Atlas/session.log")
+        .unwrap()
+        .read_to_string(&mut content)
+        .unwrap();
+    assert_eq!(content, "original Logs");
 }
 
 #[test]
@@ -118,12 +215,12 @@ fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
             })
             .collect(),
     };
-    let selected = collect(&[root.join("nested/B.LOG"), root.clone()]);
-    let make = |include| {
+    let mut selected = collect(&[root.join("nested/B.LOG"), root.clone()]);
+    let mut make = |mut include| {
         prepare(
-            &selected,
+            &mut selected,
             &options,
-            &include,
+            &mut include,
             &root.join("out.zip"),
             &Progress::default(),
         )
@@ -250,9 +347,9 @@ fn cancelled_and_failed_jobs_never_publish_or_remove_existing_files() {
     cancelled.cancel();
     assert!(
         prepare(
-            &collect(std::slice::from_ref(&input)),
+            &mut collect(std::slice::from_ref(&input)),
             &Exclusions::default(),
-            &HashSet::new(),
+            &mut HashSet::new(),
             &out,
             &cancelled
         )
@@ -840,10 +937,11 @@ fn native_paths_survive_retry_snapshot_and_write(cx: &mut gpui::TestAppContext) 
     let mut shelf = Shelf::default();
     shelf.add(&saved[0].paths);
     shelf.items[0].reference = saved[0].references[0].clone();
+    let (mut sources, mut include) = retry.restore(&shelf).unwrap();
     let plan = prepare(
-        &retry.restore(&shelf).unwrap(),
+        &mut sources,
         &retry.options.exclusions,
-        &retry.include,
+        &mut include,
         &retry.output,
         &Progress::default(),
     )
@@ -855,9 +953,9 @@ fn native_paths_survive_retry_snapshot_and_write(cx: &mut gpui::TestAppContext) 
     assert!(output.exists());
     assert!(
         prepare(
-            &collect(&[folder]),
+            &mut collect(&[folder]),
             &Exclusions::default(),
-            &HashSet::new(),
+            &mut HashSet::new(),
             &output,
             &Progress::default()
         )
