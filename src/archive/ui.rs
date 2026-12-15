@@ -849,6 +849,42 @@ fn archive_requires_a_folder_and_returns_to_the_same_shelf(cx: &mut gpui::TestAp
 
 #[cfg(all(test, debug_assertions))]
 #[gpui::test]
+fn inline_shelf_drags_from_header_and_form_but_not_controls(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("notes.txt");
+    std::fs::write(&input, "data").unwrap();
+    let (owner, window) = cx.add_window_view(ShelfWindow::new);
+    window.update(|w, cx| {
+        owner.update(cx, |s, cx| {
+            s.shelf.add(&[input]);
+            s.perform(crate::ShelfAction::Archive, w, cx);
+        })
+    });
+    window.run_until_parked();
+    window.simulate_resize(size(px(410.), px(288.)));
+    let name = window.debug_bounds("arc-name").unwrap().center();
+    let back = window.debug_bounds("arc-return").unwrap().center();
+    let drag = |w: &mut gpui::VisualTestContext, start: gpui::Point<gpui::Pixels>| {
+        let end = start + gpui::point(px(18.), px(5.));
+        w.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+        w.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+        w.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+    };
+    drag(window, gpui::point(px(150.), back.y));
+    drag(window, gpui::point(px(40.), name.y));
+    assert_eq!(owner.read_with(window, |s, _| s.move_requests), 2);
+    drag(window, name);
+    for key in ["arc-manual", "arc-more", "arc-return"] {
+        let button = window.debug_bounds(key).unwrap().center();
+        window.simulate_click(button, Default::default());
+        window.run_until_parked();
+    }
+    assert!(owner.read_with(window, |s, _| s.move_requests == 2
+        && s.archive_panel.is_none()));
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
 fn inline_manual_password_and_result_shelves(cx: &mut gpui::TestAppContext) {
     use std::{fs, io::Read};
     let dir = tempfile::tempdir().unwrap();

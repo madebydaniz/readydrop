@@ -225,6 +225,8 @@ struct ShelfWindow {
     history_id: uuid::Uuid,
     archive: archive::Overrides,
     archive_panel: Option<gpui::Entity<archive::ui::Panel>>,
+    #[cfg(test)]
+    move_requests: usize,
     retry: Option<archive::Retry>,
     running: Option<archive::Progress>,
     autosave: Option<gpui::Task<()>>,
@@ -282,6 +284,8 @@ impl ShelfWindow {
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
             archive_panel: None,
+            #[cfg(test)]
+            move_requests: 0,
             retry: None,
             running: None,
             autosave: None,
@@ -1055,6 +1059,41 @@ impl ShelfWindow {
                 move |el, t| el.opacity(previous.unwrap_or(t)),
             )
     }
+
+    fn begin_move(
+        &mut self,
+        _event: &gpui::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        if let Some(prefs) = macos::interaction::Interaction::get(cx) {
+            if self.archive_panel.is_none() && _event.click_count == 2 {
+                let body = Bounds::new(Default::default(), window.viewport_size()).inset(px(12.));
+                if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position)
+                {
+                    self.perform(ShelfAction::Reveal, window, cx);
+                } else {
+                    macos::interaction::move_to(window, cx, prefs.border, &mut self.transition);
+                }
+                return;
+            }
+            if prefs.align && !_event.modifiers.platform {
+                macos::interaction::align_on_release(window, cx);
+            }
+        }
+        if self.archive_panel.is_none() && !self.expanded {
+            self.grip.update(cx, Grip::press);
+        }
+        #[cfg(not(test))]
+        window.start_window_move();
+        #[cfg(test)]
+        {
+            // GPUI's test window does not implement start_window_move.
+            let _ = window;
+            self.move_requests += 1;
+        }
+    }
 }
 
 impl Render for ShelfWindow {
@@ -1063,28 +1102,23 @@ impl Render for ShelfWindow {
         let previous = macos::Transition::previous_opacity(&mut self.transition, _window, cx);
         #[cfg(not(target_os = "macos"))]
         let previous: Option<f32> = None;
+        let surface = div()
+            .size_full()
+            .rounded(px(RADIUS))
+            .overflow_hidden()
+            .border_1()
+            .border_color(rgba(0x0000002a))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
         if let Some(panel) = &self.archive_panel {
-            return div()
-                .id("archive-shelf")
-                .size_full()
-                .rounded(px(RADIUS))
-                .overflow_hidden()
-                .border_1()
-                .border_color(rgba(0x0000002a))
-                .child(panel.clone());
+            return surface.id("archive-shelf").child(panel.clone());
         }
-        div()
+        surface
             .id("shelf")
             .track_focus(&self.focus)
             .flex()
             .items_center()
             .justify_center()
-            .size_full()
-            .rounded(px(RADIUS))
-            .overflow_hidden()
             .bg(rgba(PANEL))
-            .border_1()
-            .border_color(rgba(0x0000002a))
             .when_some(self.settings.accent(), |el, color| {
                 el.border_color(rgb(color)).bg(rgba((color << 8) | 0x40))
             })
@@ -1103,39 +1137,6 @@ impl Render for ShelfWindow {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.grip.update(cx, Grip::release);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _event: &gpui::MouseDownEvent, window, cx| {
-                    #[cfg(target_os = "macos")]
-                    if let Some(prefs) = macos::interaction::Interaction::get(cx) {
-                        if _event.click_count == 2 {
-                            let body = Bounds::new(Default::default(), window.viewport_size())
-                                .inset(px(12.));
-                            if !this.expanded
-                                && !this.shelf.items.is_empty()
-                                && body.contains(&_event.position)
-                            {
-                                this.perform(ShelfAction::Reveal, window, cx);
-                            } else {
-                                macos::interaction::move_to(
-                                    window,
-                                    cx,
-                                    prefs.border,
-                                    &mut this.transition,
-                                );
-                            }
-                            return;
-                        }
-                        if prefs.align && !_event.modifiers.platform {
-                            macos::interaction::align_on_release(window, cx);
-                        }
-                    }
-                    if !this.expanded {
-                        this.grip.update(cx, Grip::press);
-                    }
-                    window.start_window_move();
                 }),
             )
             .on_mouse_down(

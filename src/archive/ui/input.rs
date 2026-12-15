@@ -457,6 +457,7 @@ impl Panel {
         let scroll = self.scroll.clone();
         div()
             .id(key)
+            .debug_selector(move || key.to_owned())
             .aria_label(tr(key))
             .cursor_text()
             .min_w_0()
