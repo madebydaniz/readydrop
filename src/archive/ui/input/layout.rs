@@ -165,7 +165,8 @@ impl Editor {
         cx: &mut App,
     ) {
         let style = w.text_style();
-        let display = if self.is_empty() {
+        let rename = matches!(field, Field::Rename(_));
+        let display = if self.is_empty() && !rename {
             tr(key)
         } else if masked {
             "•".repeat(self.graphemes(true).count())
@@ -195,17 +196,18 @@ impl Editor {
             .min(head)
             .max(head - width)
             .min(layout.max_scroll);
-        let align =
-            if (crate::i18n::rtl() || matches!(field, Field::Rename(_))) && line.width < width {
-                width - line.width
-            } else {
-                px(0.)
-            };
+        let align = if crate::i18n::rtl() && !rename && line.width < width {
+            width - line.width
+        } else {
+            px(0.)
+        };
         layout.origin = point(bounds.left() + align - layout.scroll, bounds.top());
         if field == Field::Rename(rename::Input::Format) {
             for (range, _) in crate::transfer::batch_rename::variables(&self.state.text) {
-                for rect in layout.rects(range) {
-                    w.paint_quad(fill(rect, rgba(0x087aff47)));
+                for mut rect in layout.rects(range) {
+                    rect.origin.x -= px(2.);
+                    rect.size.width += px(4.);
+                    w.paint_quad(fill(rect, rgba(0x087aff54)).corner_radii(px(8.)));
                 }
             }
         }
@@ -225,7 +227,7 @@ impl Editor {
             }
             if selection.is_empty() {
                 let mut cursor = layout.rects(selection)[0];
-                if self.state.text.is_empty() && crate::i18n::rtl() {
+                if self.state.text.is_empty() && crate::i18n::rtl() && !rename {
                     cursor.origin.x = bounds.left() + width;
                 }
                 w.paint_quad(fill(cursor, rgb(0x087aff)));

@@ -167,6 +167,18 @@ impl Field {
     fn secret(self) -> bool {
         matches!(self, Self::Password | Self::Confirm)
     }
+
+    fn deletion(self, text: &str, mut range: Range<usize>) -> Range<usize> {
+        if self == Self::Rename(rename::Input::Format) && !range.is_empty() {
+            for (token, _) in crate::transfer::batch_rename::variables(text) {
+                if range.start < token.end && range.end > token.start {
+                    range.start = range.start.min(token.start);
+                    range.end = range.end.max(token.end);
+                }
+            }
+        }
+        range
+    }
 }
 
 impl Panel {
@@ -325,16 +337,18 @@ impl Panel {
                 e.go(target, m.shift);
             }
             "delete" | "backspace" => {
-                if selection.is_empty() {
+                let range = if selection.is_empty() {
                     let forward = k.key == "delete";
                     let next = if m.platform && cfg!(target_os = "macos") {
                         if forward { e.len() } else { 0 }
                     } else {
                         e.step(forward, word)
                     };
-                    e.go(next, true);
-                }
-                let range = e.selection();
+                    next.min(e.state.head)..next.max(e.state.head)
+                } else {
+                    selection
+                };
+                let range = field.deletion(e, range);
                 if !range.is_empty() {
                     e.replace(range, "", false, None);
                     changed = true;
@@ -572,6 +586,11 @@ impl Panel {
             .map(|r| bytes(e, r))
             .or_else(|| e.marked.clone())
             .unwrap_or_else(|| e.selection());
+        let target = if text.is_empty() && !composing && e.marked.is_none() {
+            field.deletion(e, target)
+        } else {
+            target
+        };
         e.replace(target, text, composing, selected);
         self.edited(w, cx);
     }

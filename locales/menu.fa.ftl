@@ -35,8 +35,10 @@ rename-replace = جایگزینی متن
 rename-format = قالب
 rename-start-at = شروع شمارنده از
 rename-number = شروع
-rename-help = راهنمای شمارنده
-rename-example = با مقدار اولیهٔ ۵ و الگوی Photo_#counter نام‌ها به ترتیب Photo_5.jpg و Photo_6.jpg خواهند بود.
+rename-case = حساس به بزرگی و کوچکی حروف
+rename-example = عدد آغازین #counter را در الگوی دلخواه تعیین می‌کند.
+
+    برای نمونه، با مقدار اولیهٔ ۵ و الگوی Photo_#counter نام فایل‌ها به ترتیب Photo_5.jpg، Photo_6.jpg و Photo_7.jpg خواهند بود.
 rename-preview = پیش‌نمایش
 rename-current = نام فعلی
 rename-new = نام جدید
@@ -48,7 +50,6 @@ rename-busy = در حال تغییر نام فایل‌ها…
 rename-invalid = نام معتبری وارد کنید.
 rename-invalid-start = یک عدد صحیح نامنفی وارد کنید.
 rename-conflict = نام تکراری است
-rename-enter-text = متن جست‌وجو را وارد کنید.
 rename-folders = پوشه‌های نیازمند دسترسی نوشتن · { $count }
 rename-access = دادن دسترسی…
 rename-wrong-folder = پوشهٔ نمایش داده‌شده را انتخاب کنید.

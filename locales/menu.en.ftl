@@ -35,8 +35,10 @@ rename-replace = Replace text
 rename-format = Format
 rename-start-at = Start counter at
 rename-number = Start
-rename-help = About the counter
-rename-example = Start at 5 to get Photo_5.jpg, Photo_6.jpg and so on with Photo_#counter.
+rename-case = Match case
+rename-example = Sets the first number for #counter in your custom format.
+
+    For example, start at 5 with Photo_#counter to get Photo_5.jpg, Photo_6.jpg and Photo_7.jpg.
 rename-preview = Preview
 rename-current = Current filename
 rename-new = New filename
@@ -48,7 +50,6 @@ rename-busy = Renaming files…
 rename-invalid = Enter a valid filename.
 rename-invalid-start = Enter a nonnegative whole number.
 rename-conflict = Name already in use
-rename-enter-text = Enter the text to find.
 rename-folders = Folders requiring write access · { $count }
 rename-access = Allow access…
 rename-wrong-folder = Choose the folder shown above.

@@ -204,14 +204,16 @@ mod tests {
         );
     }
 
+    fn keys(source: &str) -> std::collections::BTreeSet<&str> {
+        source
+            .lines()
+            .filter(|line| !line.starts_with(char::is_whitespace))
+            .filter_map(|line| line.split_once(" =").map(|(key, _)| key))
+            .collect()
+    }
+
     #[test]
     fn all_catalogs_format_the_same_messages_without_fallback() {
-        fn keys(source: &str) -> std::collections::BTreeSet<&str> {
-            source
-                .lines()
-                .filter_map(|line| line.split_once(" =").map(|(key, _)| key))
-                .collect()
-        }
         let expected = keys(CATALOGS[0].1);
         for &(tag, source) in CATALOGS {
             assert_eq!(resolve([tag]).0, tag);
@@ -236,19 +238,18 @@ mod tests {
     fn archive_messages_format_including_rtl_and_fallback() {
         for language in ["en", "fa", "de", "fr"] {
             let strings = Language::new(language);
-            for line in concat!(
+            for key in keys(concat!(
                 include_str!("../locales/archives.en.ftl"),
                 "\n",
                 include_str!("../locales/menu.en.ftl")
-            )
-            .lines()
-            .filter(|l| !l.is_empty())
-            {
-                let key = line.split_once(" = ").unwrap().0;
+            )) {
                 let mut args = FluentArgs::new();
                 args.set("count", 3);
                 let value = strings.translate(key, Some(&args));
                 assert_ne!(value, key);
+                if key == "rename-example" {
+                    assert!(value.contains("\n\n"), "{language}: {value}");
+                }
                 if matches!(language, "fa" | "de") {
                     assert!(
                         lookup(strings.translations.as_ref().unwrap(), key, Some(&args)).is_some()

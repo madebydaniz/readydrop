@@ -98,6 +98,23 @@ fn target(id: impl Into<ElementId>) -> Stateful<Div> {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
+fn info_button(key: &'static str) -> Stateful<Div> {
+    target(key)
+        .debug_selector(|| key.to_owned())
+        .aria_label(tr(key))
+        .size(px(22.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .child(icon(
+            "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M12 7v1m-2 3h2v6m-2 0h4",
+            14.,
+            0x87878b,
+        ))
+}
+
 fn control(label: &'static str, path: &str) -> Stateful<Div> {
     target(label)
         .aria_label(tr(label))

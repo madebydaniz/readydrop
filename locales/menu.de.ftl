@@ -35,8 +35,10 @@ rename-replace = Text ersetzen
 rename-format = Format
 rename-start-at = Startwert für Zähler
 rename-number = Start
-rename-help = Info zum Zähler
-rename-example = Mit Startwert 5 und Bild_#zahler entstehen Bild_5.jpg, Bild_6.jpg usw.
+rename-case = Groß-/Kleinschreibung
+rename-example = Legt die erste Nummer für #zahler im eigenen Format fest.
+
+    Mit dem Startwert 5 und dem Format Bild_#zahler heißen die Dateien zum Beispiel Bild_5.jpg, Bild_6.jpg und Bild_7.jpg.
 rename-preview = Vorschau
 rename-current = Aktueller Dateiname
 rename-new = Neuer Dateiname
@@ -48,7 +50,6 @@ rename-busy = Dateien werden umbenannt …
 rename-invalid = Gültigen Dateinamen eingeben.
 rename-invalid-start = Ganze Zahl ab 0 eingeben.
 rename-conflict = Name bereits vergeben
-rename-enter-text = Suchtext eingeben.
 rename-folders = Ordner ohne Schreibzugriff · { $count }
 rename-access = Zugriff erlauben …
 rename-wrong-folder = Den angezeigten Ordner auswählen.

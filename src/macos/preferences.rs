@@ -1,4 +1,4 @@
-mod hint;
+pub(crate) mod hint;
 mod pages;
 
 use gpui::{

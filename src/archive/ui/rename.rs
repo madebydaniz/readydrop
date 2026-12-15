@@ -31,7 +31,9 @@ pub(super) struct State {
     replace: bool,
     close: bool,
     date: String,
-    detail: Option<Detail>,
+    case_sensitive: bool,
+    #[cfg(target_os = "macos")]
+    hint: Option<crate::macos::hint::Hint>,
     preview: Result<Vec<PathBuf>, String>,
     duplicate: bool,
     blocked: Vec<PathBuf>,
@@ -58,7 +60,9 @@ pub(crate) fn open_rename(sources: Vec<Source>, window: &Window, cx: &mut Contex
                 .to_string(),
             replace: false,
             close: true,
-            detail: None,
+            case_sensitive: false,
+            #[cfg(target_os = "macos")]
+            hint: None,
             preview: Ok(vec![]),
             duplicate: false,
             blocked: vec![],
@@ -161,21 +165,24 @@ impl State {
     }
 
     pub fn refresh(&mut self, sources: &[Source]) {
-        self.duplicate = false;
+        #[cfg(target_os = "macos")]
+        {
+            self.hint = None;
+        }
         let [pattern, counter, find, with] = &self.fields;
         let rule = if self.replace {
-            Rule::Replace { find, with }
-        } else if let Ok(start) = counter.parse() {
-            Rule::Format {
-                pattern,
-                start,
-                date: &self.date,
-            }
+            Rule::replace(find, with, self.case_sensitive)
         } else {
-            self.preview = Err(tr("rename-invalid-start"));
-            return;
+            counter
+                .parse()
+                .map(|start| Rule::Format {
+                    pattern,
+                    start,
+                    date: &self.date,
+                })
+                .map_err(|_| tr("rename-invalid-start"))
         };
-        self.preview = rule.preview(sources);
+        self.preview = rule.and_then(|rule| rule.preview(sources));
         self.duplicate = self
             .preview
             .as_ref()
@@ -193,19 +200,14 @@ impl State {
     }
 
     pub fn size(&self, error: bool) -> gpui::Size<gpui::Pixels> {
-        let mut height: f32 = 320.;
+        let mut height = if self.replace { 336. } else { 320. };
         if error {
             height += 48.;
         }
         if !self.blocked.is_empty() {
             height += 90.;
         }
-        height += match self.detail {
-            Some(Detail::Counter) => 70.,
-            Some(Detail::Preview) => 218.,
-            None => 0.,
-        };
-        size(px(410.), px(height.min(590.)))
+        size(px(410.), px(height))
     }
 
     fn option(&self, replace: bool, key: &'static str, cx: &Context<Panel>) -> Stateful<Div> {
@@ -238,7 +240,6 @@ impl State {
             .on_click(cx.listener(move |panel, _, w, cx| {
                 let state = panel.rename.as_mut().unwrap();
                 state.replace = replace;
-                state.detail = None;
                 state.refresh(&panel.sources);
                 let first = state.inputs()[0];
                 panel.error = None;
@@ -246,67 +247,40 @@ impl State {
             }))
     }
 
-    fn info(&self, detail: Detail, cx: &Context<Panel>) -> Stateful<Div> {
+    fn info(&self, detail: Detail, _window: &Window, cx: &Context<Panel>) -> Div {
         let key = if detail == Detail::Counter {
-            "rename-help"
+            "rename-example"
         } else {
             "rename-preview"
         };
-        target(key)
-            .debug_selector(move || key.into())
-            .aria_label(tr(key))
-            .cursor_pointer()
-            .size(px(19.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .hover(|s| s.bg(rgba(0x88888822)))
-            .child(crate::icon(
-                "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M10 11h2v6m-2 0h4M12 7v1",
-                15.,
-                if self.detail == Some(detail) {
-                    crate::BLUE
-                } else {
-                    0x85858a
-                },
-            ))
-            .on_click(cx.listener(move |panel, _, _, cx| {
-                let state = panel.rename.as_mut().unwrap();
-                state.detail = (state.detail != Some(detail)).then_some(detail);
-                cx.notify();
-            }))
+        #[cfg(target_os = "macos")]
+        if crate::macos::view(_window).is_some() {
+            return crate::macos::hint::button(
+                key,
+                |p| &mut p.rename.as_mut().unwrap().hint,
+                move |p| detail.rows(p),
+                cx,
+            );
+        }
+        let panel = cx.weak_entity();
+        div().flex_none().child(
+            crate::info_button(key)
+                .tooltip_show_delay(Duration::from_millis(150))
+                .hoverable_tooltip(move |_, cx| {
+                    let rows = panel.upgrade().and_then(|p| detail.rows(p.read(cx)));
+                    cx.new(|_| Tooltip(rows)).into()
+                }),
+        )
     }
 
-    fn table(&self, sources: &[Source], targets: &[PathBuf]) -> Div {
-        let columns = |a: String, b: String| {
-            row()
-                .child(label(a).opacity(0.75))
-                .child(label(b).when(!rtl(), |s| s.text_right()))
-        };
-        card()
-            .gap(px(4.))
-            .text_size(px(11.5))
-            .line_height(px(16.))
-            .child(
-                columns(tr("rename-current"), tr("rename-new")).font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(
-                div()
-                    .id("rename-table")
-                    .debug_selector(|| "rename-table".into())
-                    .max_h(px(158.))
-                    .overflow_y_scroll()
-                    .children(sources.iter().zip(targets).map(|(s, t)| {
-                        columns(filename(&s.path), filename(t))
-                            .py(px(4.))
-                            .border_t_1()
-                            .border_color(rgba(0x88888838))
-                    })),
-            )
-    }
-
-    pub fn render(&self, panel: &Panel, content: Div, dark: bool, cx: &Context<Panel>) -> Div {
+    pub fn render(
+        &self,
+        panel: &Panel,
+        content: Div,
+        dark: bool,
+        window: &Window,
+        cx: &Context<Panel>,
+    ) -> Div {
         let enabled = self.ready(&panel.sources);
         let submit = button("rename-start", "arc-continue", true)
             .when(!enabled, |b| b.opacity(0.45).cursor_default())
@@ -344,64 +318,68 @@ impl State {
                 .child(self.option(false, "rename-custom", cx))
                 .child(self.option(true, "rename-replace", cx)),
         );
-        let field = |key, input| panel.input(key, Field::Rename(input), cx);
+        let field = |key, input| {
+            panel
+                .input(key, Field::Rename(input), cx)
+                .bg(if dark {
+                    rgba(0x00000020)
+                } else {
+                    rgba(0xffffffbd)
+                })
+                .h(px(26.))
+        };
+        let text_row = |key, input| {
+            line()
+                .child(label(tr(key)))
+                .child(div().flex().w(px(177.)).child(field(key, input)))
+        };
         if self.replace {
             form = form
+                .child(text_row("rename-find", Input::Find))
+                .child(text_row("rename-with", Input::With))
                 .child(
-                    line()
-                        .child(tr("rename-find"))
-                        .child(field("rename-find", Input::Find)),
-                )
-                .child(
-                    line()
-                        .child(tr("rename-with"))
-                        .child(field("rename-with", Input::With)),
+                    line().child(
+                        toggle("rename-case", self.case_sensitive, cx, |p, cx| {
+                            let state = p.rename.as_mut().unwrap();
+                            state.case_sensitive = !state.case_sensitive;
+                            state.refresh(&p.sources);
+                            p.error = None;
+                            cx.notify();
+                        })
+                        .w_full(),
+                    ),
                 );
         } else {
-            form = form
-                .child(
-                    line()
-                        .child(tr("rename-format"))
-                        .child(field("rename-format", Input::Format)),
-                )
-                .child(
-                    line()
-                        .child(label(tr("rename-start-at")))
-                        .child(
-                            div()
-                                .flex()
-                                .w(px(85.))
-                                .child(field("rename-number", Input::Start)),
-                        )
-                        .child(self.info(Detail::Counter, cx)),
-                );
+            form = form.child(text_row("rename-format", Input::Format)).child(
+                line()
+                    .child(label(tr("rename-start-at")))
+                    .child(
+                        div()
+                            .flex()
+                            .w(px(68.))
+                            .child(field("rename-number", Input::Start)),
+                    )
+                    .child(self.info(Detail::Counter, window, cx)),
+            );
         }
-        let mut sample = line().child(tr("rename-preview"));
+        let mut sample = line().h(px(46.)).child(tr("rename-preview"));
         match &self.preview {
             Ok(targets) => {
                 let first = targets.first().map(|t| filename(t)).unwrap_or_default();
                 sample = sample
                     .child(
                         label(first)
-                            .truncate()
-                            .text_ellipsis_middle()
+                            .line_clamp(2)
+                            .text_size(px(12.))
+                            .line_height(px(15.))
                             .opacity(0.65)
                             .when(!rtl(), |s| s.text_right()),
                     )
-                    .child(self.info(Detail::Preview, cx));
+                    .child(self.info(Detail::Preview, window, cx));
             }
             Err(e) => sample = sample.child(label(e).text_size(px(11.5)).text_color(rgb(0xd24739))),
         }
         body = body.child(form.child(sample));
-        match self.detail {
-            Some(Detail::Counter) => body = body.child(card().child(hint(tr("rename-example")))),
-            Some(Detail::Preview) => {
-                if let Ok(targets) = &self.preview {
-                    body = body.child(self.table(&panel.sources, targets));
-                }
-            }
-            None => {}
-        }
         if self.duplicate {
             body = body.child(
                 small(tr("rename-conflict"))
@@ -434,6 +412,79 @@ impl State {
     }
 }
 
+impl Detail {
+    fn rows(self, panel: &Panel) -> Option<Vec<[String; 2]>> {
+        if self == Detail::Counter {
+            return None;
+        }
+        let targets = panel.rename.as_ref()?.preview.as_ref().ok()?;
+        Some(
+            panel
+                .sources
+                .iter()
+                .zip(targets)
+                .map(|(s, t)| [filename(&s.path), filename(t)])
+                .collect(),
+        )
+    }
+}
+
+struct Tooltip(Option<Vec<[String; 2]>>);
+
+impl Render for Tooltip {
+    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let dark = matches!(
+            w.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        let bubble = card()
+            .w(px(300.))
+            .gap(px(5.))
+            .p(px(9.))
+            .shadow_lg()
+            .border_1()
+            .border_color(rgba(0x88888855))
+            .text_color(rgb(if dark { 0xf6f6f7 } else { 0x303033 }))
+            .bg(rgba(if dark { 0x303034fa } else { 0xfafafcfa }))
+            .text_size(px(11.5))
+            .line_height(px(15.));
+        let Some(rows) = &self.0 else {
+            return bubble
+                .w(px(270.))
+                .text_size(px(13.))
+                .line_height(px(17.))
+                .child(
+                    div()
+                        .id("counter-hint")
+                        .debug_selector(|| "counter-hint".into())
+                        .child(tr("rename-example")),
+                );
+        };
+        let columns = |a: String, b: String| {
+            row()
+                .child(label(a).opacity(0.75))
+                .child(label(b).when(!rtl(), |s| s.text_right()))
+        };
+        bubble
+            .child(
+                columns(tr("rename-current"), tr("rename-new")).font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                div()
+                    .id("rename-table")
+                    .debug_selector(|| "rename-table".into())
+                    .max_h(px(156.))
+                    .overflow_y_scroll()
+                    .children(rows.iter().map(|[a, b]| {
+                        columns(a.clone(), b.clone())
+                            .py(px(4.))
+                            .border_t_1()
+                            .border_color(rgba(0x88888838))
+                    })),
+            )
+    }
+}
+
 fn filename(path: &Path) -> String {
     ltr(path
         .file_name()
@@ -455,6 +506,14 @@ mod tests {
         w.run_until_parked();
     }
 
+    fn hover(w: &mut gpui::VisualTestContext, key: &'static str) {
+        let pos = w.debug_bounds(key).unwrap().center();
+        w.simulate_mouse_move(pos, None, Default::default());
+        w.run_until_parked();
+        w.executor().advance_clock(Duration::from_millis(200));
+        w.run_until_parked();
+    }
+
     fn open<'a>(
         paths: &[PathBuf],
         cx: &'a mut gpui::TestAppContext,
@@ -473,6 +532,73 @@ mod tests {
     }
 
     #[gpui::test]
+    fn rename_token_deletes_as_one_edit_only_in_format(cx: &mut gpui::TestAppContext) {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (owner, w) = open(&[file.path().to_owned()], cx);
+        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let text = |w: &mut gpui::VisualTestContext, input: Input| {
+            panel.read_with(w, |p, _| {
+                p.rename.as_ref().unwrap().fields[input as usize].to_string()
+            })
+        };
+        let primary = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        click(w, "rename-format");
+        w.simulate_keystrokes(&format!("{primary}-a"));
+        w.simulate_input("neu_#datum");
+        w.simulate_keystrokes("backspace");
+        assert_eq!(text(w, Input::Format), "neu_");
+        w.simulate_keystrokes(&format!("{primary}-z"));
+        assert_eq!(text(w, Input::Format), "neu_#datum");
+        w.simulate_keystrokes("end");
+        w.simulate_input("#original");
+        w.simulate_keystrokes("backspace");
+        assert_eq!(text(w, Input::Format), "neu_#datum");
+        w.simulate_keystrokes("backspace");
+        w.simulate_input("#datu");
+        w.simulate_keystrokes("backspace");
+        assert_eq!(text(w, Input::Format), "neu_#dat");
+        click(w, "rename-replace");
+        w.simulate_input("#datum");
+        w.simulate_keystrokes("backspace");
+        assert_eq!(text(w, Input::Find), "#datu");
+    }
+
+    #[gpui::test]
+    fn rename_replace_aligns_inputs_and_updates_case_matching(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["Photo.txt", "photo.jpg"].map(|p| dir.path().join(p));
+        for path in &paths {
+            fs::write(path, "test").unwrap();
+        }
+        let (owner, w) = open(&paths, cx);
+        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let names = |w: &mut gpui::VisualTestContext| {
+            panel.read_with(w, |p, _| {
+                p.rename.as_ref().unwrap().preview.clone().unwrap()
+            })
+        };
+        click(w, "rename-replace");
+        w.simulate_resize(size(px(410.), px(336.)));
+        let find = w.debug_bounds("rename-find").unwrap();
+        let with = w.debug_bounds("rename-with").unwrap();
+        assert_eq!(find.left(), with.left());
+        assert_eq!(find.size, with.size);
+        assert_eq!(names(w), paths);
+        w.simulate_keystrokes("p h o t o tab x");
+        assert_eq!(names(w), ["x.txt", "x.jpg"].map(|p| dir.path().join(p)));
+        click(w, "rename-case");
+        assert_eq!(names(w), [paths[0].clone(), dir.path().join("x.jpg")]);
+        click(w, "rename-close");
+        click(w, "arc-continue");
+        assert!(paths[0].exists() && dir.path().join("x.jpg").exists());
+        assert!(!paths[1].exists());
+    }
+
+    #[gpui::test]
     fn rename_in_place_previews_names_and_preserves_shelf(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         let paths = ["photo.jpg", "file.txt"].map(|p| dir.path().join(p));
@@ -481,10 +607,8 @@ mod tests {
         }
         let (owner, w) = open(&paths, cx);
         let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
-        click(w, "rename-help");
-        assert!(panel.read_with(w, |p, _| p.rename.as_ref().unwrap().detail
-            == Some(Detail::Counter)));
-        click(w, "rename-help");
+        hover(w, "rename-example");
+        assert!(w.debug_bounds("counter-hint").is_some());
         click(w, "rename-number");
         let primary = if cfg!(target_os = "macos") {
             "cmd"
@@ -492,9 +616,11 @@ mod tests {
             "ctrl"
         };
         w.simulate_keystrokes(&format!("{primary}-a 5"));
-        click(w, "rename-preview");
-        w.simulate_resize(size(px(410.), px(538.)));
-        w.run_until_parked();
+        hover(w, "rename-preview");
+        assert_eq!(
+            panel.read_with(w, |p, cx| p.size(cx)),
+            size(px(410.), px(320.))
+        );
         assert!(w.debug_bounds("rename-table").is_some());
         let targets = panel.read_with(w, |p, _| {
             p.rename.as_ref().unwrap().preview.clone().unwrap()

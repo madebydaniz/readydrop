@@ -1,5 +1,6 @@
 use super::{destination::Outcome, rename::rename_new};
 use crate::{i18n::tr, identity::Identity, shelf::Source};
+use regex::{NoExpand, Regex, RegexBuilder};
 use std::{
     collections::{HashMap, HashSet},
     io,
@@ -14,7 +15,7 @@ pub enum Rule<'a> {
         date: &'a str,
     },
     Replace {
-        find: &'a str,
+        find: Regex,
         with: &'a str,
     },
 }
@@ -45,7 +46,15 @@ pub fn variables(pattern: &str) -> impl Iterator<Item = (Range<usize>, Variable)
     })
 }
 
-impl Rule<'_> {
+impl<'a> Rule<'a> {
+    pub fn replace(find: &str, with: &'a str, case_sensitive: bool) -> Result<Self, String> {
+        let find = RegexBuilder::new(&regex::escape(find))
+            .case_insensitive(!case_sensitive)
+            .build()
+            .map_err(|_| tr("rename-invalid"))?;
+        Ok(Self::Replace { find, with })
+    }
+
     pub fn preview(&self, sources: &[Source]) -> Result<Vec<PathBuf>, String> {
         sources
             .iter()
@@ -81,8 +90,8 @@ impl Rule<'_> {
 
     fn expand(&self, stem: &str, index: usize) -> Result<String, String> {
         Ok(match *self {
-            Self::Replace { find: "", .. } => return Err(tr("rename-enter-text")),
-            Self::Replace { find, with } => stem.replace(find, with),
+            Self::Replace { ref find, .. } if find.as_str().is_empty() => stem.to_owned(),
+            Self::Replace { ref find, with } => find.replace_all(stem, NoExpand(with)).into_owned(),
             Self::Format {
                 pattern,
                 start,
@@ -356,23 +365,32 @@ mod tests {
             fs::write(file, "x").unwrap();
         }
         let sources = batch(&paths).batch();
-        let targets = Rule::Replace {
-            find: "log.",
-            with: "",
-        }
-        .preview(&sources)
-        .unwrap();
+        let targets = Rule::replace("log.", "", false)
+            .unwrap()
+            .preview(&sources)
+            .unwrap();
         assert_eq!(targets, [tmp.path().join("a.log"), paths[1].clone()]);
         assert!(run(&sources, &targets).errors.is_empty());
         assert!(targets.iter().all(|p| p.exists()));
-        assert!(
-            Rule::Replace {
-                find: "",
-                with: "x"
-            }
-            .preview(&sources)
-            .is_err()
+        assert_eq!(
+            Rule::replace("", "x", false)
+                .unwrap()
+                .preview(&sources)
+                .unwrap(),
+            paths
         );
+    }
+
+    #[test]
+    fn rename_matches_unicode_case_without_interpreting_patterns_or_replacements() {
+        let replace = |sensitive| {
+            Rule::replace("ü.", "$1", sensitive)
+                .unwrap()
+                .expand("Ü.ü.Üx", 0)
+                .unwrap()
+        };
+        assert_eq!(replace(false), "$1$1Üx");
+        assert_eq!(replace(true), "Ü.$1Üx");
     }
 
     #[test]

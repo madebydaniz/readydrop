@@ -7,6 +7,7 @@ pub mod interaction;
 mod login;
 pub mod menu;
 mod preferences;
+pub(crate) use preferences::hint;
 pub mod settings;
 mod shortcuts;
 pub(crate) mod transfer;

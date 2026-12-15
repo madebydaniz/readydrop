@@ -965,6 +965,7 @@ impl Render for Panel {
                     .p(px(12.))
                     .bg(rgb(if dark { 0x29292c } else { 0xfafafa })),
                 dark,
+                window,
                 cx,
             );
         }
