@@ -1,7 +1,27 @@
 use crate::{ShelfWindow, preview::preview};
 use gpui::{
-    App, CursorStyle, Div, FileDragPaths, Pixels, Point, Stateful, Window, div, prelude::*, px,
+    App, CursorStyle, Div, FileDragPaths, PathPromptOptions, Pixels, Point, Stateful, Window, div,
+    prelude::*, px,
 };
+use std::path::PathBuf;
+
+pub fn choose_folder(
+    cx: &App,
+    prompt: &str,
+) -> impl Future<Output = Result<Option<PathBuf>, String>> + use<> {
+    let response = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(crate::i18n::tr(prompt).into()),
+    });
+    async move {
+        match response.await {
+            Ok(Ok(paths)) => Ok(paths.and_then(|mut paths| paths.pop())),
+            _ => Err(crate::i18n::tr("folder-picker-failed")),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Batch(std::rc::Rc<Vec<crate::shelf::Source>>);

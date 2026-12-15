@@ -279,13 +279,15 @@ impl Shelf {
             .collect()
     }
 
-    pub fn batch(&self) -> Vec<Source> {
+    pub fn batch_items(&self) -> impl Iterator<Item = &Item> {
         let all = !self.items.iter().any(|item| item.selected);
         self.items
             .iter()
-            .filter(|item| item.available() && (all || item.selected))
-            .map(Item::source)
-            .collect()
+            .filter(move |item| item.available() && (all || item.selected))
+    }
+
+    pub fn batch(&self) -> Vec<Source> {
+        self.batch_items().map(Item::source).collect()
     }
 }
 

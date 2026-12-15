@@ -246,6 +246,8 @@ struct ShelfWindow {
     menu_open: bool,
     all_shelves: bool,
     outgoing: Option<Batch>,
+    #[cfg(target_os = "macos")]
+    transferring: bool,
     grip: gpui::Entity<Grip>,
     focus: FocusHandle,
     #[cfg(target_os = "macos")]
@@ -305,6 +307,8 @@ impl ShelfWindow {
             menu_open: false,
             all_shelves: false,
             outgoing: None,
+            #[cfg(target_os = "macos")]
+            transferring: false,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
             #[cfg(target_os = "macos")]

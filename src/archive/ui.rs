@@ -8,8 +8,8 @@ use super::{
 };
 use crate::{ShelfWindow, history, shelf::Source};
 use gpui::{
-    Bounds, Context, FocusHandle, PathPromptOptions, Window, WindowBounds, WindowHandle,
-    WindowOptions, prelude::*, px, size,
+    Bounds, Context, FocusHandle, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*,
+    px, size,
 };
 use input::Editor;
 use std::{collections::HashSet, path::Path, time::Duration};
@@ -765,12 +765,7 @@ impl Panel {
         }
     }
     fn choose(&mut self, cx: &mut Context<Self>) {
-        let response = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(tr("arc-destination").into()),
-        });
+        let response = crate::transfer::choose_folder(cx, "arc-destination");
         cx.spawn(async move |this, cx| {
             let result = response.await;
             let _ = this.update(cx, |s, cx| {
@@ -778,16 +773,14 @@ impl Panel {
                     return;
                 }
                 match result {
-                    Ok(Ok(Some(mut paths))) => {
-                        if let Some(dir) = paths.pop() {
-                            s.folder = dir;
-                            s.error = None;
-                            s.prepare(cx);
-                        }
+                    Ok(Some(dir)) => {
+                        s.folder = dir;
+                        s.error = None;
+                        s.prepare(cx);
                     }
-                    Ok(Ok(None)) => {}
-                    _ => {
-                        s.error = Some(tr("arc-destination"));
+                    Ok(None) => {}
+                    Err(error) => {
+                        s.error = Some(error);
                         cx.notify();
                     }
                 }
