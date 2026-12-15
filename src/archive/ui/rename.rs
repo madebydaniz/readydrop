@@ -10,7 +10,7 @@ use crate::{
         choose_folder,
     },
 };
-use gpui::{Div, FontWeight, Stateful, div, rgb, rgba};
+use gpui::{Div, EntityInputHandler, FontWeight, Stateful, div, rgb, rgba};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Input {
@@ -241,9 +241,15 @@ impl State {
                 let state = panel.rename.as_mut().unwrap();
                 state.replace = replace;
                 state.refresh(&panel.sources);
-                let first = state.inputs()[0];
                 panel.error = None;
-                panel.focus_field(Field::Rename(first), w, cx);
+                if replace {
+                    panel.focus_field(Field::Rename(Input::Find), w, cx);
+                } else {
+                    panel.unmark_text(w, cx);
+                    panel.drag = None;
+                    panel.field = None;
+                    cx.notify();
+                }
             }))
     }
 
@@ -529,6 +535,25 @@ mod tests {
         w.run_until_parked();
         w.simulate_resize(size(px(410.), px(320.)));
         (owner, w)
+    }
+
+    #[gpui::test]
+    fn rename_format_only_focuses_by_click_or_tab(cx: &mut gpui::TestAppContext) {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (owner, w) = open(&[file.path().to_owned()], cx);
+        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let field = |w: &mut gpui::VisualTestContext| panel.read_with(w, |p, _| p.field);
+        assert!(field(w).is_none());
+        click(w, "rename-replace");
+        assert!(field(w) == Some(Field::Rename(Input::Find)));
+        click(w, "rename-custom");
+        assert!(field(w).is_none());
+        w.simulate_keystrokes("tab");
+        assert!(field(w) == Some(Field::Rename(Input::Format)));
+        click(w, "rename-custom");
+        assert!(field(w).is_none());
+        click(w, "rename-format");
+        assert!(field(w) == Some(Field::Rename(Input::Format)));
     }
 
     #[gpui::test]
