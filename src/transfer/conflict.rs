@@ -3,6 +3,7 @@ use crate::ShelfWindow;
 use crate::{i18n::tr, identity::Identity};
 use gpui::{AsyncWindowContext, PromptButton, PromptLevel, WeakEntity};
 use std::{
+    collections::{HashMap, hash_map::Entry},
     fs, io,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -15,12 +16,114 @@ pub(super) enum Choice {
     KeepBoth,
 }
 
-pub(super) type Requests = async_channel::Sender<(Question, async_channel::Sender<Choice>)>;
+pub(super) struct Answer {
+    pub choice: Choice,
+    pub apply_all: bool,
+}
+
+pub(super) type Requests = async_channel::Sender<(Question, async_channel::Sender<Answer>)>;
+
+struct Target {
+    snapshot: Option<Conflict>,
+    pending: usize,
+}
+
+// One instance per Copy To or Move To command, owned by its background worker.
+pub(super) struct Decisions {
+    requests: Requests,
+    targets: HashMap<PathBuf, Target>,
+    remaining: usize,
+    repeat: Option<Choice>,
+    folders_confirmed: bool,
+}
+
+impl Decisions {
+    pub fn new(requests: Requests) -> Self {
+        Self {
+            requests,
+            targets: HashMap::new(),
+            remaining: 0,
+            repeat: None,
+            folders_confirmed: false,
+        }
+    }
+
+    pub fn register(&mut self, dest: &Path) -> io::Result<bool> {
+        let target = match self.targets.entry(dest.to_owned()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(Target {
+                snapshot: Conflict::at(dest)?,
+                pending: 0,
+            }),
+        };
+        let expected = target.pending > 0 || target.snapshot.is_some();
+        target.pending += 1;
+        self.remaining += usize::from(expected);
+        Ok(expected)
+    }
+
+    pub fn begin(&mut self, dest: &Path, expected: bool) {
+        self.remaining -= usize::from(expected);
+        if let Some(target) = self.targets.get_mut(dest) {
+            target.pending -= 1;
+        }
+    }
+
+    pub fn published(&mut self, dest: &Path) {
+        // Another source in this transfer can have the very same output name.
+        if let Some(target) = self.targets.get_mut(dest)
+            && target.pending > 0
+        {
+            target.snapshot = Conflict::at(dest).ok().flatten();
+        }
+    }
+
+    pub fn closed(&self) -> bool {
+        self.requests.is_closed()
+    }
+
+    pub async fn choose(
+        &mut self,
+        conflict: &Conflict,
+        source: &Path,
+        dest: &Path,
+    ) -> io::Result<Choice> {
+        // A file replacement must not extend to an unconfirmed folder, a changed
+        // target, the source itself or one of its ancestors.
+        match self.repeat {
+            Some(choice @ (Choice::Skip | Choice::KeepBoth)) => return Ok(choice),
+            Some(Choice::Replace)
+                if (!conflict.directory || self.folders_confirmed)
+                    && self.targets.get(dest).and_then(|t| t.snapshot.as_ref())
+                        == Some(conflict)
+                    && !conflict.contains(source)? =>
+            {
+                return Ok(Choice::Replace);
+            }
+            _ => {}
+        }
+        let mut question = conflict.question(source, dest)?;
+        question.multiple = self.remaining > 0;
+        let (send, receive) = async_channel::bounded(1);
+        if self.requests.send((question, send)).await.is_err() {
+            return Ok(Choice::Skip);
+        }
+        let Ok(answer) = receive.recv().await else {
+            return Ok(Choice::Skip);
+        };
+        if answer.apply_all && self.remaining > 0 {
+            self.repeat = Some(answer.choice);
+            self.folders_confirmed = conflict.directory;
+        }
+        Ok(answer.choice)
+    }
+}
 
 pub(super) struct Question {
-    message: &'static str,
-    detail: String,
-    choices: Vec<Choice>,
+    pub message: &'static str,
+    pub detail: String,
+    pub choices: Vec<Choice>,
+    multiple: bool,
 }
 
 impl Question {
@@ -28,7 +131,36 @@ impl Question {
         self,
         shelf: &WeakEntity<ShelfWindow>,
         cx: &mut AsyncWindowContext,
-    ) -> Option<Choice> {
+    ) -> Option<Answer> {
+        if self.multiple {
+            #[cfg(target_os = "macos")]
+            if let Some(parent) = shelf
+                .update_in(cx, |_, window, _| {
+                    crate::macos::view(window).and_then(|view| view.window())
+                })
+                .ok()?
+            {
+                let labels = self
+                    .choices
+                    .iter()
+                    .map(|choice| tr(choice.key()))
+                    .collect::<Vec<_>>();
+                let (index, apply_all) = crate::macos::transfer::ask_conflict(
+                    parent,
+                    &tr(self.message),
+                    &self.detail,
+                    &labels,
+                    &tr("transfer-apply-all"),
+                )
+                .await?;
+                shelf.upgrade()?;
+                return Some(Answer {
+                    choice: *self.choices.get(index)?,
+                    apply_all,
+                });
+            }
+            return super::dialog::present(self, shelf, cx).await;
+        }
         let response = shelf
             .update_in(cx, |_view, window, cx| {
                 // Linux renders GPUI prompts inside the shelf.
@@ -52,16 +184,28 @@ impl Question {
             })
             .ok()?;
         shelf.upgrade()?;
-        self.choices.get(answer.ok()?).copied()
+        Some(Answer {
+            choice: *self.choices.get(answer.ok()?)?,
+            apply_all: false,
+        })
     }
 }
 
 impl Choice {
-    fn button(&self) -> PromptButton {
+    pub fn key(&self) -> &'static str {
         match self {
-            Self::Skip => PromptButton::cancel(tr("transfer-skip")),
-            Self::Replace => PromptButton::new(tr("transfer-replace")),
-            Self::KeepBoth => PromptButton::ok(tr("transfer-keep-both")),
+            Self::Skip => "transfer-skip",
+            Self::Replace => "transfer-replace",
+            Self::KeepBoth => "transfer-keep-both",
+        }
+    }
+
+    fn button(&self) -> PromptButton {
+        let label = tr(self.key());
+        match self {
+            Self::Skip => PromptButton::cancel(label),
+            Self::Replace => PromptButton::new(label),
+            Self::KeepBoth => PromptButton::ok(label),
         }
     }
 }
@@ -88,15 +232,6 @@ impl Conflict {
         }
     }
 
-    pub async fn ask(&self, source: &Path, dest: &Path, requests: &Requests) -> io::Result<Choice> {
-        let question = self.question(source, dest)?;
-        let (send, receive) = async_channel::bounded(1);
-        if requests.send((question, send)).await.is_err() {
-            return Ok(Choice::Skip);
-        }
-        Ok(receive.recv().await.unwrap_or(Choice::Skip))
-    }
-
     fn question(&self, source: &Path, dest: &Path) -> io::Result<Question> {
         let mut choices = vec![Choice::Skip];
         let key = if self.contains(source)? {
@@ -120,6 +255,7 @@ impl Conflict {
         let parent = |p: &Path| p.parent().map(label).unwrap_or_default();
         Ok(Question {
             message: key,
+            multiple: false,
             detail: format!("{}\n{} → {}", label(dest), parent(source), parent(dest)),
             choices,
         })

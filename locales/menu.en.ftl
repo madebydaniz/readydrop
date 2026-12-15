@@ -14,6 +14,7 @@ transfer-same = The destination is the source or contains it. Keep both or skip 
 transfer-skip = Skip
 transfer-replace = Replace
 transfer-keep-both = Keep Both
+transfer-apply-all = Apply to All
 transfer-changed = The source or destination changed. Check both and try again.
 transfer-backup = Check the backup at
 menu-all = All Actions

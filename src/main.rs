@@ -259,6 +259,7 @@ struct ShelfWindow {
     all_shelves: bool,
     outgoing: Option<Batch>,
     transferring: bool,
+    transfer_dialog: Option<transfer::Dialog>,
     grip: gpui::Entity<Grip>,
     focus: FocusHandle,
     #[cfg(target_os = "macos")]
@@ -320,6 +321,7 @@ impl ShelfWindow {
             all_shelves: false,
             outgoing: None,
             transferring: false,
+            transfer_dialog: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
             #[cfg(target_os = "macos")]
@@ -1138,6 +1140,13 @@ impl Render for ShelfWindow {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
         if let Some(panel) = &self.archive_panel {
             return surface.id("archive-shelf").child(panel.clone());
+        }
+        if let Some(dialog) = &self.transfer_dialog {
+            return surface
+                .id("transfer-shelf")
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(transfer::Dialog::key))
+                .child(dialog.render(cx));
         }
         surface
             .id("shelf")

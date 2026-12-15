@@ -14,6 +14,7 @@ transfer-same = Das Ziel ist die Quelle oder enthält sie. Beide behalten oder d
 transfer-skip = Überspringen
 transfer-replace = Ersetzen
 transfer-keep-both = Beide behalten
+transfer-apply-all = Auf alle anwenden
 transfer-changed = Quelle oder Ziel hat sich geändert. Prüfe beides und versuche es erneut.
 transfer-backup = Prüfe die Sicherung unter
 menu-all = Alle Aktionen

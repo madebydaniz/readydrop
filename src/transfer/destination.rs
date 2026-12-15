@@ -9,7 +9,7 @@ use super::portable::execute;
 use crate::macos::transfer::execute;
 use gpui::{AppContext, Context, Window};
 
-use super::conflict::{Choice, Conflict, Requests, available_name};
+use super::conflict::{Choice, Conflict, Decisions, Requests, available_name};
 use crate::{
     ShelfWindow,
     i18n::tr,
@@ -100,17 +100,26 @@ impl Transfer {
             .filter(|s| s.directory && !s.path.is_symlink())
             .map(|s| s.path.as_path())
             .collect();
+        let mut planned = Vec::new();
+        let mut decisions = Decisions::new(requests);
         for source in sources {
-            if requests.is_closed() {
-                break;
-            }
             if source.path.ancestors().skip(1).any(|p| roots.contains(p)) {
                 continue;
             }
-            match self
-                .one(source, &folder, &requests, &mut result.errors)
-                .await
-            {
+            match self.prepare(source, &folder, &mut decisions) {
+                Ok(Some(item)) => planned.push(item),
+                Ok(None) => {}
+                Err(error) => result
+                    .errors
+                    .push(format!("{} — {error}", source.path.display())),
+            }
+        }
+        for item in planned {
+            if decisions.closed() {
+                break;
+            }
+            let source = item.source;
+            match item.execute(self, &mut decisions, &mut result.errors).await {
                 Ok(Some(path)) if self == Self::Move => {
                     let reference = Reference::default();
                     reference.remember(&path);
@@ -128,42 +137,77 @@ impl Transfer {
         result
     }
 
-    async fn one(
+    fn prepare<'a>(
         self,
-        source: &Source,
+        source: &'a Source,
         folder: &Path,
-        requests: &Requests,
-        warnings: &mut Vec<String>,
-    ) -> Result<Option<PathBuf>, String> {
+        decisions: &mut Decisions,
+    ) -> Result<Option<Planned<'a>>, String> {
         let path = source.resolve().ok_or_else(|| tr("missing"))?;
         if source.directory && folder.starts_with(path.canonicalize().map_err(|e| e.to_string())?) {
             return Err(tr("transfer-inside"));
         }
-        let mut dest = folder.join(path.file_name().ok_or_else(|| tr("missing"))?);
+        if self == Self::Move
+            && path.parent().and_then(|p| p.canonicalize().ok()).as_deref() == Some(folder)
+        {
+            return Ok(None);
+        }
+        let dest = folder.join(path.file_name().ok_or_else(|| tr("missing"))?);
+        let conflict_expected = decisions.register(&dest).map_err(|e| e.to_string())?;
+        Ok(Some(Planned {
+            source,
+            path,
+            dest,
+            conflict_expected,
+        }))
+    }
+}
+
+struct Planned<'a> {
+    source: &'a Source,
+    path: PathBuf,
+    dest: PathBuf,
+    conflict_expected: bool,
+}
+
+impl Planned<'_> {
+    async fn execute(
+        self,
+        action: Transfer,
+        decisions: &mut Decisions,
+        warnings: &mut Vec<String>,
+    ) -> Result<Option<PathBuf>, String> {
+        let Self {
+            source,
+            path,
+            mut dest,
+            conflict_expected,
+        } = self;
+        decisions.begin(&dest, conflict_expected);
+        let mut replace = None;
         if let Some(conflict) = Conflict::at(&dest).map_err(|e| e.to_string())? {
-            // Moving to the current folder is already complete. Renaming would not keep both.
-            if self == Self::Move
-                && path.parent().and_then(|p| p.canonicalize().ok()).as_deref() == Some(folder)
-            {
-                return Ok(None);
-            }
-            let choice = conflict
-                .ask(&path, &dest, requests)
+            let choice = decisions
+                .choose(&conflict, &path, &dest)
                 .await
                 .map_err(|e| e.to_string())?;
-            if choice == Choice::Skip {
-                return Ok(None);
+            match choice {
+                Choice::Skip => return Ok(None),
+                Choice::KeepBoth => {
+                    dest = available_name(&dest, source.directory).map_err(|e| e.to_string())?
+                }
+                Choice::Replace => replace = Some(conflict),
             }
-            if source.resolve().as_ref() != Some(&path) {
-                return Err(tr("transfer-changed"));
-            }
-            if choice == Choice::Replace {
-                conflict.replace(&dest, || execute(self, &path, &dest), warnings)?;
-                return Ok(Some(dest));
-            }
-            dest = available_name(&dest, source.directory).map_err(|e| e.to_string())?;
         }
-        execute(self, &path, &dest)?;
+        if source.resolve().as_ref() != Some(&path) {
+            return Err(tr("transfer-changed"));
+        }
+        let publish = || execute(action, &path, &dest);
+        if let Some(conflict) = replace {
+            conflict.replace(&dest, publish, warnings)?;
+        } else {
+            publish()?;
+        }
+        decisions.published(&dest);
         Ok(Some(dest))
     }
 }
@@ -353,6 +397,131 @@ mod tests {
         assert_eq!(fs::read(base.join("file (2)")).unwrap(), b"original");
     }
 
+    #[cfg(debug_assertions)]
+    fn click(window: &mut gpui::VisualTestContext, key: &'static str) {
+        let size = crate::transfer::dialog::dialog_size();
+        window.simulate_resize(size);
+        window.run_until_parked();
+        let bounds = window
+            .debug_bounds(key)
+            .unwrap_or_else(|| panic!("missing {key}"));
+        assert!(
+            bounds.bottom() <= size.height && bounds.right() <= size.width,
+            "{key}: {bounds:?}"
+        );
+        window.simulate_click(bounds.center(), Default::default());
+        window.run_until_parked();
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    fn applies_only_the_checked_choice_to_remaining_conflicts(cx: &mut gpui::TestAppContext) {
+        for action in [Transfer::Copy, Transfer::Move] {
+            for choice in [Choice::Skip, Choice::KeepBoth, Choice::Replace] {
+                let temp = tempfile::tempdir().unwrap();
+                let base = temp.path().canonicalize().unwrap();
+                let dest = base.join("out");
+                fs::create_dir(&dest).unwrap();
+                let paths = ["first", "normal", "second", "third"].map(|name| base.join(name));
+                for path in &paths {
+                    fs::write(path, "incoming").unwrap();
+                    if path != &paths[1] {
+                        fs::write(dest.join(path.file_name().unwrap()), "existing").unwrap();
+                    }
+                }
+                let (owner, window) = begin(cx, action, &paths, &dest);
+                click(window, "transfer-apply-all");
+                click(window, choice.key());
+                assert!(!window.has_pending_prompt());
+                window.update(|_, cx| {
+                    let view = owner.read(cx);
+                    assert!(!view.transferring && view.transfer_dialog.is_none());
+                });
+                assert_eq!(fs::read(dest.join("normal")).unwrap(), b"incoming");
+                for name in ["first", "second", "third"] {
+                    let expected = if choice == Choice::Replace {
+                        "incoming"
+                    } else {
+                        "existing"
+                    };
+                    assert_eq!(fs::read_to_string(dest.join(name)).unwrap(), expected);
+                    assert_eq!(
+                        base.join(name).exists(),
+                        action == Transfer::Copy || choice == Choice::Skip
+                    );
+                    assert_eq!(
+                        dest.join(format!("{name} (2)")).exists(),
+                        choice == Choice::KeepBoth
+                    );
+                }
+                // The next command on the same shelf must always ask again.
+                window.update(|w, cx| {
+                    owner.update(cx, |v, cx| {
+                        v.perform(crate::ShelfAction::Transfer(Transfer::Copy), w, cx)
+                    });
+                });
+                window.simulate_path_prompt_response(|_| Some(vec![dest.clone()]));
+                window.run_until_parked();
+                assert!(window.debug_bounds("transfer-apply-all").is_some());
+                click(window, "transfer-apply-all");
+                click(window, "transfer-skip");
+                window.update(|_, cx| assert!(!owner.read(cx).transferring));
+            }
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    fn apply_all_handles_same_names_from_multiple_folders(cx: &mut gpui::TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let dest = base.join("out");
+        fs::create_dir(&dest).unwrap();
+        let paths = ["A", "B", "C", "D"].map(|folder| {
+            let dir = base.join(folder);
+            fs::create_dir(&dir).unwrap();
+            let file = dir.join("test.txt");
+            fs::write(&file, folder).unwrap();
+            file
+        });
+        let (owner, window) = begin(cx, Transfer::Copy, &paths, &dest);
+        window.simulate_keystrokes("escape");
+        window.run_until_parked();
+        assert_eq!(fs::read(dest.join("test.txt")).unwrap(), b"A");
+        click(window, "transfer-apply-all");
+        click(window, "transfer-replace");
+        assert!(!window.has_pending_prompt());
+        window.update(|_, cx| assert!(!owner.read(cx).transferring));
+        assert_eq!(fs::read(dest.join("test.txt")).unwrap(), b"D");
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    fn replace_all_rechecks_later_destinations(cx: &mut gpui::TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let dest = base.join("out");
+        fs::create_dir(&dest).unwrap();
+        let paths = ["a", "b", "c"].map(|name| {
+            fs::write(base.join(name), "incoming").unwrap();
+            fs::write(dest.join(name), "original").unwrap();
+            base.join(name)
+        });
+        let (owner, window) = begin(cx, Transfer::Move, &paths, &dest);
+        fs::write(dest.join("c"), "changed while waiting").unwrap();
+        click(window, "transfer-apply-all");
+        click(window, "transfer-replace");
+        assert_eq!(fs::read(dest.join("a")).unwrap(), b"incoming");
+        assert_eq!(fs::read(dest.join("b")).unwrap(), b"incoming");
+        assert_eq!(window.pending_prompt().unwrap().0, tr("transfer-conflict"));
+        window.simulate_prompt_answer(&tr("transfer-skip"));
+        window.run_until_parked();
+        assert_eq!(fs::read(dest.join("c")).unwrap(), b"changed while waiting");
+        assert!(paths[2].exists());
+        window.update(|_, cx| assert!(!owner.read(cx).transferring));
+    }
+
+    #[cfg(debug_assertions)]
     #[gpui::test]
     fn resolves_each_conflict_and_continues_the_batch(cx: &mut gpui::TestAppContext) {
         for action in [Transfer::Copy, Transfer::Move] {
@@ -375,12 +544,23 @@ mod tests {
                     .zip(["transfer-skip", "transfer-keep-both", "transfer-replace"])
             {
                 window.run_until_parked();
-                let (message, detail) = window.pending_prompt().unwrap();
-                assert_eq!(message, tr("transfer-conflict"));
-                assert!(detail.contains(name));
                 assert_eq!(fs::read(dest.join(name)).unwrap(), b"existing");
                 assert!(base.join(name).exists());
-                window.simulate_prompt_answer(&tr(key));
+                if key == "transfer-replace" {
+                    let (message, detail) = window.pending_prompt().unwrap();
+                    assert_eq!(message, tr("transfer-conflict"));
+                    assert!(detail.contains(name));
+                    window.simulate_prompt_answer(&tr(key));
+                } else {
+                    window.update(|_, cx| {
+                        assert!(owner.read(cx).transfer_dialog.is_some());
+                    });
+                    if key == "transfer-skip" {
+                        click(window, "transfer-apply-all");
+                        click(window, "transfer-apply-all");
+                    }
+                    click(window, key);
+                }
             }
             window.run_until_parked();
             assert!(!window.has_pending_prompt());

@@ -14,6 +14,7 @@ transfer-same = مقصد همان مبدأ است یا آن را در بر می�
 transfer-skip = رد کردن
 transfer-replace = جایگزینی
 transfer-keep-both = نگه داشتن هر دو
+transfer-apply-all = اعمال برای همه
 transfer-changed = مبدأ یا مقصد تغییر کرده است. هر دو را بررسی و دوباره تلاش کنید.
 transfer-backup = نسخهٔ پشتیبان را در این مسیر بررسی کنید
 menu-all = همهٔ اقدامات

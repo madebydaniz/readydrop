@@ -34,7 +34,7 @@ block2 = "0.6.2"
 global-hotkey = { version = "0.11", features = ["serde"] }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSAlert", "NSApplication", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
+    "std", "block2", "NSAlert", "NSApplication", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSCell", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
     "NSEvent", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
     "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPopover", "NSSavePanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSwitch", "NSText", "NSTextField", "NSUserInterfaceLayout", "NSViewController",
     "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
