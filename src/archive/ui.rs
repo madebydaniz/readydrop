@@ -764,8 +764,8 @@ impl Panel {
             crate::close_panel(w, cx);
         }
     }
-    fn choose(&mut self, cx: &mut Context<Self>) {
-        let response = crate::transfer::choose_folder(cx, "arc-destination");
+    fn choose(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let response = crate::transfer::choose_folder(window, cx, "arc-destination");
         cx.spawn(async move |this, cx| {
             let result = response.await;
             let _ = this.update(cx, |s, cx| {

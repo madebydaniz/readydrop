@@ -115,7 +115,7 @@ fn shelf_actions_clear_only_references(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     assert!(!view.read_with(cx, |v, _| v.menu_open));
     cx.simulate_click(menu, Default::default());
-    cx.simulate_click(point(px(90.), px(120.)), Default::default());
+    cx.simulate_click(point(px(90.), px(180.)), Default::default());
     assert!(view.read_with(cx, |v, _| v.shelf.items.is_empty() && !v.menu_open));
     assert!(path.exists());
 }

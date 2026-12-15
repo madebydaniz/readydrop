@@ -9,7 +9,7 @@ pub mod menu;
 mod preferences;
 pub mod settings;
 mod shortcuts;
-mod transfer;
+pub(crate) mod transfer;
 
 use std::time::Instant;
 

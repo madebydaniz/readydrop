@@ -746,7 +746,7 @@ impl Panel {
                         .bg(rgba(0x88888826))
                         .hover(|s| s.bg(rgba(0x88888847)))
                         .child(div().truncate().text_ellipsis_middle().child(folder))
-                        .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
+                        .on_click(cx.listener(|s, _, w, cx| s.choose(w, cx))),
                 ),
             )
             .child(divider())

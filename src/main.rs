@@ -34,7 +34,7 @@ use i18n::{counted, tr};
 use preview::{blurred, icon, stack};
 use settings::Settings;
 use shelf::{Item, Shelf, Sort, file_size};
-use transfer::{Batch, draggable};
+use transfer::{Batch, Transfer, draggable};
 
 const RADIUS: f32 = 23.;
 const BLUE: u32 = 0x1675e5;
@@ -137,6 +137,7 @@ fn motion(ms: u64) -> Animation {
 
 #[derive(Clone, Copy)]
 enum ShelfAction {
+    Transfer(Transfer),
     Archive,
     ArchiveSettings,
     #[cfg(not(target_os = "macos"))]
@@ -154,11 +155,18 @@ enum ShelfAction {
 }
 
 impl ShelfAction {
+    const TRANSFERS: [(Self, &'static str); 2] = [
+        (Self::Transfer(Transfer::Copy), "menu-copy-to"),
+        (Self::Transfer(Transfer::Move), "menu-move-to"),
+    ];
+
     fn icon_path(self) -> &'static str {
         match self {
             Self::Archive | Self::ArchiveSettings => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
             #[cfg(not(target_os = "macos"))]
             Self::AppSettings => SLIDERS,
+            Self::Transfer(Transfer::Copy) => "M9 9h12v12H9zM5 15H3V3h12v2",
+            Self::Transfer(Transfer::Move) => "M3 12h16m-6-6 6 6-6 6M22 4v16",
             Self::Review => GRID,
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
             Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
@@ -179,28 +187,32 @@ impl ShelfAction {
     }
 
     fn menu(empty: bool, expanded: bool) -> Vec<(Self, &'static str)> {
+        let mut actions = Vec::new();
         if expanded {
-            return Sort::OPTIONS
-                .into_iter()
-                .map(|(sort, label)| (Self::Sort(sort), label))
-                .chain([
-                    (Self::Archive, "arc-create"),
-                    (Self::ArchiveSettings, "arc-shelf"),
-                ])
-                .collect();
+            actions.extend(
+                Sort::OPTIONS
+                    .into_iter()
+                    .map(|(sort, label)| (Self::Sort(sort), label)),
+            );
+        } else {
+            if !empty {
+                actions.push((Self::Review, "review"));
+            }
+            actions.push((Self::Paste, "paste"));
         }
-        let actions = [
-            (Self::Review, "review"),
-            (Self::Paste, "paste"),
-            (Self::Clear, "clear"),
-            (Self::Archive, "arc-create"),
-            (Self::ArchiveSettings, "arc-shelf"),
-        ]
-        .into_iter()
-        .filter(move |(action, _)| !empty || matches!(action, Self::Paste | Self::ArchiveSettings));
+        if !empty {
+            actions.extend(Self::TRANSFERS);
+            if !expanded {
+                actions.push((Self::Clear, "clear"));
+            }
+            actions.push((Self::Archive, "arc-create"));
+        }
+        actions.push((Self::ArchiveSettings, "arc-shelf"));
         #[cfg(not(target_os = "macos"))]
-        let actions = actions.chain([(Self::AppSettings, "app-settings")]);
-        actions.collect()
+        if !expanded {
+            actions.push((Self::AppSettings, "app-settings"));
+        }
+        actions
     }
 }
 
@@ -246,7 +258,6 @@ struct ShelfWindow {
     menu_open: bool,
     all_shelves: bool,
     outgoing: Option<Batch>,
-    #[cfg(target_os = "macos")]
     transferring: bool,
     grip: gpui::Entity<Grip>,
     focus: FocusHandle,
@@ -264,6 +275,7 @@ impl ShelfWindow {
             #[cfg(target_os = "macos")]
             if !window.is_window_active()
                 && this.archive_panel.is_none()
+                && !this.transferring
                 && this.expanded
                 && this.outgoing.is_none()
                 && !this
@@ -307,7 +319,6 @@ impl ShelfWindow {
             menu_open: false,
             all_shelves: false,
             outgoing: None,
-            #[cfg(target_os = "macos")]
             transferring: false,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
@@ -391,6 +402,7 @@ impl ShelfWindow {
     fn perform(&mut self, action: ShelfAction, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
         match action {
+            ShelfAction::Transfer(action) => action.choose(self, window, cx),
             ShelfAction::Sort(sort) => {
                 #[cfg(target_os = "macos")]
                 {
@@ -459,25 +471,36 @@ impl ShelfWindow {
         cx.notify();
     }
 
+    fn can_transfer(&self) -> bool {
+        !self.transferring && self.shelf.batch_items().next().is_some()
+    }
+
     fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
         let choices = ShelfAction::menu(self.shelf.items.is_empty(), self.expanded);
-        let rows = choices.into_iter().map(|(action, label)| {
-            let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);
-            target(label)
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .when(i18n::rtl(), |row| row.flex_row_reverse())
-                .h(px(30.))
-                .px_2()
-                .rounded(px(8.))
-                .hover(|s| s.bg(rgba(0x00000012)))
-                .gap_2()
-                .child(icon(action.icon_path(), 15., MUTED))
-                .child(div().min_w_0().flex_1().truncate().child(tr(label)))
-                .when(checked, |s| s.child(icon("M5 12l5 5L20 6", 14., BLUE)))
-                .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
-        });
+        let can_transfer = self.can_transfer();
+        let rows = choices
+            .into_iter()
+            .filter(move |(action, _)| can_transfer || !matches!(action, ShelfAction::Transfer(_)))
+            .map(|(action, label)| {
+                let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);
+                target(label)
+                    .debug_selector(move || label.to_owned())
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .when(i18n::rtl(), |row| row.flex_row_reverse())
+                    .h(px(30.))
+                    .px_2()
+                    .rounded(px(8.))
+                    .hover(|s| s.bg(rgba(0x00000012)))
+                    .gap_2()
+                    .child(icon(action.icon_path(), 15., MUTED))
+                    .child(div().min_w_0().flex_1().truncate().child(tr(label)))
+                    .when(checked, |s| s.child(icon("M5 12l5 5L20 6", 14., BLUE)))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.perform(action, window, cx)),
+                    )
+            });
         let menu = target("actions")
             .absolute()
             .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
@@ -501,11 +524,11 @@ impl ShelfWindow {
                         .child(tr("sort-by")),
                 )
             })
+            .max_h(px(if self.expanded { 254. } else { 150. }))
+            .overflow_y_scroll()
             .children(rows)
             .when(!self.expanded, |el| {
-                el.max_h(px(150.))
-                    .overflow_y_scroll()
-                    .children(self.pinned_shelves(cx))
+                el.children(self.pinned_shelves(cx))
                     .when(!history::entries(cx).is_empty(), |s| {
                         s.child(self.history_menu(cx))
                     })

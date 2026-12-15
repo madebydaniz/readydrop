@@ -5,22 +5,36 @@ use gpui::{
 };
 use std::path::PathBuf;
 
+mod destination;
+#[cfg(any(not(target_os = "macos"), test))]
+mod portable;
+pub use destination::Transfer;
+
 pub fn choose_folder(
+    _window: &Window,
     cx: &App,
     prompt: &str,
-) -> impl Future<Output = Result<Option<PathBuf>, String>> + use<> {
+) -> gpui::Task<Result<Option<PathBuf>, String>> {
+    let title = crate::i18n::tr(prompt);
+    #[cfg(target_os = "macos")]
+    if let Some(parent) = crate::macos::view(_window).and_then(|view| view.window()) {
+        return cx
+            .foreground_executor()
+            .spawn(crate::macos::transfer::choose_folder(parent, title));
+    }
+
     let response = cx.prompt_for_paths(PathPromptOptions {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some(crate::i18n::tr(prompt).into()),
+        prompt: Some(title.into()),
     });
-    async move {
+    cx.foreground_executor().spawn(async move {
         match response.await {
             Ok(Ok(paths)) => Ok(paths.and_then(|mut paths| paths.pop())),
             _ => Err(crate::i18n::tr("folder-picker-failed")),
         }
-    }
+    })
 }
 
 #[derive(Clone)]

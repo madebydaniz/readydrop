@@ -12,7 +12,6 @@ use crate::{
     macos::{
         interaction::{self, Interaction},
         preferences, settings,
-        transfer::Transfer,
     },
 };
 
@@ -20,7 +19,6 @@ use crate::{
 enum Command {
     Shelf(ShelfAction),
     Copy,
-    Transfer(Transfer),
     Dock,
     Rename,
     Color(usize),
@@ -39,7 +37,6 @@ impl Command {
     ) {
         match self {
             Self::Shelf(action) => shelf.perform(action, window, cx),
-            Self::Transfer(action) => action.choose(shelf, window, cx),
             Self::Copy => {
                 let urls: Vec<_> = shelf
                     .available_paths()
@@ -198,12 +195,10 @@ impl Builder {
                     },
                     count,
                 )));
-            let enabled = !shelf.transferring && shelf.shelf.batch_items().next().is_some();
-            for (key, action) in [
-                ("menu-copy-to", Transfer::Copy),
-                ("menu-move-to", Transfer::Move),
-            ] {
-                self.item(menu, key, enabled.then_some(Command::Transfer(action)));
+            if shelf.can_transfer() {
+                for (action, key) in ShelfAction::TRANSFERS {
+                    place(action, key);
+                }
             }
             if !shelf.expanded {
                 place(ShelfAction::Review, "review");
