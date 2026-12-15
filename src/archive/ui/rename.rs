@@ -1,12 +1,12 @@
 use super::{
-    render::{action, button, card, hint, label, ltr, row, small, toggle},
+    render::{action, button, card, label, ltr, row, small, toggle},
     *,
 };
 use crate::{
     i18n::{counted, locale, rtl},
     target,
     transfer::{
-        batch_rename::{self, Rule},
+        batch_rename::{self, Rule, Variable},
         choose_folder,
     },
 };
@@ -41,14 +41,8 @@ pub(super) struct State {
     pub busy: bool,
 }
 
-pub(crate) fn open_rename(sources: Vec<Source>, window: &Window, cx: &mut Context<ShelfWindow>) {
-    let Some(owner) = window.window_handle().downcast::<ShelfWindow>() else {
-        return;
-    };
-    inline(window, cx, move |w, cx| {
-        let mut panel = Panel::defaults(cx);
-        panel.owner = Some(owner);
-        panel.sources = sources;
+impl Panel {
+    pub(super) fn begin_rename(&mut self, cx: &mut Context<Self>) {
         let mut state = State {
             fields: [
                 tr("rename-default").into(),
@@ -70,15 +64,11 @@ pub(crate) fn open_rename(sources: Vec<Source>, window: &Window, cx: &mut Contex
             blocked: vec![],
             busy: false,
         };
-        state.refresh(&panel.sources);
-        panel.rename = Some(Box::new(state));
-        panel.check_access(cx);
-        w.focus(&panel.focus, cx);
-        panel
-    });
-}
+        state.refresh(&self.sources);
+        self.rename = Some(Box::new(state));
+        self.check_access(cx);
+    }
 
-impl Panel {
     fn check_access(&self, cx: &mut Context<Self>) {
         let sources = self.sources.clone();
         let check = cx.background_spawn(async move { batch_rename::inaccessible(&sources) });
@@ -263,6 +253,34 @@ impl State {
             }))
     }
 
+    fn variable_buttons(&self, dark: bool, cx: &Context<Panel>) -> Stateful<Div> {
+        row()
+            .id("rename-variables")
+            .debug_selector(|| "rename-variables".into())
+            .px(px(10.))
+            .child(small(tr("rename-variables")))
+            .children(Variable::ALL.map(|var| {
+                let token = var.localized(self.language);
+                target(token)
+                    .debug_selector(move || token.into())
+                    .aria_label(token)
+                    .cursor_pointer()
+                    .rounded(px(7.))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .text_size(px(11.5))
+                    .line_height(px(16.))
+                    .text_color(rgb(if dark { 0x85bcff } else { 0x065db3 }))
+                    .bg(rgba(0x087aff1a))
+                    .hover(|s| s.bg(rgba(0x087aff33)))
+                    .active(|s| s.bg(rgba(0x087aff50)))
+                    .child(token)
+                    .on_click(
+                        cx.listener(move |panel, _, w, cx| panel.insert_variable(token, w, cx)),
+                    )
+            }))
+    }
+
     fn info(&self, detail: Detail, _window: &Window, cx: &Context<Panel>) -> Div {
         let key = if detail == Detail::Counter {
             "rename-example"
@@ -406,13 +424,7 @@ impl State {
         }
         body = body.child(form.child(sample));
         if !self.replace {
-            body = body.child(
-                div()
-                    .id("rename-variables")
-                    .debug_selector(|| "rename-variables".into())
-                    .px(px(10.))
-                    .child(hint(tr("rename-variables"))),
-            );
+            body = body.child(self.variable_buttons(dark, cx));
         }
         if let Some(error) = &panel.error {
             body = body.child(small(error).text_color(rgb(0xd24739)));
@@ -523,14 +535,6 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn click(w: &mut gpui::VisualTestContext, key: &'static str) {
-        let bounds = w
-            .debug_bounds(key)
-            .unwrap_or_else(|| panic!("missing {key}"));
-        w.simulate_click(bounds.center(), Default::default());
-        w.run_until_parked();
-    }
-
     fn hover(w: &mut gpui::VisualTestContext, key: &'static str) {
         let pos = w.debug_bounds(key).unwrap().center();
         w.simulate_mouse_move(pos, None, Default::default());
@@ -581,12 +585,12 @@ mod tests {
             w.update(|_, cx| cx.refresh_windows());
             w.run_until_parked();
             let (pattern, names) = current(w);
-            let hint = tr("rename-variables");
-            let tokens: Vec<_> = batch_rename::variables(&pattern)
-                .map(|(range, _)| &pattern[range])
-                .collect();
-            assert_eq!(tokens.len(), 3);
-            assert!(tokens.iter().all(|token| hint.contains(token)));
+            assert_eq!(batch_rename::variables(&pattern).count(), 3);
+            for (range, var) in batch_rename::variables(&pattern) {
+                let token = var.localized(language);
+                assert_eq!(&pattern[range], token);
+                assert!(w.debug_bounds(token).is_some());
+            }
             assert_eq!(names, targets);
             assert!(w.debug_bounds("rename-variables").is_some());
         }
@@ -623,6 +627,41 @@ mod tests {
         }
         click(w, "arc-continue");
         assert!(targets.iter().all(|path| path.exists()));
+    }
+
+    #[gpui::test]
+    fn rename_variable_click_uses_format_caret_and_selection(cx: &mut gpui::TestAppContext) {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (owner, w) = open(&[file.path().to_owned()], cx);
+        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let format = |w: &mut gpui::VisualTestContext| {
+            panel.read_with(w, |p, _| {
+                assert!(p.field == Some(Field::Rename(Input::Format)));
+                p.rename.as_ref().unwrap().fields[Input::Format as usize].to_string()
+            })
+        };
+        let date = Variable::Date.localized(locale());
+        let counter = Variable::Counter.localized(locale());
+        let original = Variable::Original.localized(locale());
+        click(w, original);
+        assert_eq!(format(w), tr("rename-default") + original);
+        let primary = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        w.simulate_keystrokes(&format!("{primary}-a"));
+        w.simulate_input("München__x");
+        w.simulate_keystrokes("left left tab");
+        click(w, date);
+        assert_eq!(format(w), format!("München_{date}_x"));
+        click(w, counter);
+        assert_eq!(format(w), format!("München_{date}{counter}_x"));
+        w.simulate_keystrokes(&format!("{primary}-z"));
+        assert_eq!(format(w), format!("München_{date}_x"));
+        w.simulate_keystrokes(&format!("{primary}-a"));
+        click(w, original);
+        assert_eq!(format(w), original);
     }
 
     #[gpui::test]

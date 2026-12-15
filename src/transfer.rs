@@ -11,9 +11,22 @@ mod destination;
 mod dialog;
 #[cfg(any(not(target_os = "macos"), test))]
 mod portable;
+pub(crate) mod recycling;
 mod rename;
 pub use destination::Transfer;
 pub(crate) use dialog::Dialog;
+
+// A selected directory carries its descendants, regardless of shelf sort order.
+fn top_level(sources: &[crate::shelf::Source]) -> impl Iterator<Item = &crate::shelf::Source> {
+    let roots: std::collections::HashSet<_> = sources
+        .iter()
+        .filter(|s| s.directory && !s.path.is_symlink())
+        .map(|s| s.path.as_path())
+        .collect();
+    sources
+        .iter()
+        .filter(move |s| !s.path.ancestors().skip(1).any(|p| roots.contains(p)))
+}
 
 pub fn choose_folder(
     _window: &Window,

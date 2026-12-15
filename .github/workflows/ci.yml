@@ -51,6 +51,9 @@ jobs:
           "READYDROP_WINDOWS_AI_METADATA=$sdk\metadata" >> $env:GITHUB_ENV
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Move a disposable file to the system Trash
+        if: runner.environment == 'github-hosted'
+        run: cargo test --locked archive::ui::files::tests::trash_confirm_recycles_only_the_selected_fixture -- --ignored --exact
       - name: Extract ZIP and 7z and check file metadata
         if: runner.os == 'Linux'
         run: |

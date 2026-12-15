@@ -50,6 +50,7 @@ const HISTORY: &str = "M9 7V4Q9 2 11 2H16L21 7V15Q21 17 19 17H15M16 2V7H21\
     M5 7H10L15 12V20Q15 22 13 22H5Q3 22 3 20V9Q3 7 5 7ZM10 7V12H15";
 const STACK: &str = "M3 5h18v10H3zM6 19h12";
 const TRASH: &str = "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7";
+const INFO: &str = "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M12 7v1m-2 3h2v6m-2 0h4";
 const PIN: &str = "M8 3h8m-7 0v7l-4 4v1h14v-1l-4-4V3m-3 12v6";
 const SLIDERS: &str = "M3 5h9m4 0h5M3 12h4m4 0h10M3 19h8m4 0h6\
     M12 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0\
@@ -108,11 +109,7 @@ fn info_button(key: &'static str) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .child(icon(
-            "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M12 7v1m-2 3h2v6m-2 0h4",
-            14.,
-            0x87878b,
-        ))
+        .child(icon(INFO, 14., 0x87878b))
 }
 
 fn control(label: &'static str, path: &str) -> Stateful<Div> {
@@ -155,6 +152,8 @@ fn motion(ms: u64) -> Animation {
 #[derive(Clone, Copy)]
 enum ShelfAction {
     Transfer(Transfer),
+    GetInfo,
+    Trash,
     RenameFiles,
     Archive,
     ArchiveSettings,
@@ -185,6 +184,8 @@ impl ShelfAction {
             Self::AppSettings => SLIDERS,
             Self::Transfer(Transfer::Copy) => "M9 9h12v12H9zM5 15H3V3h12v2",
             Self::Transfer(Transfer::Move) => "M3 12h16m-6-6 6 6-6 6M22 4v16",
+            Self::GetInfo => INFO,
+            Self::Trash => TRASH,
             Self::RenameFiles => "M4 16L16 4l4 4L8 20H4zM13 7l4 4",
             Self::Review => GRID,
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
@@ -224,10 +225,14 @@ impl ShelfAction {
             if !expanded {
                 actions.push((Self::Clear, "clear"));
             }
+            actions.push((Self::GetInfo, "menu-info"));
             actions.push((Self::RenameFiles, "menu-rename-files"));
             actions.push((Self::Archive, "arc-create"));
         }
         actions.push((Self::ArchiveSettings, "arc-shelf"));
+        if !empty {
+            actions.push((Self::Trash, "menu-trash"));
+        }
         #[cfg(not(target_os = "macos"))]
         if !expanded {
             actions.push((Self::AppSettings, "app-settings"));
@@ -425,9 +430,9 @@ impl ShelfWindow {
         self.menu_open = false;
         match action {
             ShelfAction::Transfer(action) => action.choose(self, window, cx),
-            ShelfAction::RenameFiles => {
+            ShelfAction::RenameFiles | ShelfAction::GetInfo | ShelfAction::Trash => {
                 if self.can_transfer() {
-                    archive::ui::open_rename(self.shelf.batch(), window, cx);
+                    archive::ui::open_batch(action, self.shelf.batch(), window, cx);
                 }
             }
             ShelfAction::Sort(sort) => {
@@ -509,7 +514,13 @@ impl ShelfWindow {
             .into_iter()
             .filter(move |(action, _)| {
                 can_transfer
-                    || !matches!(action, ShelfAction::Transfer(_) | ShelfAction::RenameFiles)
+                    || !matches!(
+                        action,
+                        ShelfAction::Transfer(_)
+                            | ShelfAction::RenameFiles
+                            | ShelfAction::GetInfo
+                            | ShelfAction::Trash
+                    )
             })
             .map(|(action, label)| {
                 let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);

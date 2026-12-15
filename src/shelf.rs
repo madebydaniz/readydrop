@@ -70,6 +70,14 @@ pub struct Source {
 }
 
 impl Source {
+    pub fn checked_metadata(&self) -> Result<fs::Metadata, String> {
+        let (id, meta) = crate::identity::Identity::at(&self.path).map_err(|e| e.to_string())?;
+        if self.reference.identity().as_ref() != Some(&id) {
+            return Err(crate::i18n::tr("transfer-changed"));
+        }
+        Ok(meta)
+    }
+
     pub fn resolve(&self) -> Option<PathBuf> {
         let (path, meta) = self.reference.scan(self.path.clone())?;
         (if self.directory {

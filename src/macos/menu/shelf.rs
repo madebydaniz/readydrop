@@ -168,6 +168,7 @@ impl Builder {
     fn populate(&self, menu: &NSMenu, shelf: &ShelfWindow, prefs: &Interaction) {
         let count = shelf.shelf.items.iter().filter(|i| i.available()).count();
         let available = count > 0;
+        let can_transfer = shelf.can_transfer();
         let mut nested = Vec::new();
         let mut place = |action, key| {
             if prefs.in_submenu(key) {
@@ -195,10 +196,11 @@ impl Builder {
                     },
                     count,
                 )));
-            if shelf.can_transfer() {
+            if can_transfer {
                 for (action, key) in ShelfAction::TRANSFERS {
                     place(action, key);
                 }
+                place(ShelfAction::GetInfo, "menu-info");
                 place(ShelfAction::RenameFiles, "menu-rename-files");
             }
             if !shelf.expanded {
@@ -208,6 +210,9 @@ impl Builder {
             place(ShelfAction::CopyPaths, "copy-paths");
         }
         place(ShelfAction::ArchiveSettings, "arc-shelf");
+        if can_transfer {
+            place(ShelfAction::Trash, "menu-trash");
+        }
         let nonempty = !shelf.shelf.items.is_empty();
         if nonempty && prefs.in_submenu("clear") {
             nested.push((ShelfAction::Clear, "clear"));
@@ -219,13 +224,9 @@ impl Builder {
                 self.item(&all, "menu-text", None);
                 separator(&all);
                 self.heading(&all, "menu-general");
-                self.item(&all, "menu-info", None);
             }
             for (action, key) in nested {
                 self.item(&all, key, Some(Command::Shelf(action)));
-            }
-            if available {
-                self.item(&all, "menu-trash", None);
             }
         }
         separator(menu);

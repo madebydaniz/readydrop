@@ -1,3 +1,4 @@
+mod files;
 mod input;
 mod paragraph;
 mod rename;
@@ -8,12 +9,12 @@ use super::{
     *,
 };
 use crate::{ShelfWindow, history, shelf::Source};
+pub(crate) use files::open_batch;
 use gpui::{
     Bounds, Context, FocusHandle, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*,
     px, size,
 };
 use input::Editor;
-pub(crate) use rename::open_rename;
 use std::{collections::HashSet, path::Path, time::Duration};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -108,6 +109,7 @@ pub struct Panel {
     name: Editor,
     folder: PathBuf,
     sources: Vec<Source>,
+    files: Option<files::Sheet>,
     rename: Option<Box<rename::State>>,
     include: HashSet<PathBuf>,
     form: Form,
@@ -244,6 +246,7 @@ impl Panel {
             name: Editor::default(),
             folder: PathBuf::new(),
             sources: vec![],
+            files: None,
             rename: None,
             include: HashSet::new(),
             form: Form::default(),
@@ -359,9 +362,14 @@ impl Panel {
     }
 
     fn busy(&self) -> bool {
-        matches!(self.phase, Phase::Writing(_)) || self.rename.as_ref().is_some_and(|r| r.busy)
+        matches!(self.phase, Phase::Writing(_))
+            || self.rename.as_ref().is_some_and(|r| r.busy)
+            || matches!(self.files, Some(files::Sheet::Trashing))
     }
     fn size(&self, cx: &App) -> gpui::Size<gpui::Pixels> {
+        if let Some(sheet) = &self.files {
+            return sheet.size(self.sources.len());
+        }
         if let Some(state) = &self.rename {
             return state.size(self.error.is_some());
         }
@@ -856,6 +864,15 @@ fn archive_requires_a_folder_and_returns_to_the_same_shelf(cx: &mut gpui::TestAp
         assert!(view.action_panel.is_none());
         assert!(view.expanded && view.shelf.items[0].selected);
     });
+}
+
+#[cfg(all(test, debug_assertions))]
+fn click(w: &mut gpui::VisualTestContext, key: &'static str) {
+    let bounds = w
+        .debug_bounds(key)
+        .unwrap_or_else(|| panic!("missing {key}"));
+    w.simulate_click(bounds.center(), Default::default());
+    w.run_until_parked();
 }
 
 #[cfg(all(test, debug_assertions))]

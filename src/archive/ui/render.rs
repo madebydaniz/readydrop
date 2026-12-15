@@ -77,9 +77,13 @@ pub(super) fn button(
         .px(px(10.))
         .text_size(px(12.))
         .when(active, |s| {
-            s.bg(rgb(0x087aff))
+            let (base, hover) = match key {
+                "trash-confirm" => (0xd73530, 0xb72d28),
+                _ => (0x087aff, 0x006be2),
+            };
+            s.bg(rgb(base))
                 .text_color(rgb(0xffffff))
-                .hover(|s| s.bg(rgb(0x006be2)))
+                .hover(|s| s.bg(rgb(hover)))
         })
         .when(!active, |s| {
             s.bg(rgba(0x88888826)).hover(|s| s.bg(rgba(0x88888847)))
@@ -934,7 +938,11 @@ impl Panel {
                     .when(rtl(), |s| s.text_right())
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
                     .child(small(crate::i18n::counted(
-                        "file-count",
+                        if self.sources.iter().any(|s| s.directory) {
+                            "item-count"
+                        } else {
+                            "file-count"
+                        },
                         self.sources.len(),
                     ))),
             )
@@ -957,20 +965,21 @@ impl Render for Panel {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .text_color(rgb(if dark { 0xf6f6f7 } else { 0x262628 }));
+        if self.rename.is_some() || self.files.is_some() {
+            content =
+                content
+                    .size_full()
+                    .p(px(12.))
+                    .bg(rgb(if dark { 0x29292c } else { 0xfafafa }));
+        }
+        if let Some(sheet) = &self.files {
+            return sheet.render(self, content, dark, cx);
+        }
         if let Some(rename) = &mut self.rename {
             rename.sync_language(&self.sources);
         }
         if let Some(rename) = &self.rename {
-            return rename.render(
-                self,
-                content
-                    .size_full()
-                    .p(px(12.))
-                    .bg(rgb(if dark { 0x29292c } else { 0xfafafa })),
-                dark,
-                window,
-                cx,
-            );
+            return rename.render(self, content, dark, window, cx);
         }
         let opt = self.options(cx);
         let error = self.error.clone().or_else(|| {

@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
 };
 
@@ -91,18 +91,9 @@ impl Transfer {
                 return result;
             }
         };
-        // A selected directory already carries its children, regardless of shelf sort order.
-        let roots: HashSet<_> = sources
-            .iter()
-            .filter(|s| s.directory && !s.path.is_symlink())
-            .map(|s| s.path.as_path())
-            .collect();
         let mut planned = Vec::new();
         let mut decisions = Decisions::new(requests);
-        for source in sources {
-            if source.path.ancestors().skip(1).any(|p| roots.contains(p)) {
-                continue;
-            }
+        for source in super::top_level(sources) {
             match self.prepare(source, &folder, &mut decisions) {
                 Ok(Some(item)) => planned.push(item),
                 Ok(None) => {}

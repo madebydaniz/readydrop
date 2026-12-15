@@ -28,6 +28,8 @@ pub enum Variable {
 }
 
 impl Variable {
+    pub const ALL: [Self; 3] = [Self::Counter, Self::Date, Self::Original];
+
     fn names(self) -> [&'static str; 3] {
         match self {
             Self::Original => ["#original", "#original", "#اصلی"],
@@ -48,7 +50,7 @@ impl Variable {
 
 pub fn variables(pattern: &str) -> impl Iterator<Item = (Range<usize>, Variable)> {
     pattern.match_indices('#').filter_map(move |(i, _)| {
-        [Variable::Original, Variable::Counter, Variable::Date]
+        Variable::ALL
             .into_iter()
             .flat_map(|var| var.names().map(|name| (name, var)))
             .chain([("#zähler", Variable::Counter)])

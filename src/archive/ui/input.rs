@@ -300,7 +300,7 @@ impl Panel {
             }
             return;
         }
-        if self.busy() {
+        if self.busy() || self.files.is_some() {
             return;
         }
         if k.key == "tab" {
@@ -596,6 +596,14 @@ impl Panel {
                     cx.stop_propagation();
                 }),
             )
+    }
+
+    pub(super) fn insert_variable(&mut self, token: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.drag = None;
+        self.unmark_text(w, cx);
+        self.field = Some(Field::Rename(rename::Input::Format));
+        w.focus(&self.focus, cx);
+        self.insert(None, token, false, None, w, cx);
     }
 
     fn insert(
