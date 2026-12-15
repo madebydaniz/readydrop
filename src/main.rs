@@ -10,6 +10,7 @@ mod macos;
 #[cfg(any(local_model, test))]
 mod naming;
 mod preview;
+mod properties;
 mod settings;
 mod shelf;
 #[cfg(test)]
@@ -430,7 +431,8 @@ impl ShelfWindow {
         self.menu_open = false;
         match action {
             ShelfAction::Transfer(action) => action.choose(self, window, cx),
-            ShelfAction::RenameFiles | ShelfAction::GetInfo | ShelfAction::Trash => {
+            ShelfAction::GetInfo => properties::show(self.available_paths(), window, cx),
+            ShelfAction::RenameFiles | ShelfAction::Trash => {
                 if self.can_transfer() {
                     archive::ui::open_batch(action, self.shelf.batch(), window, cx);
                 }
@@ -483,7 +485,6 @@ impl ShelfWindow {
         cx.notify();
     }
 
-    #[cfg(target_os = "macos")]
     fn available_paths(&self) -> Vec<PathBuf> {
         self.shelf
             .items
@@ -510,17 +511,15 @@ impl ShelfWindow {
     fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
         let choices = ShelfAction::menu(self.shelf.items.is_empty(), self.expanded);
         let can_transfer = self.can_transfer();
+        let available = self.shelf.items.iter().any(Item::available);
         let rows = choices
             .into_iter()
-            .filter(move |(action, _)| {
-                can_transfer
-                    || !matches!(
-                        action,
-                        ShelfAction::Transfer(_)
-                            | ShelfAction::RenameFiles
-                            | ShelfAction::GetInfo
-                            | ShelfAction::Trash
-                    )
+            .filter(move |(action, _)| match action {
+                ShelfAction::GetInfo => available,
+                ShelfAction::Transfer(_) | ShelfAction::RenameFiles | ShelfAction::Trash => {
+                    can_transfer
+                }
+                _ => true,
             })
             .map(|(action, label)| {
                 let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);

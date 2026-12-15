@@ -200,7 +200,9 @@ impl Builder {
                 for (action, key) in ShelfAction::TRANSFERS {
                     place(action, key);
                 }
-                place(ShelfAction::GetInfo, "menu-info");
+            }
+            place(ShelfAction::GetInfo, "menu-info");
+            if can_transfer {
                 place(ShelfAction::RenameFiles, "menu-rename-files");
             }
             if !shelf.expanded {
