@@ -3,7 +3,7 @@ use super::{
     *,
 };
 use crate::{
-    i18n::{counted, rtl},
+    i18n::{counted, locale, rtl},
     target,
     transfer::{
         batch_rename::{self, Rule},
@@ -31,6 +31,7 @@ pub(super) struct State {
     replace: bool,
     close: bool,
     date: String,
+    language: &'static str,
     case_sensitive: bool,
     #[cfg(target_os = "macos")]
     hint: Option<crate::macos::hint::Hint>,
@@ -60,6 +61,7 @@ pub(crate) fn open_rename(sources: Vec<Source>, window: &Window, cx: &mut Contex
                 .to_string(),
             replace: false,
             close: true,
+            language: locale(),
             case_sensitive: false,
             #[cfg(target_os = "macos")]
             hint: None,
@@ -156,6 +158,14 @@ impl Panel {
 }
 
 impl State {
+    pub fn sync_language(&mut self, sources: &[Source]) {
+        let next = locale();
+        if self.language != next && self.fields[Input::Format as usize].localize_format(next) {
+            self.language = next;
+            self.refresh(sources);
+        }
+    }
+
     pub fn inputs(&self) -> [Input; 2] {
         if self.replace {
             [Input::Find, Input::With]
@@ -370,6 +380,15 @@ impl State {
         }
         let mut sample = line().h(px(46.)).child(tr("rename-preview"));
         match &self.preview {
+            Ok(_) if self.duplicate => {
+                sample = sample
+                    .child(
+                        label(tr("rename-duplicate"))
+                            .text_size(px(11.5))
+                            .text_color(rgb(0xd24739)),
+                    )
+                    .child(self.info(Detail::Preview, window, cx));
+            }
             Ok(targets) => {
                 let first = targets.first().map(|t| filename(t)).unwrap_or_default();
                 sample = sample
@@ -386,14 +405,14 @@ impl State {
             Err(e) => sample = sample.child(label(e).text_size(px(11.5)).text_color(rgb(0xd24739))),
         }
         body = body.child(form.child(sample));
-        if self.duplicate {
+        if !self.replace {
             body = body.child(
-                small(tr("rename-conflict"))
+                div()
+                    .id("rename-variables")
+                    .debug_selector(|| "rename-variables".into())
                     .px(px(10.))
-                    .text_color(rgb(0xd24739)),
+                    .child(hint(tr("rename-variables"))),
             );
-        } else if !self.replace {
-            body = body.child(div().px(px(10.)).child(hint(tr("rename-variables"))));
         }
         if let Some(error) = &panel.error {
             body = body.child(small(error).text_color(rgb(0xd24739)));
@@ -535,6 +554,73 @@ mod tests {
         w.run_until_parked();
         w.simulate_resize(size(px(410.), px(320.)));
         (owner, w)
+    }
+
+    #[gpui::test]
+    #[ignore = "Changes the process language. Run serially."]
+    fn language_changes_update_open_rename_tokens(cx: &mut gpui::TestAppContext) {
+        let previous = locale();
+        crate::i18n::set_language("de");
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (owner, w) = open(&[file.path().to_owned()], cx);
+        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let current = |w: &mut gpui::VisualTestContext| {
+            panel.read_with(w, |p, _| {
+                let state = p.rename.as_ref().unwrap();
+                (
+                    state.fields[Input::Format as usize].to_string(),
+                    state.preview.clone().unwrap(),
+                )
+            })
+        };
+        w.simulate_keystrokes("tab");
+        w.simulate_input("Reise_#datum_#zahler_#original");
+        let targets = current(w).1;
+        for language in ["en", "fa", "de", "en"] {
+            crate::i18n::set_language(language);
+            w.update(|_, cx| cx.refresh_windows());
+            w.run_until_parked();
+            let (pattern, names) = current(w);
+            let hint = tr("rename-variables");
+            let tokens: Vec<_> = batch_rename::variables(&pattern)
+                .map(|(range, _)| &pattern[range])
+                .collect();
+            assert_eq!(tokens.len(), 3);
+            assert!(tokens.iter().all(|token| hint.contains(token)));
+            assert_eq!(names, targets);
+            assert!(w.debug_bounds("rename-variables").is_some());
+        }
+        assert_eq!(current(w).0, "Reise_#date_#counter_#original");
+        w.simulate_keystrokes("backspace");
+        assert_eq!(current(w).0, "Reise_#date_#counter_");
+        crate::i18n::set_language(previous);
+    }
+
+    #[gpui::test]
+    fn rename_variables_stay_visible_and_date_preview_matches_disk(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["a.json", "b.json"].map(|p| dir.path().join(p));
+        for file in &paths {
+            fs::write(file, "test").unwrap();
+        }
+        let (owner, w) = open(&paths, cx);
+        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        w.simulate_keystrokes("tab");
+        w.simulate_input("neu_");
+        w.run_until_parked();
+        assert!(panel.read_with(w, |p, _| p.rename.as_ref().unwrap().duplicate));
+        assert!(w.debug_bounds("rename-variables").is_some());
+        w.simulate_input("#datum");
+        w.run_until_parked();
+        assert!(w.debug_bounds("rename-variables").is_some());
+        let targets = panel.read_with(w, |p, _| {
+            let state = p.rename.as_ref().unwrap();
+            assert!(state.ready(&p.sources));
+            state.preview.clone().unwrap()
+        });
+        assert_ne!(targets[0], targets[1]);
+        click(w, "arc-continue");
+        assert!(targets.iter().all(|path| path.exists()));
     }
 
     #[gpui::test]

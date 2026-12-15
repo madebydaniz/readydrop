@@ -50,6 +50,7 @@ rename-busy = Dateien werden umbenannt …
 rename-invalid = Gültigen Dateinamen eingeben.
 rename-invalid-start = Ganze Zahl ab 0 eingeben.
 rename-conflict = Name bereits vergeben
+rename-duplicate = Mehrere Dateien hätten denselben Namen.
 rename-folders = Ordner ohne Schreibzugriff · { $count }
 rename-access = Zugriff erlauben …
 rename-wrong-folder = Den angezeigten Ordner auswählen.

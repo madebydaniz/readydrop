@@ -67,6 +67,33 @@ impl Editor {
     pub(super) fn clear(&mut self) {
         *self = Self::default();
     }
+
+    pub(super) fn localize_format(&mut self, language: &str) -> bool {
+        if self.marked.is_some() {
+            return false;
+        }
+        for state in std::iter::once(&mut self.state)
+            .chain(&mut self.undo)
+            .chain(&mut self.redo)
+        {
+            let tokens: Vec<_> = crate::transfer::batch_rename::variables(&state.text)
+                .map(|(range, var)| (range, var.localized(language)))
+                .filter(|(range, name)| &state.text[range.clone()] != *name)
+                .collect();
+            // Replace from the end so earlier UTF-8 byte ranges stay valid.
+            for (range, name) in tokens.into_iter().rev() {
+                for pos in [&mut state.anchor, &mut state.head] {
+                    if *pos > range.start {
+                        *pos = range.start + name.len() + pos.saturating_sub(range.end);
+                    }
+                }
+                state.text.replace_range(range, name);
+            }
+        }
+        self.layout = Layout::default();
+        true
+    }
+
     fn selection(&self) -> Range<usize> {
         let (a, b) = (self.state.anchor, self.state.head);
         a.min(b)..a.max(b)

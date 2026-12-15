@@ -27,22 +27,36 @@ pub enum Variable {
     Date,
 }
 
+impl Variable {
+    fn names(self) -> [&'static str; 3] {
+        match self {
+            Self::Original => ["#original", "#original", "#اصلی"],
+            Self::Counter => ["#counter", "#zahler", "#شمارنده"],
+            Self::Date => ["#date", "#datum", "#تاریخ"],
+        }
+    }
+
+    pub fn localized(self, language: &str) -> &'static str {
+        let [en, de, fa] = self.names();
+        match language {
+            "de" => de,
+            "fa" => fa,
+            _ => en,
+        }
+    }
+}
+
 pub fn variables(pattern: &str) -> impl Iterator<Item = (Range<usize>, Variable)> {
     pattern.match_indices('#').filter_map(move |(i, _)| {
-        [
-            ("#original", Variable::Original),
-            ("#counter", Variable::Counter),
-            ("#zahler", Variable::Counter),
-            ("#zähler", Variable::Counter),
-            ("#date", Variable::Date),
-            ("#datum", Variable::Date),
-        ]
-        .into_iter()
-        .find_map(|(key, var)| {
-            pattern[i..]
-                .starts_with(key)
-                .then_some((i..i + key.len(), var))
-        })
+        [Variable::Original, Variable::Counter, Variable::Date]
+            .into_iter()
+            .flat_map(|var| var.names().map(|name| (name, var)))
+            .chain([("#zähler", Variable::Counter)])
+            .find_map(|(key, var)| {
+                pattern[i..]
+                    .starts_with(key)
+                    .then_some((i..i + key.len(), var))
+            })
     })
 }
 
@@ -56,10 +70,46 @@ impl<'a> Rule<'a> {
     }
 
     pub fn preview(&self, sources: &[Source]) -> Result<Vec<PathBuf>, String> {
-        sources
+        let targets = sources
             .iter()
             .enumerate()
             .map(|(index, source)| self.target(source, index))
+            .collect::<Result<Vec<_>, _>>()?;
+        let Self::Format {
+            pattern,
+            start,
+            date,
+        } = *self
+        else {
+            return Ok(targets);
+        };
+        if !variables(pattern).any(|(_, var)| matches!(var, Variable::Date)) {
+            return Ok(targets);
+        }
+
+        // A batch shares a timestamp. Number only names that collide in the same folder.
+        let mut counts = HashMap::new();
+        for path in &targets {
+            *counts.entry(path).or_insert(0usize) += 1;
+        }
+        if counts.len() == targets.len() {
+            return Ok(targets);
+        }
+        let numbered = Rule::Format {
+            pattern: &format!("{pattern}_#counter"),
+            start,
+            date,
+        };
+        targets
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                if counts[path] > 1 {
+                    numbered.target(&sources[index], index)
+                } else {
+                    Ok(path.clone())
+                }
+            })
             .collect()
     }
 
@@ -355,6 +405,31 @@ mod tests {
         assert!(run(&sources, &targets).errors.is_empty());
         assert!(targets.iter().all(|p| p.exists()));
         assert!(paths[1].exists());
+    }
+
+    #[test]
+    fn rename_date_numbers_only_colliding_targets_and_never_overwrites() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("elsewhere")).unwrap();
+        let paths = ["a.png", "b.png", "c.txt", "elsewhere/d.png"].map(|p| tmp.path().join(p));
+        for path in &paths {
+            fs::write(path, "source").unwrap();
+        }
+        let sources = batch(&paths).batch();
+        let targets = format("neu_#datum", 5).preview(&sources).unwrap();
+        let prefix = "neu_2026-12-15 22-24-21 +0000";
+        assert_eq!(targets[0], tmp.path().join(format!("{prefix}_5.png")));
+        assert_eq!(targets[1], tmp.path().join(format!("{prefix}_6.png")));
+        assert_eq!(targets[2], tmp.path().join(format!("{prefix}.txt")));
+        assert_eq!(
+            targets[3],
+            tmp.path().join(format!("elsewhere/{prefix}.png"))
+        );
+        assert_eq!(targets, format("neu_#date", 5).preview(&sources).unwrap());
+        fs::write(&targets[1], "keep").unwrap();
+        assert!(!run(&sources, &targets).errors.is_empty());
+        assert!(paths.iter().all(|p| p.exists()));
+        assert_eq!(fs::read_to_string(&targets[1]).unwrap(), "keep");
     }
 
     #[test]

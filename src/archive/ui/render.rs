@@ -957,6 +957,9 @@ impl Render for Panel {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .text_color(rgb(if dark { 0xf6f6f7 } else { 0x262628 }));
+        if let Some(rename) = &mut self.rename {
+            rename.sync_language(&self.sources);
+        }
         if let Some(rename) = &self.rename {
             return rename.render(
                 self,

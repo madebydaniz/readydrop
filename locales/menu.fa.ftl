@@ -28,7 +28,7 @@ menu-rename-files = تغییر نام فایل‌ها…
 menu-trash = انتقال به سطل زباله
 
 rename-title = تغییر نام فایل‌ها
-rename-default = new_#counter
+rename-default = new_#شمارنده
 rename-option = روش
 rename-custom = قالب دلخواه
 rename-replace = جایگزینی متن
@@ -36,20 +36,21 @@ rename-format = قالب
 rename-start-at = شروع شمارنده از
 rename-number = شروع
 rename-case = حساس به بزرگی و کوچکی حروف
-rename-example = عدد آغازین #counter را در الگوی دلخواه تعیین می‌کند.
+rename-example = عدد آغازین #شمارنده را در الگوی دلخواه تعیین می‌کند.
 
-    برای نمونه، با مقدار اولیهٔ ۵ و الگوی Photo_#counter نام فایل‌ها به ترتیب Photo_5.jpg، Photo_6.jpg و Photo_7.jpg خواهند بود.
+    برای نمونه، با مقدار اولیهٔ ۵ و الگوی Photo_#شمارنده نام فایل‌ها به ترتیب Photo_5.jpg، Photo_6.jpg و Photo_7.jpg خواهند بود.
 rename-preview = پیش‌نمایش
 rename-current = نام فعلی
 rename-new = نام جدید
 rename-find = جست‌وجو
 rename-with = جایگزینی با
-rename-variables = متغیرها · #counter، #date و #original
+rename-variables = متغیرها · #شمارنده، #تاریخ و #اصلی
 rename-close = بستن قفسه پس از تغییر نام
 rename-busy = در حال تغییر نام فایل‌ها…
 rename-invalid = نام معتبری وارد کنید.
 rename-invalid-start = یک عدد صحیح نامنفی وارد کنید.
 rename-conflict = نام تکراری است
+rename-duplicate = چند فایل نام یکسان خواهند داشت.
 rename-folders = پوشه‌های نیازمند دسترسی نوشتن · { $count }
 rename-access = دادن دسترسی…
 rename-wrong-folder = پوشهٔ نمایش داده‌شده را انتخاب کنید.
