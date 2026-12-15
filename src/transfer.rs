@@ -5,9 +5,11 @@ use gpui::{
 };
 use std::path::PathBuf;
 
+mod conflict;
 mod destination;
 #[cfg(any(not(target_os = "macos"), test))]
 mod portable;
+mod rename;
 pub use destination::Transfer;
 
 pub fn choose_folder(

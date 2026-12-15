@@ -9,6 +9,7 @@ repository = "https://github.com/madebydaniz/readydrop"
 include = ["build.rs", "src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
+async-channel = "2"
 jiff = "0.2"
 globset = { version = "0.4.22", default-features = false }
 zip = { version = "9.9", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
@@ -29,7 +30,6 @@ uuid = { version = "1", features = ["serde", "v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6.3", features = ["apple-native"] }
-async-channel = "2"
 block2 = "0.6.2"
 global-hotkey = { version = "0.11", features = ["serde"] }
 objc2 = "0.6.5"

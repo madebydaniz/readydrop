@@ -9,6 +9,7 @@ use super::portable::execute;
 use crate::macos::transfer::execute;
 use gpui::{AppContext, Context, Window};
 
+use super::conflict::{Choice, Conflict, Requests, available_name};
 use crate::{
     ShelfWindow,
     i18n::tr,
@@ -49,8 +50,19 @@ impl Transfer {
         cx.spawn_in(window, async move |this, cx| {
             let result = match folder.await {
                 Ok(Some(dir)) if this.upgrade().is_some() => {
-                    cx.background_spawn(async move { self.run(&sources, &dir) })
-                        .await
+                    let (requests, questions) = async_channel::bounded(1);
+                    let worker = cx
+                        .background_spawn(async move { self.run(&sources, &dir, requests).await });
+                    while let Ok((question, reply)) = questions.recv().await {
+                        let Some(choice) = question.present(&this, cx).await else {
+                            break;
+                        };
+                        if reply.try_send(choice).is_err() {
+                            break;
+                        }
+                    }
+                    drop(questions);
+                    worker.await
                 }
                 Ok(_) => Outcome::default(),
                 Err(error) => Outcome {
@@ -73,7 +85,7 @@ impl Transfer {
         .detach();
     }
 
-    fn run(self, sources: &[Source], folder: &Path) -> Outcome {
+    async fn run(self, sources: &[Source], folder: &Path, requests: Requests) -> Outcome {
         let mut result = Outcome::default();
         let folder = match folder.canonicalize() {
             Ok(dir) => dir,
@@ -89,11 +101,17 @@ impl Transfer {
             .map(|s| s.path.as_path())
             .collect();
         for source in sources {
+            if requests.is_closed() {
+                break;
+            }
             if source.path.ancestors().skip(1).any(|p| roots.contains(p)) {
                 continue;
             }
-            match self.one(source, &folder) {
-                Ok(path) if self == Self::Move => {
+            match self
+                .one(source, &folder, &requests, &mut result.errors)
+                .await
+            {
+                Ok(Some(path)) if self == Self::Move => {
                     let reference = Reference::default();
                     reference.remember(&path);
                     result.moved.insert(
@@ -110,14 +128,43 @@ impl Transfer {
         result
     }
 
-    fn one(self, source: &Source, folder: &Path) -> Result<PathBuf, String> {
+    async fn one(
+        self,
+        source: &Source,
+        folder: &Path,
+        requests: &Requests,
+        warnings: &mut Vec<String>,
+    ) -> Result<Option<PathBuf>, String> {
         let path = source.resolve().ok_or_else(|| tr("missing"))?;
         if source.directory && folder.starts_with(path.canonicalize().map_err(|e| e.to_string())?) {
             return Err(tr("transfer-inside"));
         }
-        let dest = folder.join(path.file_name().ok_or_else(|| tr("missing"))?);
+        let mut dest = folder.join(path.file_name().ok_or_else(|| tr("missing"))?);
+        if let Some(conflict) = Conflict::at(&dest).map_err(|e| e.to_string())? {
+            // Moving to the current folder is already complete. Renaming would not keep both.
+            if self == Self::Move
+                && path.parent().and_then(|p| p.canonicalize().ok()).as_deref() == Some(folder)
+            {
+                return Ok(None);
+            }
+            let choice = conflict
+                .ask(&path, &dest, requests)
+                .await
+                .map_err(|e| e.to_string())?;
+            if choice == Choice::Skip {
+                return Ok(None);
+            }
+            if source.resolve().as_ref() != Some(&path) {
+                return Err(tr("transfer-changed"));
+            }
+            if choice == Choice::Replace {
+                conflict.replace(&dest, || execute(self, &path, &dest), warnings)?;
+                return Ok(Some(dest));
+            }
+            dest = available_name(&dest, source.directory).map_err(|e| e.to_string())?;
+        }
         execute(self, &path, &dest)?;
-        Ok(dest)
+        Ok(Some(dest))
     }
 }
 
@@ -140,6 +187,9 @@ impl Outcome {
                 item.path = dest.join(relative);
                 item.reference = Reference::default();
             }
+        }
+        if shelf.sort != crate::shelf::Sort::Added {
+            shelf.sort_by(shelf.sort);
         }
     }
 }
@@ -247,37 +297,166 @@ mod tests {
         assert!(file.path().exists());
     }
 
-    #[test]
-    fn conflicts_preserve_both_files_and_allow_remaining_items() {
+    fn begin<'a>(
+        cx: &'a mut gpui::TestAppContext,
+        action: Transfer,
+        paths: &[PathBuf],
+        dest: &Path,
+    ) -> (gpui::Entity<ShelfWindow>, &'a mut gpui::VisualTestContext) {
+        let (owner, window) = cx.add_window_view(ShelfWindow::new);
+        window.update(|w, cx| {
+            owner.update(cx, |v, cx| {
+                v.shelf = shelf(paths);
+                v.perform(crate::ShelfAction::Transfer(action), w, cx);
+            });
+        });
+        window.simulate_path_prompt_response(|_| Some(vec![dest.to_owned()]));
+        window.run_until_parked();
+        (owner, window)
+    }
+
+    #[gpui::test]
+    fn rechecks_the_source_after_waiting_for_replace(cx: &mut gpui::TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let dest = base.join("out");
+        fs::create_dir(&dest).unwrap();
+        let source = base.join("note");
+        fs::write(&source, "first").unwrap();
+        fs::write(dest.join("note"), "existing").unwrap();
+        let (_, window) = begin(cx, Transfer::Move, std::slice::from_ref(&source), &dest);
+        fs::rename(&source, base.join("renamed")).unwrap();
+        fs::write(&source, "other").unwrap();
+        window.simulate_prompt_answer(&tr("transfer-replace"));
+        window.run_until_parked();
+        assert_eq!(window.pending_prompt().unwrap().0, tr("transfer-failed"));
+        window.simulate_prompt_answer(&tr("ok"));
+        assert_eq!(fs::read(dest.join("note")).unwrap(), b"existing");
+        assert_eq!(fs::read(&source).unwrap(), b"other");
+        assert_eq!(fs::read(base.join("renamed")).unwrap(), b"first");
+    }
+
+    #[gpui::test]
+    fn same_folder_move_is_a_noop_and_copy_can_duplicate(cx: &mut gpui::TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let paths = [base.join("file")];
+        fs::write(&paths[0], "original").unwrap();
+        let (owner, window) = begin(cx, Transfer::Move, &paths, &base);
+        assert!(!window.has_pending_prompt());
+        window.update(|_, cx| assert!(!owner.read(cx).transferring));
+        let (_, window) = begin(cx, Transfer::Copy, &paths, &base);
+        assert_eq!(window.pending_prompt().unwrap().0, tr("transfer-same"));
+        window.simulate_prompt_answer(&tr("transfer-keep-both"));
+        window.run_until_parked();
+        assert_eq!(fs::read(&paths[0]).unwrap(), b"original");
+        assert_eq!(fs::read(base.join("file (2)")).unwrap(), b"original");
+    }
+
+    #[gpui::test]
+    fn resolves_each_conflict_and_continues_the_batch(cx: &mut gpui::TestAppContext) {
         for action in [Transfer::Copy, Transfer::Move] {
             let temp = tempfile::tempdir().unwrap();
             let base = temp.path().canonicalize().unwrap();
             let dest = base.join("out");
             fs::create_dir(&dest).unwrap();
-            fs::write(dest.join("a"), "existing").unwrap();
-            fs::write(base.join("a"), "original").unwrap();
-            fs::write(base.join("b"), "other").unwrap();
-            let mut s = shelf(&[base.join("a"), base.join("b")]);
-            let result = action.run(&s.batch(), &dest);
-            assert_eq!(result.errors.len(), 1);
-            result.update(&mut s);
-            assert_eq!(fs::read(dest.join("a")).unwrap(), b"existing");
-            assert_eq!(fs::read(base.join("a")).unwrap(), b"original");
-            assert_eq!(fs::read(dest.join("b")).unwrap(), b"other");
-            assert_eq!(s.items[0].path, base.join("a"));
-            assert_eq!(
-                s.items[1].path,
-                if action == Transfer::Copy {
-                    base.join("b")
-                } else {
-                    dest.join("b")
+            let names = ["skip.txt", "both.txt", "replace.txt", "new.txt"];
+            let paths = names.map(|n| base.join(n));
+            for path in &paths {
+                fs::write(path, "incoming").unwrap();
+            }
+            for name in names[..3].iter().chain(["both (2).txt"].iter()) {
+                fs::write(dest.join(name), "existing").unwrap();
+            }
+            let (owner, window) = begin(cx, action, &paths, &dest);
+            for (name, key) in
+                names
+                    .iter()
+                    .zip(["transfer-skip", "transfer-keep-both", "transfer-replace"])
+            {
+                window.run_until_parked();
+                let (message, detail) = window.pending_prompt().unwrap();
+                assert_eq!(message, tr("transfer-conflict"));
+                assert!(detail.contains(name));
+                assert_eq!(fs::read(dest.join(name)).unwrap(), b"existing");
+                assert!(base.join(name).exists());
+                window.simulate_prompt_answer(&tr(key));
+            }
+            window.run_until_parked();
+            assert!(!window.has_pending_prompt());
+            for name in ["skip.txt", "both.txt", "both (2).txt"] {
+                assert_eq!(fs::read(dest.join(name)).unwrap(), b"existing");
+            }
+            let mut expected = paths.clone();
+            for (i, name) in ["both (3).txt", "replace.txt", "new.txt"]
+                .iter()
+                .enumerate()
+            {
+                assert_eq!(fs::read(dest.join(name)).unwrap(), b"incoming");
+                if action == Transfer::Move {
+                    assert!(!paths[i + 1].exists());
+                    expected[i + 1] = dest.join(name);
                 }
-            );
+            }
+            assert_eq!(fs::read_dir(&dest).unwrap().count(), 6);
+            window.update(|_, cx| {
+                let v = owner.read(cx);
+                assert!(!v.transferring);
+                assert_eq!(v.shelf.batch().len(), expected.len());
+                for (item, path) in v.shelf.batch().iter().zip(expected) {
+                    assert_eq!(item.resolve(), Some(path));
+                }
+            });
         }
     }
 
-    #[test]
-    fn folder_carries_children_once_and_rejects_recursive_destinations() {
+    #[gpui::test]
+    fn folder_conflicts_keep_or_replace_whole_trees(cx: &mut gpui::TestAppContext) {
+        for action in [Transfer::Copy, Transfer::Move] {
+            for keep in [false, true] {
+                let temp = tempfile::tempdir().unwrap();
+                let base = temp.path().canonicalize().unwrap();
+                let source = base.join("project.v1");
+                let dest = base.join("out");
+                let existing = dest.join("project.v1");
+                fs::create_dir(&source).unwrap();
+                fs::create_dir_all(&existing).unwrap();
+                fs::write(source.join("new"), "new").unwrap();
+                fs::write(existing.join("old"), "old").unwrap();
+                let (owner, window) =
+                    begin(cx, action, &[source.join("new"), source.clone()], &dest);
+                assert_eq!(
+                    window.pending_prompt().unwrap().0,
+                    tr("transfer-folder-conflict")
+                );
+                let (key, name) = if keep {
+                    ("transfer-keep-both", "project.v1 (2)")
+                } else {
+                    ("transfer-replace", "project.v1")
+                };
+                window.simulate_prompt_answer(&tr(key));
+                window.run_until_parked();
+                assert!(!window.has_pending_prompt());
+                assert_eq!(existing.join("old").exists(), keep);
+                assert_eq!(fs::read(dest.join(name).join("new")).unwrap(), b"new");
+                assert_eq!(source.exists(), action == Transfer::Copy);
+                let expected = if action == Transfer::Copy {
+                    source
+                } else {
+                    dest.join(name)
+                };
+                window.update(|_, cx| {
+                    let items = &owner.read(cx).shelf.items;
+                    assert_eq!(items[0].source().resolve(), Some(expected.join("new")));
+                    assert_eq!(items[1].source().resolve(), Some(expected));
+                });
+            }
+        }
+    }
+
+    #[gpui::test]
+    async fn folder_carries_children_once_and_rejects_recursive_destinations() {
+        let (tx, rx) = async_channel::bounded(1);
         for action in [Transfer::Copy, Transfer::Move] {
             let temp = tempfile::tempdir().unwrap();
             let base = temp.path().canonicalize().unwrap();
@@ -289,14 +468,29 @@ mod tests {
 
             let mut s = shelf(&[dir.join("child"), dir.clone()]);
             let sources = s.batch();
-            assert_eq!(action.run(&sources, &dir.join("inner")).errors.len(), 1);
+            assert_eq!(
+                action
+                    .run(&sources, &dir.join("inner"), tx.clone())
+                    .await
+                    .errors
+                    .len(),
+                1
+            );
             #[cfg(unix)]
             {
                 std::os::unix::fs::symlink(dir.join("inner"), base.join("alias")).unwrap();
-                assert_eq!(action.run(&sources, &base.join("alias")).errors.len(), 1);
+                assert_eq!(
+                    action
+                        .run(&sources, &base.join("alias"), tx.clone())
+                        .await
+                        .errors
+                        .len(),
+                    1
+                );
             }
             assert!(!dir.join("inner/source").exists());
-            let result = action.run(&sources, &dest);
+            let result = action.run(&sources, &dest, tx.clone()).await;
+            assert!(rx.is_empty());
             assert!(result.errors.is_empty());
             result.update(&mut s);
             let expected = if action == Transfer::Move {
