@@ -63,19 +63,74 @@ struct Rule {
     enabled: bool,
 }
 
+impl Rule {
+    fn new(pattern: impl Into<String>) -> Self {
+        Self {
+            pattern: pattern.into(),
+            enabled: true,
+        }
+    }
+}
+
+const MAC_RULES: &[&str] = &[".DS_Store", "._*", "__MACOSX/"];
+const PLATFORM_RULES: &[&str] = if cfg!(target_os = "macos") {
+    MAC_RULES
+} else if cfg!(windows) {
+    &["Thumbs.db", "ehthumbs.db", "desktop.ini"]
+} else {
+    &[".directory"]
+};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredExclusions")]
 struct Exclusions {
+    rules: Vec<Rule>,
+}
+
+#[derive(Deserialize)]
+struct StoredExclusions {
+    #[serde(default)]
     mac: bool,
+    #[serde(default)]
     git: bool,
     rules: Vec<Rule>,
 }
+
+impl From<StoredExclusions> for Exclusions {
+    fn from(saved: StoredExclusions) -> Self {
+        // Keep the effective rules of older settings, shelf overrides and interrupted jobs.
+        let mut rules = Vec::new();
+        if saved.mac {
+            rules.extend(MAC_RULES.iter().copied().map(Rule::new));
+        }
+        if saved.git {
+            rules.push(Rule::new(".git"));
+        }
+        for rule in saved.rules {
+            if let Some(existing) = rules.iter_mut().find(|r| r.pattern == rule.pattern) {
+                existing.enabled |= rule.enabled;
+            } else {
+                rules.push(rule);
+            }
+        }
+        Self { rules }
+    }
+}
+
 impl Default for Exclusions {
     fn default() -> Self {
         Self {
-            mac: true,
-            git: false,
-            rules: Vec::new(),
+            rules: PLATFORM_RULES.iter().copied().map(Rule::new).collect(),
         }
+    }
+}
+
+impl Exclusions {
+    fn enabled(&self) -> impl Iterator<Item = &str> {
+        self.rules
+            .iter()
+            .filter(|r| r.enabled)
+            .map(|r| r.pattern.as_str())
     }
 }
 

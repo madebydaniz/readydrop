@@ -174,12 +174,88 @@ fn include_once_tracks_the_preview_root_when_another_source_reuses_its_path() {
 }
 
 #[test]
+fn exclusion_defaults_are_editable_platform_rules() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::write(root.join("debug.log"), "log").unwrap();
+    let mut defaults = Exclusions::default();
+    let expected: &[&str] = if cfg!(target_os = "macos") {
+        &[".DS_Store", "._*", "__MACOSX/"]
+    } else if cfg!(windows) {
+        &["Thumbs.db", "ehthumbs.db", "desktop.ini"]
+    } else {
+        &[".directory"]
+    };
+    assert_eq!(defaults.enabled().collect::<Vec<_>>(), expected);
+    let sample = expected[0];
+    fs::write(root.join(sample), "info").unwrap();
+    let scan_rules = |rules: &Exclusions| {
+        prepare(
+            &mut collect(std::slice::from_ref(&root)),
+            rules,
+            &mut HashSet::new(),
+            &dir.path().join("out.zip"),
+            &Progress::default(),
+        )
+        .unwrap()
+    };
+    let plan = scan_rules(&defaults);
+    assert_eq!(plan.excluded, 1);
+    assert_eq!(plan.notices[0].reason, sample);
+    assert!(plan.entries.iter().any(|e| e.name == "project/.git"));
+    defaults.rules[0].enabled = false;
+    assert_eq!(scan_rules(&defaults).excluded, 0);
+    defaults.rules.clear();
+    let json = serde_json::to_string(&defaults).unwrap();
+    assert_eq!(json, r#"{"rules":[]}"#);
+    assert_eq!(
+        scan_rules(&serde_json::from_str(&json).unwrap()).excluded,
+        0
+    );
+}
+
+#[test]
+fn legacy_exclusions_become_unique_tags_without_losing_enabled_rules() {
+    let json = r#"{"exclusions":{"mac":true,"git":true,"rules":[
+        {"pattern":".git","enabled":false},{"pattern":"*.log","enabled":false},
+        {"pattern":"tmp/","enabled":true},{"pattern":".DS_Store","enabled":true}
+    ]}}"#;
+    let options: Options = serde_json::from_str(json).unwrap();
+    let shelf: Overrides = serde_json::from_str(json).unwrap();
+    assert_eq!(shelf.exclusions.as_ref(), Some(&options.exclusions));
+    let rules = &options.exclusions.rules;
+    assert_eq!(
+        rules
+            .iter()
+            .map(|r| (r.pattern.as_str(), r.enabled))
+            .collect::<Vec<_>>(),
+        [
+            (".DS_Store", true),
+            ("._*", true),
+            ("__MACOSX/", true),
+            (".git", true),
+            ("*.log", false),
+            ("tmp/", true)
+        ]
+    );
+    let saved = serde_json::to_value(&options).unwrap();
+    assert!(saved["exclusions"].get("mac").is_none());
+    assert!(saved["exclusions"].get("git").is_none());
+    assert_eq!(serde_json::from_value::<Options>(saved).unwrap(), options);
+    let empty: Overrides =
+        serde_json::from_str(r#"{"exclusions":{"mac":false,"git":false,"rules":[]}}"#).unwrap();
+    assert!(empty.apply(options).exclusions.rules.is_empty());
+}
+
+#[test]
 fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("Project");
     for folder in [
         "nested/.git",
         "nested/__MACOSX",
+        "nested/tmp",
         "build",
         "nested/build",
         "node_modules/inner",
@@ -195,6 +271,8 @@ fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
         "._test",
         "nested/build/keep.txt",
         "nested/a.log",
+        "tmp",
+        "nested/tmp/ignored",
         "nested/B.LOG",
         "nested/.DS_Store",
         "build/c",
@@ -205,14 +283,11 @@ fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
     let options = Exclusions {
-        mac: true,
-        git: true,
-        rules: ["*.log", "node_modules/", "build/**"]
-            .into_iter()
-            .map(|s| Rule {
-                pattern: s.into(),
-                enabled: true,
-            })
+        rules: MAC_RULES
+            .iter()
+            .copied()
+            .chain([".git", "*.log", "tmp/", "node_modules/", "build/**"])
+            .map(Rule::new)
             .collect(),
     };
     let mut selected = collect(&[root.join("nested/B.LOG"), root.clone()]);
@@ -236,6 +311,7 @@ fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
         "Project/.gitignore",
         "Project/.gitattributes",
         "Project/.hidden",
+        "Project/tmp",
         "Project/nested/build/keep.txt",
         "Project/empty",
         "Project/nested/B.LOG",
@@ -263,6 +339,12 @@ fn tree_rules_are_relative_case_sensitive_and_prune_without_following_links() {
         && n.name == "Project/node_modules"
         && n.optional));
     assert!(!plan.notices.iter().any(|n| n.path.ends_with("inner")));
+    assert!(
+        plan.notices
+            .iter()
+            .any(|n| n.name == "Project/nested/tmp" && n.reason == "tmp/")
+    );
+    assert!(!names.contains(&"Project/nested/tmp/ignored"));
     let included = make(HashSet::from([root.join("nested/a.log")]));
     assert_eq!(plan.files + 1, included.files);
     assert_eq!(plan.excluded, included.excluded + 1);
@@ -281,11 +363,7 @@ fn override_only_detaches_changed_group_and_frozen_job_does_not_change() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("defaults.json");
     let mut defaults = Defaults::load(path.clone());
-    let empty = Exclusions {
-        mac: false,
-        git: false,
-        rules: vec![],
-    };
+    let empty = Exclusions { rules: vec![] };
     let mut shelf = Overrides::default();
     shelf.merge(&Overrides {
         exclusions: Some(empty.clone()),
@@ -417,7 +495,7 @@ fn both_writers_round_trip_all_levels_and_require_password_when_requested() {
     let bytes = "متن تست".repeat(2000);
     fs::write(&a, &bytes).unwrap();
     fs::write(&b, "second").unwrap();
-    fs::write(folder.join(".DS_Store"), "hidden").unwrap();
+    fs::write(folder.join(PLATFORM_RULES[0]), "hidden").unwrap();
     let secret = Zeroizing::new(uuid::Uuid::new_v4().to_string());
     for format in [Format::Zip, Format::SevenZip] {
         for compression in [

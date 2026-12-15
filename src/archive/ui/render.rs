@@ -143,10 +143,7 @@ impl Panel {
                     move |s, _, _, cx| {
                         s.shelf.reset(group);
                         if matches!(group, Group::Exclusions) {
-                            s.pattern.clear();
-                            s.edit_rule = None;
-                            s.field = None;
-                            s.error = None;
+                            s.clear_rule_draft();
                         }
                         s.save_shelf(cx);
                         cx.notify();
@@ -297,72 +294,105 @@ impl Panel {
             .child(password)
     }
 
+    fn rule_tag(&self, i: usize, rule: &Rule, cx: &Context<Self>) -> Div {
+        let enabled = rule.enabled;
+        let editing = self.edit_rule.as_ref() == Some(&rule.pattern);
+        let name = ltr(rule.pattern.clone());
+        let toggle_key = if enabled {
+            "arc-disable-rule"
+        } else {
+            "arc-enable-rule"
+        };
+        let control = |action: &'static str, key: &str| {
+            target((action, i))
+                .debug_selector(move || format!("arc-{action}-{i}"))
+                .aria_label(format!("{} {name}", tr(key)))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(21.))
+                .cursor_pointer()
+                .rounded_full()
+                .hover(|s| s.bg(rgba(0x88888835)))
+        };
+        let check = control("toggle", toggle_key)
+            .child(
+                div()
+                    .size(px(14.))
+                    .rounded_full()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .when(enabled, |s| {
+                        s.bg(rgb(0x087aff))
+                            .text_color(rgb(0xffffff))
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("✓")
+                    })
+                    .when(!enabled, |s| s.border_1().border_color(rgba(0x88888899))),
+            )
+            .on_click(cx.listener(move |s, _, _, cx| {
+                let mut list = s.options(cx).exclusions;
+                if let Some(item) = list.rules.get_mut(i) {
+                    item.enabled = !item.enabled;
+                    s.set_rules(list, cx);
+                }
+            }));
+        let remove = control("remove", "arc-remove-rule")
+            .child("×")
+            .on_click(cx.listener(move |s, _, _, cx| {
+                let mut list = s.options(cx).exclusions;
+                if i < list.rules.len() {
+                    let removed = list.rules.remove(i);
+                    if s.edit_rule.as_ref() == Some(&removed.pattern) {
+                        s.clear_rule_draft();
+                    }
+                    s.set_rules(list, cx);
+                }
+            }));
+        let edit = target(("edit", i))
+            .debug_selector(move || format!("arc-edit-{i}"))
+            .aria_label(format!("{} {name}", tr("arc-edit")))
+            .cursor_pointer()
+            .max_w(px(280.))
+            .truncate()
+            .text_ellipsis_middle()
+            .when(!enabled, |s| s.opacity(0.6).line_through())
+            .hover(|s| s.text_color(rgb(0x087aff)))
+            .child(name)
+            .on_click(cx.listener(move |s, _, w, cx| {
+                if let Some(item) = s.options(cx).exclusions.rules.get(i) {
+                    s.edit_rule = Some(item.pattern.clone());
+                    s.pattern = item.pattern.clone().into();
+                    s.error = None;
+                    s.focus_field(Field::Pattern, w, cx);
+                }
+            }));
+        row()
+            .gap(px(3.))
+            .px(px(3.))
+            .py(px(2.))
+            .rounded_full()
+            .text_size(px(12.))
+            .bg(rgba(if enabled { 0x087aff1a } else { 0x8888881f }))
+            .border_1()
+            .border_color(rgba(if editing { 0x087affff } else { 0x00000000 }))
+            .child(check)
+            .child(edit)
+            .child(remove)
+    }
+
     fn rules(&self, opt: &Options, cx: &Context<Self>) -> Div {
         let rules = &opt.exclusions;
         let mut title = self.group("arc-rules", Group::Exclusions, cx);
         if self.mode == Mode::App {
             title = title.child(action("arc-reset-rules", false, cx, |s, _, cx| {
-                s.pattern.clear();
-                s.edit_rule = None;
+                s.clear_rule_draft();
                 s.set_rules(Exclusions::default(), cx);
             }));
         }
-        let mut content = card()
-            .child(title)
-            .child(toggle("arc-mac", rules.mac, cx, |s, cx| {
-                let mut r = s.options(cx).exclusions;
-                r.mac = !r.mac;
-                s.set_rules(r, cx);
-            }))
-            .child(small(".DS_Store, ._*, __MACOSX/"))
-            .child(toggle("arc-git", rules.git, cx, |s, cx| {
-                let mut r = s.options(cx).exclusions;
-                r.git = !r.git;
-                s.set_rules(r, cx);
-            }))
-            .child(hint(tr("arc-globs")));
-        for (i, rule) in rules.rules.iter().enumerate() {
-            content = content.child(
-                row()
-                    .child(
-                        button(
-                            ("enable", i),
-                            if rule.enabled { "arc-on" } else { "arc-off" },
-                            rule.enabled,
-                        )
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            let mut r = s.options(cx).exclusions;
-                            if let Some(rule) = r.rules.get_mut(i) {
-                                rule.enabled = !rule.enabled;
-                                s.set_rules(r, cx);
-                            }
-                        })),
-                    )
-                    .child(label(&rule.pattern).truncate())
-                    .child(button(("edit", i), "arc-edit", false).on_click(cx.listener(
-                        move |s, _, w, cx| {
-                            if let Some(rule) = s.options(cx).exclusions.rules.get(i) {
-                                s.edit_rule = Some(i);
-                                s.pattern = rule.pattern.clone().into();
-                                s.focus_field(Field::Pattern, w, cx);
-                                w.focus(&s.focus, cx);
-                                cx.notify();
-                            }
-                        },
-                    )))
-                    .child(button(("remove", i), "×", false).on_click(cx.listener(
-                        move |s, _, _, cx| {
-                            let mut r = s.options(cx).exclusions;
-                            if i < r.rules.len() {
-                                r.rules.remove(i);
-                                s.edit_rule = None;
-                                s.pattern.clear();
-                                s.set_rules(r, cx);
-                            }
-                        },
-                    ))),
-            );
-        }
+        let mut content = card().child(title).child(hint(tr("arc-globs")));
         content = content.child(
             row()
                 .child(self.input("arc-pattern", Field::Pattern, cx))
@@ -378,9 +408,7 @@ impl Panel {
                 ))
                 .when(!self.pattern.is_empty() || self.edit_rule.is_some(), |el| {
                     el.child(action("×", false, cx, |s, _, cx| {
-                        s.pattern.clear();
-                        s.edit_rule = None;
-                        s.error = None;
+                        s.clear_rule_draft();
                         cx.notify();
                     }))
                 }),
@@ -390,7 +418,17 @@ impl Panel {
         {
             content = content.child(small(e).text_color(rgb(0xd94a3b)));
         }
-        content
+        content.when(!rules.rules.is_empty(), |s| {
+            s.child(
+                row().flex_wrap().children(
+                    rules
+                        .rules
+                        .iter()
+                        .enumerate()
+                        .map(|(i, r)| self.rule_tag(i, r, cx)),
+                ),
+            )
+        })
     }
 }
 
@@ -561,11 +599,15 @@ impl Panel {
         {
             parts.push(tr("arc-protected-names"));
         }
-        let rules = &opt.exclusions;
-        let count = rules.rules.iter().filter(|r| r.enabled).count()
-            + usize::from(rules.mac)
-            + usize::from(rules.git);
-        parts.push(crate::i18n::counted("arc-rule-count", count));
+        let count = opt.exclusions.enabled().count();
+        parts.push(crate::i18n::counted(
+            if count == 1 {
+                "arc-one-rule"
+            } else {
+                "arc-rule-count"
+            },
+            count,
+        ));
         row()
             .child(div().flex_1().min_w_0().child(hint(parts.join("  ·  "))))
             .child(action(

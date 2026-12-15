@@ -49,20 +49,7 @@ pub(super) fn validate(pattern: &str) -> Result<(), String> {
 
 impl Exclusions {
     fn compile(&self) -> Result<Vec<Matcher>, String> {
-        let mut list = Vec::new();
-        if self.mac {
-            list.extend([".DS_Store", "._*", "__MACOSX/"]);
-        }
-        if self.git {
-            list.push(".git");
-        }
-        list.extend(
-            self.rules
-                .iter()
-                .filter(|r| r.enabled)
-                .map(|r| r.pattern.as_str()),
-        );
-        list.into_iter().map(Matcher::new).collect()
+        self.enabled().map(Matcher::new).collect()
     }
 }
 

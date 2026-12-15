@@ -62,7 +62,7 @@ pub struct Panel {
     include: HashSet<PathBuf>,
     form: Form,
     pattern: Editor,
-    edit_rule: Option<usize>,
+    edit_rule: Option<String>,
     field: Option<Field>,
     drag: Option<input::Drag>,
     expanded: bool,
@@ -326,11 +326,9 @@ impl Panel {
             Mode::App => return,
         }
         self.form = Form::default();
-        self.edit_rule = None;
-        self.pattern.clear();
+        self.clear_rule_draft();
         self.field = None;
         self.drag = None;
-        self.error = None;
         self.prepare(cx);
     }
     fn output(&self, options: &Options) -> PathBuf {
@@ -452,6 +450,16 @@ impl Panel {
             cx,
         );
     }
+    fn clear_rule_draft(&mut self) {
+        self.pattern.clear();
+        self.edit_rule = None;
+        if self.field == Some(Field::Pattern) {
+            self.field = None;
+            self.drag = None;
+        }
+        self.error = None;
+    }
+
     fn apply_rule(&mut self, cx: &mut Context<Self>) {
         let pattern = self.pattern.trim().to_owned();
         if let Err(e) = plan::validate(&pattern) {
@@ -460,21 +468,35 @@ impl Panel {
             return;
         }
         let mut rules = self.options(cx).exclusions;
-        if let Some(rule) = self.edit_rule.take().and_then(|i| rules.rules.get_mut(i)) {
-            rule.pattern = pattern;
-        } else if rules.rules.len() < 128 {
-            rules.rules.push(Rule {
-                pattern,
-                enabled: true,
-            });
-        } else {
-            self.error = Some(tr("arc-limit"));
+        if self.edit_rule.as_ref() == Some(&pattern) {
+            self.clear_rule_draft();
             cx.notify();
             return;
         }
-        self.pattern.clear();
-        self.field = None;
+        if rules.rules.iter().any(|r| r.pattern == pattern) {
+            self.error = Some(tr("arc-duplicate-rule"));
+            cx.notify();
+            return;
+        }
+        if let Some(original) = &self.edit_rule {
+            let Some(rule) = rules.rules.iter_mut().find(|r| &r.pattern == original) else {
+                self.error = Some(tr("arc-rule-changed"));
+                cx.notify();
+                return;
+            };
+            rule.pattern = pattern;
+        } else if rules.rules.len() < 128 {
+            rules.rules.push(Rule::new(pattern));
+        } else {
+            self.error = Some(tr("arc-rule-limit"));
+            cx.notify();
+            return;
+        }
         self.set_rules(rules, cx);
+        if self.error.is_none() {
+            self.clear_rule_draft();
+            self.field = Some(Field::Pattern);
+        }
     }
     fn vault(&mut self, remove: bool, cx: &mut Context<Self>) {
         let value = if remove {
@@ -718,6 +740,73 @@ fn app_settings_open_independently_of_the_archive_window(cx: &mut gpui::TestAppC
         assert!(panels.contains(&(Mode::Create, Some(owner))));
         assert!(panels.contains(&(Mode::App, None)));
     });
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn exclusion_tags_add_edit_toggle_remove_and_reset(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archives.json");
+    cx.update(|cx| {
+        install(cx, path.clone());
+        cx.global_mut::<Defaults>().options.exclusions.rules = vec![Rule::new("cache/")];
+    });
+    let (panel, window) = cx.add_window_view(|w, cx| {
+        let mut panel = Panel::defaults(cx);
+        panel.focus_field(Field::Pattern, w, cx);
+        panel
+    });
+    window.simulate_resize(size(px(520.), px(606.)));
+    window.run_until_parked();
+    let saved = || Defaults::load(path.clone()).options.exclusions;
+    window.simulate_keystrokes(". g i t enter");
+    assert_eq!(saved().rules[1], Rule::new(".git"));
+    window.simulate_keystrokes("* . l o g");
+    let add = window.debug_bounds("arc-add").unwrap();
+    window.simulate_click(add.center(), Default::default());
+    assert_eq!(saved().rules[2], Rule::new("*.log"));
+    window.simulate_keystrokes(". g i t enter");
+    assert_eq!(saved().rules.len(), 3);
+    window.update(|_, cx| {
+        assert_eq!(panel.read(cx).error, Some(tr("arc-duplicate-rule")));
+    });
+    let toggle = window.debug_bounds("arc-toggle-0").unwrap();
+    window.simulate_click(toggle.center(), Default::default());
+    assert!(!saved().rules[0].enabled);
+    let edit = window.debug_bounds("arc-edit-2").unwrap();
+    window.simulate_click(edit.center(), Default::default());
+    let remove = window.debug_bounds("arc-remove-0").unwrap();
+    window.simulate_click(remove.center(), Default::default());
+    window.simulate_keystrokes("t m p / enter");
+    assert_eq!(saved().rules, [Rule::new(".git"), Rule::new("tmp/")]);
+    let reset = window.debug_bounds("arc-reset-rules").unwrap();
+    window.simulate_click(reset.center(), Default::default());
+    assert_eq!(saved(), Exclusions::default());
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn exclusion_tags_wrap_and_edit_the_full_pattern(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let long = format!("{}*.log", "folder/".repeat(34));
+    cx.update(|cx| {
+        install(cx, dir.path().join("archives.json"));
+        cx.global_mut::<Defaults>().options.exclusions.rules = vec![
+            Rule::new(&long),
+            Rule::new("another-directory/"),
+            Rule::new("tmp/"),
+        ];
+    });
+    let (panel, window) = cx.add_window_view(|_, cx| Panel::defaults(cx));
+    window.simulate_resize(size(px(460.), px(606.)));
+    window.run_until_parked();
+    let name = window.debug_bounds("arc-edit-0").unwrap();
+    let remove = window.debug_bounds("arc-remove-0").unwrap();
+    let next = window.debug_bounds("arc-edit-1").unwrap();
+    assert!(remove.right() <= px(460.));
+    assert!(name.bottom() <= next.top());
+    window.simulate_click(name.center(), Default::default());
+    window.update(|_, cx| assert_eq!(&*panel.read(cx).pattern, long.as_str()));
 }
 
 #[cfg(all(test, debug_assertions))]
