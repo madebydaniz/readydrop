@@ -159,22 +159,38 @@ impl Panel {
     }
 
     fn password_fields(&self, cx: &Context<Self>) -> Div {
+        let (key, path) = if self.form.visible {
+            (
+                "arc-hide",
+                "M3 3l18 18M9 5.5Q17 3 22 12q-1 2-3 4M6 7Q3 9 2 12q5 9 15 6M9 10a3 3 0 0 0 5 5",
+            )
+        } else {
+            (
+                "arc-show",
+                "M2 12Q12 -2 22 12Q12 26 2 12ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+            )
+        };
+        let visibility = target("arc-visibility")
+            .debug_selector(move || key.to_owned())
+            .aria_label(tr(key))
+            .flex_none()
+            .size(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(0x88888826)))
+            .active(|s| s.bg(rgba(0x88888847)))
+            .child(crate::icon(path, 18., 0x1675e5))
+            .on_click(cx.listener(|s, _, _, cx| {
+                s.form.visible = !s.form.visible;
+                cx.notify();
+            }));
         row()
             .child(self.input("arc-password", Field::Password, cx))
             .child(self.input("arc-confirm", Field::Confirm, cx))
-            .child(action(
-                if self.form.visible {
-                    "arc-hide"
-                } else {
-                    "arc-show"
-                },
-                false,
-                cx,
-                |s, _, cx| {
-                    s.form.visible = !s.form.visible;
-                    cx.notify();
-                },
-            ))
+            .child(visibility)
     }
 
     fn controls(&self, opt: &Options, cx: &Context<Self>) -> Div {

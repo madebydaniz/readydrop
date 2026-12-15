@@ -885,6 +885,59 @@ fn inline_shelf_drags_from_header_and_form_but_not_controls(cx: &mut gpui::TestA
 
 #[cfg(all(test, debug_assertions))]
 #[gpui::test]
+fn password_eye_toggles_both_fields_without_moving_the_shelf(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("notes.txt");
+    std::fs::write(&input, "data").unwrap();
+    let (owner, window) = cx.add_window_view(ShelfWindow::new);
+    window.update(|w, cx| {
+        owner.update(cx, |s, cx| {
+            s.shelf.add(&[input]);
+            s.perform(crate::ShelfAction::Archive, w, cx);
+        })
+    });
+    window.run_until_parked();
+    window.simulate_resize(size(px(410.), px(330.)));
+    let manual = window.debug_bounds("arc-manual").unwrap();
+    window.simulate_click(manual.center(), Default::default());
+    window.simulate_keystrokes("a b c tab a b c");
+    for (key, visible) in [("arc-show", true), ("arc-hide", false)] {
+        let eye = window.debug_bounds(key).unwrap();
+        assert_eq!(eye.size.width, px(28.));
+        window.simulate_click(eye.center(), Default::default());
+        window.update(|_, cx| {
+            let shelf = owner.read(cx);
+            let panel = shelf.archive_panel.as_ref().unwrap().read(cx);
+            assert_eq!(shelf.move_requests, 0);
+            assert_eq!(panel.form.visible, visible);
+            assert!(panel.field == Some(Field::Confirm));
+            assert!(&*panel.form.password == "abc" && &*panel.form.confirm == "abc");
+        });
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn password_eye_toggles_in_app_settings(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        install(cx, dir.path().join("archives.json"));
+        cx.global_mut::<Defaults>().options.protection = Protection::Saved;
+    });
+    let (panel, window) = cx.add_window_view(|_, cx| Panel::defaults(cx));
+    window.simulate_resize(size(px(500.), px(600.)));
+    window.run_until_parked();
+    let edit = window.debug_bounds("arc-change").unwrap();
+    window.simulate_click(edit.center(), Default::default());
+    for (key, visible) in [("arc-show", true), ("arc-hide", false)] {
+        let eye = window.debug_bounds(key).unwrap();
+        window.simulate_click(eye.center(), Default::default());
+        window.update(|_, cx| assert_eq!(panel.read(cx).form.visible, visible));
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
 fn inline_manual_password_and_result_shelves(cx: &mut gpui::TestAppContext) {
     use std::{fs, io::Read};
     let dir = tempfile::tempdir().unwrap();
