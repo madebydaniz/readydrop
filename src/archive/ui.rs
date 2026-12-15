@@ -1,5 +1,6 @@
 mod input;
 mod paragraph;
+mod rename;
 mod render;
 use super::{
     plan::{self, Plan},
@@ -12,6 +13,7 @@ use gpui::{
     px, size,
 };
 use input::Editor;
+pub(crate) use rename::open_rename;
 use std::{collections::HashSet, path::Path, time::Duration};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,6 +24,7 @@ enum Mode {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Field {
+    Rename(rename::Input),
     Name,
     Pattern,
     Password,
@@ -105,6 +108,7 @@ pub struct Panel {
     name: Editor,
     folder: PathBuf,
     sources: Vec<Source>,
+    rename: Option<Box<rename::State>>,
     include: HashSet<PathBuf>,
     form: Form,
     pattern: Editor,
@@ -132,24 +136,34 @@ pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<Shelf
         open_panel(Mode::Shelf, Some(owner), cx);
         return;
     }
+    inline(window, cx, move |w, cx| {
+        Panel::for_shelf(owner, Mode::Create, retry, w, cx)
+    });
+}
+
+fn inline(
+    window: &Window,
+    cx: &mut Context<ShelfWindow>,
+    build: impl FnOnce(&mut Window, &mut Context<Panel>) -> Panel + 'static,
+) {
     let shelf = cx.entity();
     window.defer(cx, move |w, cx| {
-        if shelf.read(cx).archive_panel.is_some() || shelf.read(cx).running.is_some() {
+        if shelf.read(cx).action_panel.is_some() || shelf.read(cx).running.is_some() {
             return;
         }
-        let panel = cx.new(|cx| Panel::for_shelf(owner, Mode::Create, retry, w, cx));
+        let panel = cx.new(|cx| build(w, cx));
         shelf.update(cx, |view, cx| {
             let mut size = panel.read(cx).size(cx);
             view.resize_panel(size, w, cx);
             cx.observe_in(&panel, w, move |view, panel, w, cx| {
                 let next = panel.read(cx).size(cx);
-                if size != next && view.archive_panel.as_ref() == Some(&panel) {
+                if size != next && view.action_panel.as_ref() == Some(&panel) {
                     size = next;
                     view.resize_panel(next, w, cx);
                 }
             })
             .detach();
-            view.archive_panel = Some(panel);
+            view.action_panel = Some(panel);
             cx.notify();
         });
     });
@@ -230,6 +244,7 @@ impl Panel {
             name: Editor::default(),
             folder: PathBuf::new(),
             sources: vec![],
+            rename: None,
             include: HashSet::new(),
             form: Form::default(),
             pattern: Editor::default(),
@@ -344,9 +359,12 @@ impl Panel {
     }
 
     fn busy(&self) -> bool {
-        matches!(self.phase, Phase::Writing(_))
+        matches!(self.phase, Phase::Writing(_)) || self.rename.as_ref().is_some_and(|r| r.busy)
     }
     fn size(&self, cx: &App) -> gpui::Size<gpui::Pixels> {
+        if let Some(state) = &self.rename {
+            return state.size(self.error.is_some());
+        }
         if self.busy() {
             return size(px(410.), px(234.));
         }
@@ -748,7 +766,7 @@ impl Panel {
     }
 
     fn restore_shelf(view: &mut ShelfWindow, w: &mut Window, cx: &mut Context<ShelfWindow>) {
-        view.archive_panel = None;
+        view.action_panel = None;
         w.focus(&view.focus, cx);
         view.resize_panel(crate::panel_size(view.expanded), w, cx);
     }
@@ -810,7 +828,7 @@ fn archive_requires_a_folder_and_returns_to_the_same_shelf(cx: &mut gpui::TestAp
     window.run_until_parked();
     window.update(|w, cx| {
         assert_eq!(cx.windows().len(), 1);
-        let panel = owner.read(cx).archive_panel.clone().unwrap();
+        let panel = owner.read(cx).action_panel.clone().unwrap();
         panel.update(cx, |p, cx| {
             assert!(p.plan.is_some());
             assert!(p.output(&p.options(cx)).is_none());
@@ -835,7 +853,7 @@ fn archive_requires_a_folder_and_returns_to_the_same_shelf(cx: &mut gpui::TestAp
     window.run_until_parked();
     window.update(|_, cx| {
         let view = owner.read(cx);
-        assert!(view.archive_panel.is_none());
+        assert!(view.action_panel.is_none());
         assert!(view.expanded && view.shelf.items[0].selected);
     });
 }
@@ -873,7 +891,7 @@ fn inline_shelf_drags_from_header_and_form_but_not_controls(cx: &mut gpui::TestA
         window.run_until_parked();
     }
     assert!(owner.read_with(window, |s, _| s.move_requests == 2
-        && s.archive_panel.is_none()));
+        && s.action_panel.is_none()));
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -900,7 +918,7 @@ fn password_eye_toggles_both_fields_without_moving_the_shelf(cx: &mut gpui::Test
         window.simulate_click(eye.center(), Default::default());
         window.update(|_, cx| {
             let shelf = owner.read(cx);
-            let panel = shelf.archive_panel.as_ref().unwrap().read(cx);
+            let panel = shelf.action_panel.as_ref().unwrap().read(cx);
             assert_eq!(shelf.move_requests, 0);
             assert_eq!(panel.form.visible, visible);
             assert!(panel.field == Some(Field::Confirm));
@@ -964,7 +982,7 @@ fn inline_manual_password_and_result_shelves(cx: &mut gpui::TestAppContext) {
     assert!(window.debug_bounds("arc-use-default").is_some());
     let manual = window.debug_bounds("arc-manual").unwrap();
     window.simulate_click(manual.center(), Default::default());
-    let panel = window.update(|_, cx| owner.read(cx).archive_panel.clone().unwrap());
+    let panel = window.update(|_, cx| owner.read(cx).action_panel.clone().unwrap());
     window.update(|_, cx| {
         panel.update(cx, |p, cx| {
             assert_eq!(p.options(cx).protection, Protection::Ask);
@@ -1018,7 +1036,7 @@ fn inline_manual_password_and_result_shelves(cx: &mut gpui::TestAppContext) {
         );
         assert_eq!(cx.global::<Defaults>().options.format, Format::SevenZip);
         owner.update(cx, |view, cx| {
-            assert!(view.archive_panel.is_none() && view.running.is_none());
+            assert!(view.action_panel.is_none() && view.running.is_none());
             assert_eq!(view.shelf.items.len(), 2);
             assert!(view.shelf.items.iter().any(|i| i.path == output));
             ShowIn::New.present(output.clone(), view, w, cx);
@@ -1060,7 +1078,7 @@ fn app_settings_open_independently_of_the_archive_window(cx: &mut gpui::TestAppC
             })
             .collect::<Vec<_>>();
         assert_eq!(panels.len(), 1);
-        assert!(owner.read(cx).unwrap().archive_panel.is_some());
+        assert!(owner.read(cx).unwrap().action_panel.is_some());
         assert!(panels.contains(&(Mode::App, None)));
     });
 }

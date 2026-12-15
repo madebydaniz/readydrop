@@ -172,6 +172,7 @@ impl Field {
 impl Panel {
     fn editor(&self, field: Field) -> &Editor {
         match field {
+            Field::Rename(input) => &self.rename.as_ref().unwrap().fields[input as usize],
             Field::Name => &self.name,
             Field::Pattern => &self.pattern,
             Field::Password => &self.form.password,
@@ -180,6 +181,7 @@ impl Panel {
     }
     fn editor_mut(&mut self, field: Field) -> &mut Editor {
         match field {
+            Field::Rename(input) => &mut self.rename.as_mut().unwrap().fields[input as usize],
             Field::Name => &mut self.name,
             Field::Pattern => &mut self.pattern,
             Field::Password => &mut self.form.password,
@@ -192,6 +194,9 @@ impl Panel {
     fn edited(&mut self, w: &Window, cx: &mut Context<Self>) {
         self.error = None;
         self.message = None;
+        if let Some(rename) = &mut self.rename {
+            rename.refresh(&self.sources);
+        }
         if self.field == Some(Field::Name) && self.name.marked.is_none() {
             self.prepare(cx);
         }
@@ -215,16 +220,20 @@ impl Panel {
 
     fn tab(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
         let mut fields = Vec::new();
-        if self.mode == Mode::Create {
-            fields.push(Field::Name);
-        }
-        if self.form.editing
-            || (self.mode == Mode::Create && self.options(cx).protection == Protection::Ask)
-        {
-            fields.extend([Field::Password, Field::Confirm]);
-        }
-        if self.mode != Mode::Create || self.expanded {
-            fields.push(Field::Pattern);
+        if let Some(rename) = &self.rename {
+            fields.extend(rename.inputs().map(Field::Rename));
+        } else {
+            if self.mode == Mode::Create {
+                fields.push(Field::Name);
+            }
+            if self.form.editing
+                || (self.mode == Mode::Create && self.options(cx).protection == Protection::Ask)
+            {
+                fields.extend([Field::Password, Field::Confirm]);
+            }
+            if self.mode != Mode::Create || self.expanded {
+                fields.push(Field::Pattern);
+            }
         }
         if backwards {
             fields.reverse();
@@ -507,7 +516,7 @@ impl Panel {
                                 let active = focused && panel.focus.is_focused(w);
                                 let editor = panel.editor_mut(field);
                                 editor.reveal = false;
-                                editor.paint(bounds, tr(key), masked, active, w, cx);
+                                editor.paint(bounds, (field, key), masked, active, w, cx);
                             })
                         },
                     )

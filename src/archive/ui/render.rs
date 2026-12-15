@@ -2,14 +2,14 @@ use super::*;
 use crate::{i18n::rtl, shelf::file_size, target};
 use gpui::{Div, FontWeight, Stateful, WindowAppearance, div, rgb, rgba};
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div()
         .flex()
         .items_center()
         .gap(px(6.))
         .when(rtl(), |s| s.flex_row_reverse())
 }
-fn card() -> Div {
+pub(super) fn card() -> Div {
     div()
         .flex()
         .flex_col()
@@ -19,14 +19,14 @@ fn card() -> Div {
         .rounded(px(12.))
         .bg(rgba(0x88889013))
 }
-fn label(text: impl Into<String>) -> Div {
+pub(super) fn label(text: impl Into<String>) -> Div {
     div()
         .min_w_0()
         .flex_1()
         .when(rtl(), |s| s.text_right())
         .child(text.into())
 }
-fn ltr(text: String) -> String {
+pub(super) fn ltr(text: String) -> String {
     if rtl() {
         format!("\u{2066}{text}\u{2069}")
     } else {
@@ -34,7 +34,7 @@ fn ltr(text: String) -> String {
     }
 }
 
-fn small(text: impl Into<String>) -> Div {
+pub(super) fn small(text: impl Into<String>) -> Div {
     div()
         .text_size(px(11.5))
         .line_height(px(16.))
@@ -42,7 +42,7 @@ fn small(text: impl Into<String>) -> Div {
         .when(rtl(), |s| s.text_right())
         .child(text.into())
 }
-fn hint(text: String) -> gpui::AnyElement {
+pub(super) fn hint(text: String) -> gpui::AnyElement {
     if !rtl() {
         return small(text).into_any_element();
     }
@@ -55,7 +55,11 @@ fn hint(text: String) -> gpui::AnyElement {
         .child(paragraph::Paragraph(text))
         .into_any_element()
 }
-fn button(id: impl Into<gpui::ElementId>, key: &'static str, active: bool) -> Stateful<Div> {
+pub(super) fn button(
+    id: impl Into<gpui::ElementId>,
+    key: &'static str,
+    active: bool,
+) -> Stateful<Div> {
     let title = if matches!(key, "ZIP" | "7z" | "×" | "+" | "‹" | "›") {
         key.into()
     } else {
@@ -82,7 +86,7 @@ fn button(id: impl Into<gpui::ElementId>, key: &'static str, active: bool) -> St
         })
         .child(title)
 }
-fn action(
+pub(super) fn action(
     key: &'static str,
     active: bool,
     cx: &Context<Panel>,
@@ -90,7 +94,7 @@ fn action(
 ) -> Stateful<Div> {
     button(key, key, active).on_click(cx.listener(move |s, _, w, cx| f(s, w, cx)))
 }
-fn toggle(
+pub(super) fn toggle(
     key: &'static str,
     checked: bool,
     cx: &Context<Panel>,
@@ -98,6 +102,7 @@ fn toggle(
 ) -> Div {
     row().child(label(tr(key))).child(
         target(key)
+            .debug_selector(move || key.to_owned())
             .aria_label(tr(key))
             .w(px(36.))
             .h(px(17.))
@@ -876,6 +881,24 @@ impl Panel {
                     el.on_click(cx.listener(|s, _, w, cx| s.start(w, cx)))
                 })
         };
+        self.action_header(
+            match opt.format {
+                Format::Zip => "arc-create-zip",
+                Format::SevenZip => "arc-create-7z",
+            },
+            submit,
+            dark,
+            cx,
+        )
+    }
+
+    pub(super) fn action_header(
+        &self,
+        title: &'static str,
+        submit: Stateful<Div>,
+        dark: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let arrow = if rtl() {
             "M9 5l7 7-7 7"
         } else {
@@ -909,14 +932,7 @@ impl Panel {
                     .flex_1()
                     .min_w_0()
                     .when(rtl(), |s| s.text_right())
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr(match opt.format {
-                                Format::Zip => "arc-create-zip",
-                                Format::SevenZip => "arc-create-7z",
-                            })),
-                    )
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
                     .child(small(crate::i18n::counted(
                         "file-count",
                         self.sources.len(),
@@ -932,8 +948,6 @@ impl Render for Panel {
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
-        let opt = self.options(cx);
-
         let mut content = div()
             .flex()
             .flex_col()
@@ -943,6 +957,18 @@ impl Render for Panel {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .text_color(rgb(if dark { 0xf6f6f7 } else { 0x262628 }));
+        if let Some(rename) = &self.rename {
+            return rename.render(
+                self,
+                content
+                    .size_full()
+                    .p(px(12.))
+                    .bg(rgb(if dark { 0x29292c } else { 0xfafafa })),
+                dark,
+                cx,
+            );
+        }
+        let opt = self.options(cx);
         let error = self.error.clone().or_else(|| {
             if self.mode == Mode::Create {
                 self.invalid(&opt, cx)

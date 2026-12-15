@@ -138,6 +138,7 @@ fn motion(ms: u64) -> Animation {
 #[derive(Clone, Copy)]
 enum ShelfAction {
     Transfer(Transfer),
+    RenameFiles,
     Archive,
     ArchiveSettings,
     #[cfg(not(target_os = "macos"))]
@@ -167,6 +168,7 @@ impl ShelfAction {
             Self::AppSettings => SLIDERS,
             Self::Transfer(Transfer::Copy) => "M9 9h12v12H9zM5 15H3V3h12v2",
             Self::Transfer(Transfer::Move) => "M3 12h16m-6-6 6 6-6 6M22 4v16",
+            Self::RenameFiles => "M4 16L16 4l4 4L8 20H4zM13 7l4 4",
             Self::Review => GRID,
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
             Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
@@ -205,6 +207,7 @@ impl ShelfAction {
             if !expanded {
                 actions.push((Self::Clear, "clear"));
             }
+            actions.push((Self::RenameFiles, "menu-rename-files"));
             actions.push((Self::Archive, "arc-create"));
         }
         actions.push((Self::ArchiveSettings, "arc-shelf"));
@@ -236,7 +239,7 @@ struct ShelfWindow {
     shelf: Shelf,
     history_id: uuid::Uuid,
     archive: archive::Overrides,
-    archive_panel: Option<gpui::Entity<archive::ui::Panel>>,
+    action_panel: Option<gpui::Entity<archive::ui::Panel>>,
     #[cfg(test)]
     move_requests: usize,
     retry: Option<archive::Retry>,
@@ -275,7 +278,7 @@ impl ShelfWindow {
         cx.observe_window_activation(window, |this, window, cx| {
             #[cfg(target_os = "macos")]
             if !window.is_window_active()
-                && this.archive_panel.is_none()
+                && this.action_panel.is_none()
                 && !this.transferring
                 && this.expanded
                 && this.outgoing.is_none()
@@ -298,7 +301,7 @@ impl ShelfWindow {
             shelf: Shelf::default(),
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
-            archive_panel: None,
+            action_panel: None,
             #[cfg(test)]
             move_requests: 0,
             retry: None,
@@ -405,6 +408,11 @@ impl ShelfWindow {
         self.menu_open = false;
         match action {
             ShelfAction::Transfer(action) => action.choose(self, window, cx),
+            ShelfAction::RenameFiles => {
+                if self.can_transfer() {
+                    archive::ui::open_rename(self.shelf.batch(), window, cx);
+                }
+            }
             ShelfAction::Sort(sort) => {
                 #[cfg(target_os = "macos")]
                 {
@@ -482,7 +490,10 @@ impl ShelfWindow {
         let can_transfer = self.can_transfer();
         let rows = choices
             .into_iter()
-            .filter(move |(action, _)| can_transfer || !matches!(action, ShelfAction::Transfer(_)))
+            .filter(move |(action, _)| {
+                can_transfer
+                    || !matches!(action, ShelfAction::Transfer(_) | ShelfAction::RenameFiles)
+            })
             .map(|(action, label)| {
                 let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);
                 target(label)
@@ -1097,7 +1108,7 @@ impl ShelfWindow {
     ) {
         #[cfg(target_os = "macos")]
         if let Some(prefs) = macos::interaction::Interaction::get(cx) {
-            if self.archive_panel.is_none() && _event.click_count == 2 {
+            if self.action_panel.is_none() && _event.click_count == 2 {
                 let body = Bounds::new(Default::default(), window.viewport_size()).inset(px(12.));
                 if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position)
                 {
@@ -1111,7 +1122,7 @@ impl ShelfWindow {
                 macos::interaction::align_on_release(window, cx);
             }
         }
-        if self.archive_panel.is_none() && !self.expanded {
+        if self.action_panel.is_none() && !self.expanded {
             self.grip.update(cx, Grip::press);
         }
         #[cfg(not(test))]
@@ -1138,8 +1149,8 @@ impl Render for ShelfWindow {
             .border_1()
             .border_color(rgba(0x0000002a))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
-        if let Some(panel) = &self.archive_panel {
-            return surface.id("archive-shelf").child(panel.clone());
+        if let Some(panel) = &self.action_panel {
+            return surface.id("action-shelf").child(panel.clone());
         }
         if let Some(dialog) = &self.transfer_dialog {
             return surface

@@ -73,7 +73,7 @@ impl Interaction {
     pub fn in_submenu(&self, key: &str) -> bool {
         self.submenu.get(key).copied().unwrap_or(matches!(
             key,
-            "arc-create" | "arc-shelf" | "review" | "copy-paths"
+            "arc-create" | "arc-shelf" | "review" | "copy-paths" | "menu-rename-files"
         ))
     }
 
@@ -144,7 +144,7 @@ impl Interaction {
                 }
                 if collapse
                     && !window.is_window_active()
-                    && shelf.archive_panel.is_none()
+                    && shelf.action_panel.is_none()
                     && shelf.expanded
                     && shelf.outgoing.is_none()
                 {
@@ -490,6 +490,7 @@ mod tests {
         assert!(!prefs.interaction.in_submenu("paste"));
         assert!(prefs.interaction.in_submenu("copy-paths"));
         assert!(prefs.interaction.in_submenu("arc-create"));
+        assert!(prefs.interaction.in_submenu("menu-rename-files"));
         assert!(!prefs.interaction.in_submenu("reveal"));
         assert!(!prefs.interaction.in_submenu("quick-look"));
         prefs.interaction.submenu.insert("paste".into(), true);

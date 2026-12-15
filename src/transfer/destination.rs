@@ -25,9 +25,9 @@ pub enum Transfer {
 }
 
 #[derive(Default)]
-struct Outcome {
+pub(crate) struct Outcome {
     moved: HashMap<PathBuf, (Reference, PathBuf, Reference)>,
-    errors: Vec<String>,
+    pub(crate) errors: Vec<String>,
 }
 
 impl Transfer {
@@ -72,10 +72,7 @@ impl Transfer {
             };
             let _ = this.update_in(cx, |shelf, window, cx| {
                 shelf.transferring = false;
-                if !result.moved.is_empty() {
-                    result.update(&mut shelf.shelf);
-                    shelf.watch_files(window, cx);
-                }
+                result.apply(shelf, window, cx);
                 cx.notify();
                 if !result.errors.is_empty() {
                     crate::warn(window, cx, "transfer-failed", &result.errors.join("\n"));
@@ -121,12 +118,7 @@ impl Transfer {
             let source = item.source;
             match item.execute(self, &mut decisions, &mut result.errors).await {
                 Ok(Some(path)) if self == Self::Move => {
-                    let reference = Reference::default();
-                    reference.remember(&path);
-                    result.moved.insert(
-                        source.path.clone(),
-                        (source.reference.clone(), path, reference),
-                    );
+                    result.record(source, path);
                 }
                 Ok(_) => {}
                 Err(error) => result
@@ -213,22 +205,44 @@ impl Planned<'_> {
 }
 
 impl Outcome {
-    fn update(&self, shelf: &mut Shelf) {
+    pub(super) fn record(&mut self, source: &Source, path: PathBuf) {
+        let reference = Reference::default();
+        reference.remember(&path);
+        self.moved.insert(
+            source.path.clone(),
+            (source.reference.clone(), path, reference),
+        );
+    }
+
+    pub(crate) fn apply(
+        &self,
+        shelf: &mut ShelfWindow,
+        window: &Window,
+        cx: &Context<ShelfWindow>,
+    ) {
+        if !self.moved.is_empty() {
+            self.update(&mut shelf.shelf);
+            shelf.watch_files(window, cx);
+        }
+    }
+
+    pub(super) fn relocated(&self, path: &Path) -> Option<PathBuf> {
+        path.ancestors().skip(1).find_map(|parent| {
+            let (_, dest, _) = self.moved.get(parent)?;
+            Some(dest.join(path.strip_prefix(parent).ok()?))
+        })
+    }
+
+    pub(super) fn update(&self, shelf: &mut Shelf) {
         for item in &mut shelf.items {
             if let Some((original, path, reference)) = self.moved.get(&item.path) {
                 if item.reference.identity() == original.identity() {
                     item.path = path.clone();
                     item.reference = reference.clone();
                 }
-            } else if let Some((parent, (_, dest, _))) = item
-                .path
-                .ancestors()
-                .skip(1)
-                .find_map(|p| self.moved.get_key_value(p))
-                && let Ok(relative) = item.path.strip_prefix(parent)
-            {
+            } else if let Some(path) = self.relocated(&item.path) {
                 // A folder move also relocates children listed separately on the shelf.
-                item.path = dest.join(relative);
+                item.path = path;
                 item.reference = Reference::default();
             }
         }

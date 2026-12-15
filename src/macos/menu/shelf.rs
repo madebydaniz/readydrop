@@ -199,6 +199,7 @@ impl Builder {
                 for (action, key) in ShelfAction::TRANSFERS {
                     place(action, key);
                 }
+                place(ShelfAction::RenameFiles, "menu-rename-files");
             }
             if !shelf.expanded {
                 place(ShelfAction::Review, "review");
@@ -219,7 +220,6 @@ impl Builder {
                 separator(&all);
                 self.heading(&all, "menu-general");
                 self.item(&all, "menu-info", None);
-                self.item(&all, "menu-rename-files", None);
             }
             for (action, key) in nested {
                 self.item(&all, key, Some(Command::Shelf(action)));

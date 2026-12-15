@@ -5,6 +5,7 @@ use gpui::{
 };
 use std::path::PathBuf;
 
+pub(crate) mod batch_rename;
 mod conflict;
 mod destination;
 mod dialog;

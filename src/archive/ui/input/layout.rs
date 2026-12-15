@@ -158,7 +158,7 @@ impl Editor {
     pub(super) fn paint(
         &mut self,
         bounds: Bounds<Pixels>,
-        placeholder: String,
+        (field, key): (Field, &'static str),
         masked: bool,
         focused: bool,
         w: &mut Window,
@@ -166,7 +166,7 @@ impl Editor {
     ) {
         let style = w.text_style();
         let display = if self.is_empty() {
-            placeholder
+            tr(key)
         } else if masked {
             "•".repeat(self.graphemes(true).count())
         } else {
@@ -195,12 +195,20 @@ impl Editor {
             .min(head)
             .max(head - width)
             .min(layout.max_scroll);
-        let align = if crate::i18n::rtl() && line.width < width {
-            width - line.width
-        } else {
-            px(0.)
-        };
+        let align =
+            if (crate::i18n::rtl() || matches!(field, Field::Rename(_))) && line.width < width {
+                width - line.width
+            } else {
+                px(0.)
+            };
         layout.origin = point(bounds.left() + align - layout.scroll, bounds.top());
+        if field == Field::Rename(rename::Input::Format) {
+            for (range, _) in crate::transfer::batch_rename::variables(&self.state.text) {
+                for rect in layout.rects(range) {
+                    w.paint_quad(fill(rect, rgba(0x087aff47)));
+                }
+            }
+        }
         if focused && !selection.is_empty() {
             for rect in layout.rects(selection.clone()) {
                 w.paint_quad(fill(rect, rgba(0x087aff53)));
