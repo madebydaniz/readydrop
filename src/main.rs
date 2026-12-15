@@ -139,6 +139,8 @@ fn motion(ms: u64) -> Animation {
 enum ShelfAction {
     Archive,
     ArchiveSettings,
+    #[cfg(not(target_os = "macos"))]
+    AppSettings,
     Review,
     Paste,
     Clear,
@@ -155,6 +157,8 @@ impl ShelfAction {
     fn icon_path(self) -> &'static str {
         match self {
             Self::Archive | Self::ArchiveSettings => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
+            #[cfg(not(target_os = "macos"))]
+            Self::AppSettings => SLIDERS,
             Self::Review => GRID,
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
             Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
@@ -185,7 +189,7 @@ impl ShelfAction {
                 ])
                 .collect();
         }
-        [
+        let actions = [
             (Self::Review, "review"),
             (Self::Paste, "paste"),
             (Self::Clear, "clear"),
@@ -193,8 +197,10 @@ impl ShelfAction {
             (Self::ArchiveSettings, "arc-shelf"),
         ]
         .into_iter()
-        .filter(move |(action, _)| !empty || matches!(action, Self::Paste | Self::ArchiveSettings))
-        .collect()
+        .filter(move |(action, _)| !empty || matches!(action, Self::Paste | Self::ArchiveSettings));
+        #[cfg(not(target_os = "macos"))]
+        let actions = actions.chain([(Self::AppSettings, "app-settings")]);
+        actions.collect()
     }
 }
 
@@ -388,6 +394,8 @@ impl ShelfWindow {
                 cx,
             ),
             ShelfAction::Review => self.toggle(window, cx),
+            #[cfg(not(target_os = "macos"))]
+            ShelfAction::AppSettings => archive::ui::open_settings(cx),
             ShelfAction::Paste => {
                 #[cfg(target_os = "linux")]
                 if cx.compositor_name() == "Wayland" {
@@ -1147,6 +1155,8 @@ impl Render for ShelfWindow {
                     match key.key.as_str() {
                         "v" => this.perform(ShelfAction::Paste, window, cx),
                         "n" => cx.defer(open_shelf),
+                        #[cfg(not(target_os = "macos"))]
+                        "," => archive::ui::open_settings(cx),
                         "w" => close_panel(window, cx),
                         "q" if key.modifiers.platform => cx.quit(),
                         _ => {}

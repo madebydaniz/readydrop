@@ -54,6 +54,7 @@ pub struct Panel {
     pub(crate) scroll: gpui::ScrollHandle,
     mode: Mode,
     shelf: Overrides,
+    use_app_defaults: bool,
     patch: Overrides,
     name: Editor,
     folder: PathBuf,
@@ -81,11 +82,26 @@ pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<Shelf
     let Some(owner) = window.window_handle().downcast::<ShelfWindow>() else {
         return;
     };
+    let mode = if settings { Mode::Shelf } else { Mode::Create };
+    open_panel(mode, Some(owner), retry, cx);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn open_settings(cx: &mut App) {
+    open_panel(Mode::App, None, false, cx);
+}
+
+fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, retry: bool, cx: &mut App) {
     cx.defer(move |cx| {
-        if let Some(active) = cx.windows().into_iter().find_map(|w| w.downcast::<Panel>()) {
+        if let Some(active) = cx
+            .windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<Panel>())
+            .find(|w| w.read(cx).is_ok_and(|panel| panel.mode == mode))
+        {
             let _ = active.update(cx, |panel, window, cx| {
                 window.activate_window();
-                if panel.owner != Some(owner) {
+                if panel.owner != owner {
                     crate::warn(window, cx, "archives", &tr("arc-other-shelf"));
                 }
             });
@@ -100,7 +116,17 @@ pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<Shelf
                 is_minimizable: false,
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| Panel::for_shelf(owner, settings, retry, window, cx)),
+            move |window, cx| {
+                cx.new(|cx| match owner {
+                    Some(owner) => Panel::for_shelf(owner, mode, retry, window, cx),
+                    None => {
+                        let panel = Panel::defaults(cx);
+                        window.set_window_title(&format!("ReadyDrop — {}", tr("arc-app-title")));
+                        window.focus(&panel.focus, cx);
+                        panel
+                    }
+                })
+            },
         )
         .detach_and_log_err(cx);
     });
@@ -130,6 +156,7 @@ impl Panel {
             scroll: gpui::ScrollHandle::new(),
             mode: Mode::App,
             shelf: Overrides::default(),
+            use_app_defaults: false,
             patch: Overrides::default(),
             name: Editor::default(),
             folder: PathBuf::new(),
@@ -155,15 +182,19 @@ impl Panel {
     }
     fn for_shelf(
         owner: WindowHandle<ShelfWindow>,
-        settings: bool,
+        mode: Mode,
         retry: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut panel = Self::defaults(cx);
         window.focus(&panel.focus, cx);
-        window.set_window_title(&tr("archives"));
-        panel.mode = if settings { Mode::Shelf } else { Mode::Create };
+        window.set_window_title(&tr(if mode == Mode::Shelf {
+            "arc-shelf-title"
+        } else {
+            "arc-create-title"
+        }));
+        panel.mode = mode;
         panel.owner = Some(owner);
         let Ok(view) = owner.read(cx) else {
             crate::close_panel(window, cx);
@@ -217,6 +248,16 @@ impl Panel {
             panel.message = Some(tr("arc-interrupted"));
         }
         let entity = owner.entity(cx).unwrap();
+        if mode == Mode::Create {
+            cx.observe(&entity, |this, shelf, cx| {
+                let overrides = &shelf.read(cx).archive;
+                if !this.use_app_defaults && this.shelf != *overrides && this.can_refresh() {
+                    this.shelf.clone_from(overrides);
+                    this.refresh_inherited(cx);
+                }
+            })
+            .detach();
+        }
         cx.observe_release_in(&entity, window, |this, _, w, cx| {
             this.drag = None;
             this.progress.cancel();
@@ -225,8 +266,8 @@ impl Panel {
         .detach();
         cx.on_release(|this, _| this.progress.cancel()).detach();
         cx.observe_global::<Defaults>(|this, cx| {
-            if !this.busy() && !matches!(this.phase, Phase::Done(..)) {
-                this.prepare(cx);
+            if this.can_refresh() {
+                this.refresh_inherited(cx);
             }
         })
         .detach();
@@ -242,6 +283,24 @@ impl Panel {
     fn busy(&self) -> bool {
         matches!(self.phase, Phase::Writing(_))
     }
+    fn can_refresh(&self) -> bool {
+        !self.busy() && !matches!(self.phase, Phase::Done(..))
+    }
+
+    fn refresh_inherited(&mut self, cx: &mut Context<Self>) {
+        if self.mode == Mode::Create && self.options(cx).protection != Protection::Ask {
+            self.form = Form::default();
+            if matches!(self.field, Some(Field::Password | Field::Confirm)) {
+                self.field = None;
+                self.drag = None;
+            }
+        }
+        self.prepare(cx);
+    }
+
+    fn embedded(&self) -> bool {
+        cfg!(target_os = "macos") && self.owner.is_none()
+    }
     fn options(&self, cx: &App) -> Options {
         let app = cx
             .try_global::<Defaults>()
@@ -250,8 +309,29 @@ impl Panel {
         match self.mode {
             Mode::App => app,
             Mode::Shelf => self.shelf.apply(app),
+            Mode::Create if self.use_app_defaults => self.patch.apply(app),
             Mode::Create => self.patch.apply(self.shelf.apply(app)),
         }
+    }
+    fn use_defaults(&mut self, cx: &mut Context<Self>) {
+        match self.mode {
+            Mode::Create => {
+                self.use_app_defaults = true;
+                self.patch = Overrides::default();
+            }
+            Mode::Shelf => {
+                self.shelf = Overrides::default();
+                self.save_shelf(cx);
+            }
+            Mode::App => return,
+        }
+        self.form = Form::default();
+        self.edit_rule = None;
+        self.pattern.clear();
+        self.field = None;
+        self.drag = None;
+        self.error = None;
+        self.prepare(cx);
     }
     fn output(&self, options: &Options) -> PathBuf {
         self.folder.join(format!(
@@ -341,12 +421,6 @@ impl Panel {
             });
         }
     }
-    fn save_defaults(&mut self, options: Options, cx: &mut Context<Self>) {
-        if let Err(e) = cx.global_mut::<Defaults>().save(options) {
-            self.error = Some(e.to_string());
-        }
-        cx.notify();
-    }
     fn change(&mut self, patch: Overrides, cx: &mut Context<Self>) {
         if patch.protection.is_some() {
             self.form = Form::default();
@@ -360,7 +434,12 @@ impl Panel {
                 self.shelf.merge(&patch);
                 self.save_shelf(cx);
             }
-            Mode::App => self.save_defaults(patch.apply(self.options(cx)), cx),
+            Mode::App => {
+                let options = patch.apply(self.options(cx));
+                if let Err(e) = cx.global_mut::<Defaults>().save(options) {
+                    self.error = Some(e.to_string());
+                }
+            }
         }
         self.prepare(cx);
     }
@@ -611,6 +690,114 @@ impl Panel {
         })
         .detach();
     }
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+#[gpui::test]
+fn app_settings_open_independently_of_the_archive_window(cx: &mut gpui::TestAppContext) {
+    let owner = cx.add_window(ShelfWindow::new);
+    owner
+        .update(cx, |_, w, cx| open(w, false, false, cx))
+        .unwrap();
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update(open_settings);
+        cx.run_until_parked();
+    }
+    cx.update(|cx| {
+        let panels = cx
+            .windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<Panel>())
+            .map(|w| {
+                let p = w.read(cx).unwrap();
+                (p.mode, p.owner)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(panels.len(), 2);
+        assert!(panels.contains(&(Mode::Create, Some(owner))));
+        assert!(panels.contains(&(Mode::App, None)));
+    });
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn shelf_panels_keep_app_defaults_read_only(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archives.json");
+    let file = dir.path().join("input.txt");
+    std::fs::write(&file, "data").unwrap();
+    cx.update(|cx| {
+        install(cx, path.clone());
+        history::install(cx, dir.path().join("history.json"));
+    });
+    let owner = cx.add_window(ShelfWindow::new);
+    owner.update(cx, |s, _, _| s.shelf.add(&[file])).unwrap();
+    let mut shelf_cx = cx.clone();
+    let (create, window) =
+        cx.add_window_view(|w, cx| Panel::for_shelf(owner, Mode::Create, false, w, cx));
+    window.simulate_resize(size(px(520.), px(606.)));
+    window.run_until_parked();
+    let more = window.debug_bounds("arc-more").unwrap();
+    window.simulate_click(more.center(), Default::default());
+    let format = window.debug_bounds("7z").unwrap();
+    window.simulate_click(format.center(), Default::default());
+    assert!(window.debug_bounds("archives").is_none());
+    assert!(window.debug_bounds("arc-save-app").is_none());
+    assert!(window.debug_bounds("arc-save-shelf").is_none());
+    assert!(window.debug_bounds("arc-shelf").is_none());
+    window.update(|_, cx| {
+        assert_eq!(create.read(cx).options(cx).format, Format::SevenZip);
+        assert_eq!(owner.read(cx).unwrap().archive, Overrides::default());
+    });
+    assert!(!path.exists());
+
+    let (shelf, settings) =
+        shelf_cx.add_window_view(|w, cx| Panel::for_shelf(owner, Mode::Shelf, false, w, cx));
+    assert!(settings.debug_bounds("archives").is_none());
+    assert!(settings.debug_bounds("arc-save-app").is_none());
+    let fast = settings.debug_bounds("arc-fast").unwrap();
+    settings.simulate_click(fast.center(), Default::default());
+    settings.update(|_, cx| {
+        assert_eq!(shelf.read(cx).options(cx).compression, Compression::Fast);
+        assert_eq!(create.read(cx).options(cx).compression, Compression::Fast);
+        assert_eq!(create.read(cx).options(cx).format, Format::SevenZip);
+    });
+    assert!(!path.exists());
+
+    let reset = window.debug_bounds("arc-reset").unwrap();
+    window.simulate_click(reset.center(), Default::default());
+    window.update(|_, cx| {
+        assert_eq!(create.read(cx).options(cx), Options::default());
+        assert_eq!(
+            owner.read(cx).unwrap().archive.compression,
+            Some(Compression::Fast)
+        );
+    });
+    assert!(!path.exists());
+
+    let (_, app) = cx.add_window_view(|_, cx| Panel::defaults(cx));
+    let max = app.debug_bounds("arc-max").unwrap();
+    app.simulate_click(max.center(), Default::default());
+    let saved = std::fs::read(&path).unwrap();
+    assert_eq!(
+        Defaults::load(path.clone()).options.compression,
+        Compression::Maximum
+    );
+    app.update(|_, cx| {
+        assert_eq!(
+            create.read(cx).options(cx).compression,
+            Compression::Maximum
+        );
+        assert_eq!(shelf.read(cx).options(cx).compression, Compression::Fast);
+    });
+    let reset = settings.debug_bounds("arc-reset").unwrap();
+    settings.simulate_click(reset.center(), Default::default());
+    settings.update(|_, cx| {
+        assert_eq!(owner.read(cx).unwrap().archive, Overrides::default());
+        assert_eq!(shelf.read(cx).options(cx).compression, Compression::Maximum);
+    });
+    assert_eq!(std::fs::read(path).unwrap(), saved);
 }
 
 #[cfg(test)]

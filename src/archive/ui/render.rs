@@ -62,6 +62,7 @@ fn button(id: impl Into<gpui::ElementId>, key: &'static str, active: bool) -> St
         tr(key)
     };
     target(id)
+        .debug_selector(move || key.to_owned())
         .aria_label(title.clone())
         .cursor_pointer()
         .flex()
@@ -299,7 +300,7 @@ impl Panel {
     fn rules(&self, opt: &Options, cx: &Context<Self>) -> Div {
         let rules = &opt.exclusions;
         let mut title = self.group("arc-rules", Group::Exclusions, cx);
-        if self.mode != Mode::Shelf {
+        if self.mode == Mode::App {
             title = title.child(action("arc-reset-rules", false, cx, |s, _, cx| {
                 s.pattern.clear();
                 s.edit_rule = None;
@@ -620,17 +621,23 @@ impl Panel {
                 return body.child(self.preview(cx));
             }
         }
-        if self.mode == Mode::Shelf {
+        if self.mode != Mode::App {
+            let custom = self.patch != Overrides::default()
+                || (!self.use_app_defaults && self.shelf != Overrides::default());
+            let hint_key = if self.mode == Mode::Create {
+                "arc-operation-hint"
+            } else {
+                "arc-shelf-hint"
+            };
             body = body.child(
                 row()
-                    .child(div().flex_1().min_w_0().child(hint(tr("arc-shelf-hint"))))
-                    .child(action("arc-reset", false, cx, |s, _, cx| {
-                        s.shelf = Overrides::default();
-                        s.edit_rule = None;
-                        s.pattern.clear();
-                        s.save_shelf(cx);
-                        s.prepare(cx);
-                    })),
+                    .child(div().flex_1().min_w_0().child(hint(tr(hint_key))))
+                    .when(custom, |row| {
+                        row.child(action("arc-reset", false, cx, |s, _, cx| {
+                            s.use_defaults(cx);
+                        }))
+                    })
+                    .when(!custom, |row| row.child(small(tr("arc-inherited")))),
             );
         }
         body = body
@@ -638,23 +645,6 @@ impl Panel {
             .child(self.rules(opt, cx));
         if self.mode == Mode::Create {
             body = body.child(self.preview(cx));
-        }
-        if self.mode == Mode::Create && self.patch != Overrides::default() {
-            body = body.child(
-                row()
-                    .justify_end()
-                    .flex_wrap()
-                    .child(action("arc-save-shelf", false, cx, |s, _, cx| {
-                        s.shelf.merge(&s.patch);
-                        s.save_shelf(cx);
-                        s.message = Some(tr("arc-saved"));
-                        cx.notify();
-                    }))
-                    .child(action("arc-save-app", false, cx, |s, _, cx| {
-                        s.save_defaults(s.patch.apply(cx.global::<Defaults>().options.clone()), cx);
-                        s.message = Some(tr("arc-saved"));
-                    })),
-            );
         }
         body
     }
@@ -794,7 +784,7 @@ impl Render for Panel {
         } else {
             small(self.message.clone().unwrap_or_default())
         };
-        if self.owner.is_none() {
+        if self.embedded() {
             return content.child(self.body(&opt, cx)).child(note);
         }
         content = content
@@ -809,32 +799,7 @@ impl Render for Panel {
             }
             content = content.child(self.status(cx));
         } else {
-            let modes = [
-                (Mode::Create, "arc-create"),
-                (Mode::Shelf, "arc-shelf"),
-                (Mode::App, "archives"),
-            ];
-            let tabs = row()
-                .justify_center()
-                .flex_wrap()
-                .children(modes.map(|(mode, key)| {
-                    action(key, self.mode == mode, cx, move |s, _, cx| {
-                        if s.mode == mode {
-                            return;
-                        }
-                        s.mode = mode;
-                        s.scroll.set_offset(Default::default());
-                        s.message = None;
-                        s.error = None;
-                        s.form = Form::default();
-                        s.edit_rule = None;
-                        s.field = None;
-                        s.pattern.clear();
-                        s.prepare(cx);
-                    })
-                }));
             content = content
-                .child(tabs)
                 .child(
                     div()
                         .id("archive-scroll")

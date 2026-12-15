@@ -247,7 +247,7 @@ impl Panel {
             if self.field.take().is_some() {
                 cx.notify();
                 cx.stop_propagation();
-            } else if self.owner.is_some() {
+            } else if !self.embedded() {
                 self.close(w, cx);
             }
             return;
