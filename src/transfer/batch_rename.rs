@@ -70,46 +70,31 @@ impl<'a> Rule<'a> {
     }
 
     pub fn preview(&self, sources: &[Source]) -> Result<Vec<PathBuf>, String> {
-        let targets = sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| self.target(source, index))
-            .collect::<Result<Vec<_>, _>>()?;
-        let Self::Format {
+        let targets = self.targets(sources)?;
+        // If a shared date needs a counter, number the whole selection in shelf order.
+        if let Self::Format {
             pattern,
             start,
             date,
         } = *self
-        else {
-            return Ok(targets);
-        };
-        if !variables(pattern).any(|(_, var)| matches!(var, Variable::Date)) {
-            return Ok(targets);
+            && variables(pattern).any(|(_, var)| matches!(var, Variable::Date))
+            && duplicate(&targets)
+        {
+            return Rule::Format {
+                pattern: &format!("{pattern}_#counter"),
+                start,
+                date,
+            }
+            .targets(sources);
         }
+        Ok(targets)
+    }
 
-        // A batch shares a timestamp. Number only names that collide in the same folder.
-        let mut counts = HashMap::new();
-        for path in &targets {
-            *counts.entry(path).or_insert(0usize) += 1;
-        }
-        if counts.len() == targets.len() {
-            return Ok(targets);
-        }
-        let numbered = Rule::Format {
-            pattern: &format!("{pattern}_#counter"),
-            start,
-            date,
-        };
-        targets
+    fn targets(&self, sources: &[Source]) -> Result<Vec<PathBuf>, String> {
+        sources
             .iter()
             .enumerate()
-            .map(|(index, path)| {
-                if counts[path] > 1 {
-                    numbered.target(&sources[index], index)
-                } else {
-                    Ok(path.clone())
-                }
-            })
+            .map(|(index, source)| self.target(source, index))
             .collect()
     }
 
@@ -408,24 +393,29 @@ mod tests {
     }
 
     #[test]
-    fn rename_date_numbers_only_colliding_targets_and_never_overwrites() {
+    fn rename_date_numbers_the_entire_batch_from_start_and_never_overwrites() {
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir(tmp.path().join("elsewhere")).unwrap();
-        let paths = ["a.png", "b.png", "c.txt", "elsewhere/d.png"].map(|p| tmp.path().join(p));
+        let paths = ["a.json", "b.png", "c.png", "elsewhere/d.png"].map(|p| tmp.path().join(p));
         for path in &paths {
             fs::write(path, "source").unwrap();
         }
         let sources = batch(&paths).batch();
         let targets = format("neu_#datum", 5).preview(&sources).unwrap();
         let prefix = "neu_2026-12-15 22-24-21 +0000";
-        assert_eq!(targets[0], tmp.path().join(format!("{prefix}_5.png")));
+        assert_eq!(targets[0], tmp.path().join(format!("{prefix}_5.json")));
         assert_eq!(targets[1], tmp.path().join(format!("{prefix}_6.png")));
-        assert_eq!(targets[2], tmp.path().join(format!("{prefix}.txt")));
+        assert_eq!(targets[2], tmp.path().join(format!("{prefix}_7.png")));
         assert_eq!(
             targets[3],
-            tmp.path().join(format!("elsewhere/{prefix}.png"))
+            tmp.path().join(format!("elsewhere/{prefix}_8.png"))
         );
         assert_eq!(targets, format("neu_#date", 5).preview(&sources).unwrap());
+        assert_eq!(
+            targets,
+            format("neu_#date_#counter", 5).preview(&sources).unwrap()
+        );
+        assert!(format("neu_#date", u64::MAX).preview(&sources).is_err());
         fs::write(&targets[1], "keep").unwrap();
         assert!(!run(&sources, &targets).errors.is_empty());
         assert!(paths.iter().all(|p| p.exists()));

@@ -599,7 +599,7 @@ mod tests {
     #[gpui::test]
     fn rename_variables_stay_visible_and_date_preview_matches_disk(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
-        let paths = ["a.json", "b.json"].map(|p| dir.path().join(p));
+        let paths = ["a.json", "b.png", "c.png"].map(|p| dir.path().join(p));
         for file in &paths {
             fs::write(file, "test").unwrap();
         }
@@ -618,7 +618,9 @@ mod tests {
             assert!(state.ready(&p.sources));
             state.preview.clone().unwrap()
         });
-        assert_ne!(targets[0], targets[1]);
+        for (path, suffix) in targets.iter().zip(["_1.json", "_2.png", "_3.png"]) {
+            assert!(path.to_string_lossy().ends_with(suffix), "{path:?}");
+        }
         click(w, "arc-continue");
         assert!(targets.iter().all(|path| path.exists()));
     }
