@@ -6,6 +6,18 @@ use {
     std::{cell::Cell, rc::Rc},
 };
 
+#[cfg(any(target_os = "macos", all(test, debug_assertions)))]
+pub(crate) fn choice_label(label: &str) -> String {
+    match label {
+        "quick-look" => "Quick Look".into(),
+        name if name.starts_with('@') => name[1..].into(),
+        "shift" => "Shift".into(),
+        "command" => "Command".into(),
+        "control" => "Control".into(),
+        _ => crate::i18n::tr(label),
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Pickers {
     #[cfg(target_os = "macos")]
@@ -68,7 +80,7 @@ impl Pickers {
             let dismissal = self.dismissal.clone();
             let trigger = super::button::control(id)
                 .debug_selector(move || id.to_owned())
-                .aria_label(menu::choice_label(key))
+                .aria_label(choice_label(key))
                 .flex()
                 .items_center()
                 .gap(px(10.))
@@ -76,7 +88,7 @@ impl Pickers {
                 .rounded_full()
                 .when(crate::i18n::rtl(), |s| s.flex_row_reverse())
                 .hover(|s| s.bg(rgba(0x88888822)))
-                .child(menu::choice_label(key))
+                .child(choice_label(key))
                 .child(
                     div()
                         .flex()

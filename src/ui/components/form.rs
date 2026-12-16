@@ -35,7 +35,7 @@ pub(crate) fn row() -> Div {
 #[derive(PartialEq)]
 pub(crate) enum SwitchStyle {
     Form,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", all(test, debug_assertions)))]
     Preference,
 }
 pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> Stateful<Div> {
@@ -322,4 +322,35 @@ pub(crate) fn toggle_row<T: 'static>(
     f: impl Fn(&mut T, &mut Context<T>) + 'static,
 ) -> Div {
     toggle(key, checked, cx, f).min_h(px(40.))
+}
+
+pub(crate) fn check(checked: bool) -> Div {
+    div()
+        .size(px(16.))
+        .flex_none()
+        .rounded(px(5.))
+        .bg(rgba(0x88888832))
+        .when(checked, |s| {
+            s.bg(rgb(0x087aff))
+                .child(crate::icon("M5 12l5 5L19 6", 16., 0xffffff))
+        })
+}
+
+pub(crate) fn checkbox(key: &'static str, checked: bool) -> Stateful<Div> {
+    control(key)
+        .debug_selector(move || key.into())
+        .role(gpui::Role::CheckBox)
+        .aria_label(tr(key))
+        .aria_toggled(if checked {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .cursor_pointer()
+        .flex()
+        .gap_2()
+        .items_center()
+        .when(rtl(), |row| row.flex_row_reverse())
+        .child(check(checked))
+        .child(tr(key))
 }

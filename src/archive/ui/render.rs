@@ -689,7 +689,7 @@ impl Panel {
         body.child(action("cancel", false, cx, |s, w, cx| s.close(w, cx)))
     }
 
-    fn header(&self, opt: &Options, dark: bool, cx: &Context<Self>) -> Div {
+    fn create_header(&self, opt: &Options, dark: bool, cx: &Context<Self>) -> Div {
         let enabled = matches!(self.phase, Phase::Idle)
             && self.plan.is_some()
             && self.output(opt).is_some()
@@ -748,7 +748,7 @@ impl Render for Panel {
             return content.child(self.status(cx));
         }
         if create {
-            content = content.child(self.header(&opt, dark, cx));
+            content = content.child(self.create_header(&opt, dark, cx));
         }
         content = content
             .child(form::scroll("archive-scroll", &self.scroll).child(self.body(&opt, cx)))

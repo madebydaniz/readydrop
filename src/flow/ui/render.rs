@@ -387,7 +387,7 @@ impl Render for Panel {
         let body = match self.screen {
             Screen::Tools | Screen::Change => self.tools(cx),
             Screen::Edit => self.configure(cx),
-            Screen::Pick => self.picker(cx),
+            Screen::Pick => self.input_list(cx),
             Screen::Defaults => self.preferences(cx),
             Screen::Save => {
                 let exists = cx

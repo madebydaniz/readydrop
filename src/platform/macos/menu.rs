@@ -1,3 +1,4 @@
+use crate::ui::components::picker::choice_label;
 mod shelf;
 pub(crate) use shelf::{copy_files, popup};
 
@@ -126,17 +127,6 @@ fn direction() -> NSUserInterfaceLayoutDirection {
         NSUserInterfaceLayoutDirection::RightToLeft
     } else {
         NSUserInterfaceLayoutDirection::LeftToRight
-    }
-}
-
-pub(crate) fn choice_label(label: &str) -> String {
-    match label {
-        "quick-look" => "Quick Look".into(),
-        name if name.starts_with('@') => name[1..].into(),
-        "shift" => "Shift".into(),
-        "command" => "Command".into(),
-        "control" => "Control".into(),
-        _ => tr(label),
     }
 }
 

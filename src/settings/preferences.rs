@@ -6,7 +6,7 @@ mod pages;
 
 use gpui::{
     App, Context, Div, Entity, FocusHandle, FontWeight, Image, KeyDownEvent, PathPromptOptions,
-    Stateful, Task, Window, WindowAppearance, div, img, prelude::*, px, rgb, rgba, size,
+    Stateful, Task, Window, div, img, prelude::*, px, rgb, rgba, size,
 };
 use std::sync::Arc;
 #[cfg(test)]
@@ -88,20 +88,9 @@ enum Sheet {
     Ignored(Vec<apps::Application>),
 }
 
+use crate::ui::components::form::check;
 use crate::ui::components::form::line as row;
 use crate::ui::components::{button::secondary as pill, form};
-fn check(checked: bool) -> Div {
-    div()
-        .size(px(16.))
-        .flex_none()
-        .rounded(px(5.))
-        .bg(rgba(0x88888832))
-        .when(checked, |s| {
-            s.bg(rgb(0x087aff))
-                .child(icon("M5 12l5 5L19 6", 16., 0xffffff))
-        })
-}
-
 impl Preferences {
     fn preference<T: Copy + PartialEq + 'static>(
         &self,
@@ -116,46 +105,12 @@ impl Preferences {
     }
 }
 
-fn setting(
-    path: &str,
-    label: &'static str,
-    help: Option<&'static str>,
-    control: impl IntoElement,
-) -> Div {
-    row()
-        .py(px(10.))
-        .gap(px(10.))
-        .min_h(px(44.))
-        .child(div().flex_none().child(icon(path, 16., 0x8c8c91)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .when(rtl(), |s| s.text_right())
-                .child(menu::choice_label(label))
-                .when_some(help, |s, text| {
-                    s.child(
-                        div()
-                            .mt(px(3.))
-                            .text_size(px(11.))
-                            .line_height(px(16.))
-                            .opacity(0.65)
-                            .child(tr(text)),
-                    )
-                }),
-        )
-        .child(div().flex_none().child(control))
-}
-
+use crate::ui::components::preferences::{divider, group, setting};
 fn info(control: impl IntoElement, key: &'static str, cx: &Context<Preferences>) -> Div {
     row()
         .gap(px(4.))
         .child(control)
         .child(hint::button(key, |p| &mut p.hint, |_| None, cx))
-}
-
-fn divider() -> Div {
-    div().border_t_1().border_color(rgba(0x88888825))
 }
 
 impl Preferences {
@@ -253,44 +208,30 @@ impl Preferences {
         cx.notify();
     }
 
-    fn toggle(
+    fn toggle_preference(
         label: &'static str,
         checked: bool,
         update: fn(&mut Activation, bool),
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        Self::switch(label, checked).on_click(cx.listener(move |_, _, _, cx| {
-            Activation::edit(cx, |prefs| update(prefs, !checked));
-            cx.notify();
-        }))
-    }
-
-    fn switch(label: &'static str, checked: bool) -> Stateful<Div> {
-        crate::ui::components::form::switch(
-            label,
-            checked,
-            crate::ui::components::form::SwitchStyle::Preference,
-        )
-    }
-
-    fn group(dark: bool) -> Div {
-        div()
-            .bg(rgb(if dark { 0x353538 } else { 0xf2f2f3 }))
-            .rounded(px(12.))
-            .px(px(10.))
-            .mb(px(10.))
+        form::switch(label, checked, form::SwitchStyle::Preference).on_click(cx.listener(
+            move |_, _, _, cx| {
+                Activation::edit(cx, |prefs| update(prefs, !checked));
+                cx.notify();
+            },
+        ))
     }
 
     fn activation(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = cx.global::<Activation>();
-        let group = || Self::group(dark);
+        let group = || group(dark);
         let options = |picker| divider().child(row().justify_end().h(px(42.)).child(picker));
         let shake = group()
             .child(setting(
                 CURSOR,
                 "shake",
                 Some("shake-help"),
-                Self::toggle("shake", prefs.shake, |p, v| p.shake = v, cx),
+                Self::toggle_preference("shake", prefs.shake, |p, v| p.shake = v, cx),
             ))
             .when(prefs.shake, |s| {
                 s.child(options(self.preference(
@@ -309,7 +250,7 @@ impl Preferences {
                 SHIFT,
                 "modifier",
                 Some("modifier-help"),
-                Self::toggle("modifier", prefs.hold, |p, v| p.hold = v, cx),
+                Self::toggle_preference("modifier", prefs.hold, |p, v| p.hold = v, cx),
             ))
             .when(prefs.hold, |s| {
                 s.child(options(self.preference(
@@ -645,12 +586,7 @@ impl Preferences {
                     .children(rows),
             )
             .when(error, |s| {
-                s.child(
-                    div()
-                        .mt(px(8.))
-                        .text_color(rgb(0xe35448))
-                        .child(tr("shortcut-error")),
-                )
+                s.child(form::validation(tr("shortcut-error")).mt(px(8.)))
             })
     }
 
@@ -735,10 +671,7 @@ impl Preferences {
 
 impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
+        let dark = form::dark(window);
         let (background, text) = if dark {
             (0x252527, 0xf6f6f7)
         } else {

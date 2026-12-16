@@ -1,12 +1,12 @@
 use super::conflict::{Answer, Choice, Question};
 use crate::{
-    BLUE, INK, MUTED, ShelfWindow,
+    INK, MUTED, ShelfWindow,
     i18n::{rtl, tr},
-    icon, panel_size, target,
+    panel_size,
 };
 use gpui::{
-    AsyncWindowContext, Context, Div, FontWeight, KeyDownEvent, Role, Toggled, WeakEntity, Window,
-    div, prelude::*, px, rgb, rgba, size,
+    AsyncWindowContext, Context, Div, FontWeight, KeyDownEvent, WeakEntity, Window, div,
+    prelude::*, px, rgb, size,
 };
 
 pub(crate) struct Dialog {
@@ -74,37 +74,7 @@ impl Dialog {
 
     pub(crate) fn render(&self, cx: &Context<ShelfWindow>) -> Div {
         let checked = self.checked;
-        let checkbox = target("transfer-apply-all")
-            .debug_selector(|| "transfer-apply-all".to_owned())
-            .tab_index(0)
-            .focus_visible(|s| s.bg(rgba(0x1675e51c)))
-            .role(Role::CheckBox)
-            .aria_label(tr("transfer-apply-all"))
-            .aria_toggled(if checked {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
-            .cursor_pointer()
-            .flex()
-            .gap_2()
-            .items_center()
-            .when(rtl(), |row| row.flex_row_reverse())
-            .child(
-                div()
-                    .size(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.))
-                    .border_1()
-                    .border_color(rgba(0x00000045))
-                    .bg(rgb(if checked { BLUE } else { 0xffffff }))
-                    .when(checked, |el| {
-                        el.child(icon("M5 12l5 5L19 7", 14., 0xffffff))
-                    }),
-            )
-            .child(tr("transfer-apply-all"))
+        let checkbox = crate::ui::components::form::checkbox("transfer-apply-all", checked)
             .on_click(cx.listener(|view, _, _, cx| {
                 if let Some(dialog) = &mut view.transfer_dialog {
                     dialog.checked = !dialog.checked;

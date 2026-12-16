@@ -314,7 +314,7 @@ impl Model {
                     .child(muted(subtitle)),
             )
     }
-    pub(super) fn picker(&self, cx: &Context<Panel>) -> Div {
+    pub(super) fn input_list(&self, cx: &Context<Panel>) -> Div {
         let s = self.step();
         let mut prev = card().child(row().child(heading(tr("flow-prior"))));
         let mut originals = card().child(row().child(heading(tr("flow-originals"))));
