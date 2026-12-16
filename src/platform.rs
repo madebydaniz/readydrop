@@ -1,6 +1,6 @@
 pub(crate) mod identity;
 #[cfg(target_os = "linux")]
-pub(crate) mod linux;
+mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 #[cfg(windows)]
@@ -16,10 +16,24 @@ mod unix;
 #[cfg(local_model)]
 pub(crate) use native::naming::generate;
 pub(crate) use native::properties::open as properties;
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) use native::start_drag;
+#[cfg(all(unix, any(not(target_os = "macos"), test)))]
+pub(crate) use unix::copy_link;
 #[cfg(unix)]
-pub(crate) use unix::rename_new;
+pub(crate) use unix::{archive_attributes, rename_new};
 #[cfg(windows)]
-pub(crate) use windows::rename_new;
+pub(crate) use windows::files::{archive_attributes, copy_link, rename_new, reparse_point};
+#[cfg(target_os = "linux")]
+pub(crate) fn x11_drag(cx: &gpui::App) -> bool {
+    cx.compositor_name() == "X11"
+}
+#[cfg(target_os = "linux")]
+pub(crate) fn clipboard_request(cx: &gpui::App) -> Option<gpui::Task<Option<gpui::ExternalPaths>>> {
+    use gpui::AppContext;
+    (cx.compositor_name() == "Wayland")
+        .then(|| cx.background_spawn(async { linux::wayland_clipboard() }))
+}
 
 use gpui::{App, ClipboardEntry, ExternalPaths, PathPromptOptions, Window};
 use std::path::PathBuf;
@@ -68,7 +82,7 @@ pub(crate) fn choose_folder(
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn each(
+pub(crate) fn each_property_request(
     paths: &[PathBuf],
     mut invoke: impl FnMut(&std::path::Path) -> bool,
 ) -> Result<(), String> {
@@ -82,4 +96,16 @@ pub(crate) fn each(
     } else {
         Err(failures.join("\n"))
     }
+}
+
+pub(crate) fn trash_context() -> trash::TrashContext {
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        let mut context = trash::TrashContext::new();
+        context.set_delete_method(DeleteMethod::NsFileManager);
+        context
+    }
+    #[cfg(not(target_os = "macos"))]
+    trash::TrashContext::new()
 }

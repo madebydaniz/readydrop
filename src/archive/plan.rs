@@ -62,24 +62,6 @@ pub(super) struct Entry {
     pub modified: std::time::SystemTime,
     pub attributes: u32,
 }
-// 7-Zip stores ordinary Unix mode bits above the DOS attributes, flagged with 0x8000.
-#[cfg(unix)]
-fn attributes(meta: &fs::Metadata) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = meta.permissions().mode() & 0o777;
-    let (kind, dos) = if meta.is_dir() {
-        (0o040000, 0x10)
-    } else {
-        (0o100000, 0x20)
-    };
-    ((kind | mode) << 16) | 0x8000 | dos | u32::from(mode & 0o222 == 0)
-}
-#[cfg(windows)]
-fn attributes(meta: &fs::Metadata) -> u32 {
-    use std::os::windows::fs::MetadataExt;
-    // Read-only, hidden, system, directory and archive only.
-    meta.file_attributes() & 0x37
-}
 
 pub(super) struct Notice {
     pub name: String,
@@ -118,11 +100,8 @@ impl Plan {
 
 pub(super) fn supported(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x400 != 0 {
-            return false;
-        }
+    if crate::platform::reparse_point(meta) {
+        return false;
     }
     meta.is_file() || meta.is_dir()
 }
@@ -241,7 +220,7 @@ impl Walk<'_> {
             directory,
             bytes,
             modified: meta.modified().map_err(|e| problem(path, e))?,
-            attributes: attributes(&meta),
+            attributes: crate::platform::archive_attributes(&meta),
         });
         if directory {
             let entries = fs::read_dir(path).map_err(|e| problem(path, e))?;

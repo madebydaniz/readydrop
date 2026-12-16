@@ -3,8 +3,6 @@ pub(crate) mod menu;
 mod render;
 pub(crate) use render::MissingTooltip;
 mod actions;
-#[cfg(target_os = "linux")]
-use crate::linux;
 #[cfg(target_os = "macos")]
 use crate::macos;
 use crate::{
@@ -67,6 +65,7 @@ pub(crate) struct ShelfWindow {
     pub(crate) menu_open: bool,
     all_shelves: bool,
     pub(crate) outgoing: Option<Batch>,
+    pub(crate) drag_release: Option<gpui::Subscription>,
     pub(crate) transferring: bool,
     pub(crate) transfer_dialog: Option<transfer::Dialog>,
     grip: gpui::Entity<Grip>,
@@ -129,6 +128,7 @@ impl ShelfWindow {
             menu_open: false,
             all_shelves: false,
             outgoing: None,
+            drag_release: None,
             transferring: false,
             transfer_dialog: None,
             grip: cx.new(|cx| Grip::new(window, cx)),

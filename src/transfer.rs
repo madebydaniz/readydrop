@@ -93,41 +93,23 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
         element
             .cursor(CursorStyle::OpenHand)
             .on_drag(batch, |batch, offset, window, cx| {
-                #[cfg(target_os = "linux")]
-                if cx.compositor_name() == "X11" {
-                    let paths = batch.clone();
-                    window.defer(cx, move |window, cx| {
-                        cx.stop_active_drag(window);
-                        if let Some(paths) = paths.payload(window, cx)
-                            && let Err(error) = crate::linux::start_drag(&paths, window, cx)
-                        {
-                            super::warn(window, cx, "drag-failed", &error.to_string());
-                        }
-                    });
-                }
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux"))]
                 {
-                    let paths = batch.clone();
-                    window.defer(cx, move |window, cx| {
-                        cx.stop_active_drag(window);
-                        let Some(paths) = paths.payload(window, cx) else {
-                            return;
-                        };
-                        let files = paths
-                            .entries()
-                            .iter()
-                            .map(|(path, _)| path.clone())
-                            .collect();
-                        if let Err(err) = drag::start_drag(
-                            window,
-                            drag::DragItem::Files(files),
-                            drag::Image::Raw(Vec::new()),
-                            |_, _| {},
-                            drag::Options::default(),
-                        ) {
-                            super::warn(window, cx, "drag-failed", &err.to_string());
-                        }
-                    });
+                    #[cfg(windows)]
+                    let native = true;
+                    #[cfg(target_os = "linux")]
+                    let native = crate::platform::x11_drag(cx);
+                    if native {
+                        let paths = batch.clone();
+                        window.defer(cx, move |window, cx| {
+                            cx.stop_active_drag(window);
+                            if let Some(paths) = paths.payload(window, cx)
+                                && let Err(error) = crate::platform::start_drag(&paths, window, cx)
+                            {
+                                super::warn(window, cx, "drag-failed", &error.to_string());
+                            }
+                        });
+                    }
                 }
                 let preview = cx.new(|_| DragPreview {
                     paths: batch.clone(),
@@ -138,11 +120,10 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                 if let Some(owner) = window.root::<ShelfWindow>().flatten() {
                     owner.update(cx, |shelf, cx| {
                         shelf.outgoing = Some(batch.clone());
-                        cx.observe_release(&preview, |shelf, _, cx| {
+                        shelf.drag_release = Some(cx.observe_release(&preview, |shelf, _, cx| {
                             shelf.outgoing = None;
                             cx.notify();
-                        })
-                        .detach();
+                        }));
                         cx.notify();
                     });
                 }
@@ -155,7 +136,7 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
     #[cfg(not(windows))]
     source.external_drag_payload(|batch: &Batch, window, cx| {
         #[cfg(target_os = "linux")]
-        if cx.compositor_name() == "X11" {
+        if crate::platform::x11_drag(cx) {
             return None;
         }
         batch

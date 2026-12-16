@@ -27,14 +27,7 @@ impl Outcome {
 }
 
 pub(crate) fn run(sources: &[Source]) -> Outcome {
-    let context = trash::TrashContext::new();
-    #[cfg(target_os = "macos")]
-    let context = {
-        use trash::macos::{DeleteMethod, TrashContextExtMacos};
-        let mut native = context;
-        native.set_delete_method(DeleteMethod::NsFileManager);
-        native
-    };
+    let context = crate::platform::trash_context();
     recycle(sources, |path| {
         context.delete(path).map_err(|e| e.to_string())
     })

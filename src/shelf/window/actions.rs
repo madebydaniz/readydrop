@@ -147,8 +147,7 @@ impl ShelfWindow {
             ShelfAction::AppSettings => archive::ui::open_settings(cx),
             ShelfAction::Paste => {
                 #[cfg(target_os = "linux")]
-                if cx.compositor_name() == "Wayland" {
-                    let files = cx.background_spawn(async { linux::wayland_clipboard() });
+                if let Some(files) = crate::platform::clipboard_request(cx) {
                     cx.spawn_in(window, async move |this, cx| {
                         let paths = files.await;
                         let _ =

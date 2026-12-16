@@ -1,4 +1,4 @@
-use crate::platform::each;
+use crate::platform::each_property_request;
 use std::path::PathBuf;
 pub(crate) fn open(paths: &[PathBuf]) -> Result<(), String> {
     use windows::{
@@ -11,7 +11,7 @@ pub(crate) fn open(paths: &[PathBuf]) -> Result<(), String> {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
         .ok()
         .map_err(|e| e.to_string())?;
-    let result = each(paths, |path| {
+    let result = each_property_request(paths, |path| {
         let name = HSTRING::from(path.as_os_str());
         unsafe { SHObjectProperties(None, SHOP_FILEPATH, &name, PCWSTR::null()) }.as_bool()
     });

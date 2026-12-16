@@ -63,16 +63,12 @@ impl Original {
 fn copy_tree(source: &Path, dest: &Path, originals: &mut Option<Vec<Original>>) -> io::Result<()> {
     let (id, meta) = Identity::at(source)?;
     if meta.is_symlink() {
-        copy_link(source, dest)?;
+        crate::platform::copy_link(source, dest)?;
     } else if meta.is_dir() {
         #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-            // Never recurse into a junction and remove files outside the selected tree.
-            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-                return Err(io::ErrorKind::Unsupported.into());
-            }
+        // Never recurse into a junction and remove files outside the selected tree.
+        if crate::platform::reparse_point(&meta) {
+            return Err(io::ErrorKind::Unsupported.into());
         }
         fs::create_dir(dest)?;
         for entry in fs::read_dir(source)? {
@@ -96,22 +92,6 @@ fn copy_tree(source: &Path, dest: &Path, originals: &mut Option<Vec<Original>>) 
         });
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn copy_link(source: &Path, dest: &Path) -> io::Result<()> {
-    std::os::unix::fs::symlink(fs::read_link(source)?, dest)
-}
-
-#[cfg(windows)]
-fn copy_link(source: &Path, dest: &Path) -> io::Result<()> {
-    use std::os::windows::fs::{FileTypeExt, symlink_dir, symlink_file};
-    let target = fs::read_link(source)?;
-    if source.symlink_metadata()?.file_type().is_symlink_dir() {
-        symlink_dir(target, dest)
-    } else {
-        symlink_file(target, dest)
-    }
 }
 
 #[cfg(test)]

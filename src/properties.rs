@@ -45,7 +45,7 @@ mod tests {
     fn native_requests_continue_after_one_failure() {
         let paths = ["first", "second"].map(PathBuf::from);
         let mut calls = Vec::new();
-        let error = crate::platform::each(&paths, |path| {
+        let error = crate::platform::each_property_request(&paths, |path| {
             calls.push(path.to_owned());
             path == paths[1]
         });

@@ -4,8 +4,6 @@ mod grip;
 mod history;
 mod i18n;
 mod platform;
-#[cfg(target_os = "linux")]
-use platform::linux;
 #[cfg(target_os = "macos")]
 use platform::macos;
 use platform::{clipboard_files, identity};
@@ -27,6 +25,9 @@ use app::{close_panel, open_shelf, open_window};
 use settings::Settings;
 use shelf::{
     Shelf, Sort,
-    window::{MissingTooltip, ShelfAction, ShelfWindow, panel_size},
+    window::{MissingTooltip, ShelfWindow, panel_size},
 };
 use ui::{BLUE, INK, MUTED, PIN, icon, info_button, motion, target, warn};
+
+#[cfg(any(target_os = "macos", test))]
+use shelf::window::ShelfAction;

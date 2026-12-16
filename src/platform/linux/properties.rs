@@ -1,4 +1,4 @@
-use crate::platform::each;
+use crate::platform::each_property_request;
 use std::path::PathBuf;
 pub(crate) fn open(paths: &[PathBuf]) -> Result<(), String> {
     use gtk::{
@@ -8,7 +8,7 @@ pub(crate) fn open(paths: &[PathBuf]) -> Result<(), String> {
     const SERVICE: &str = "org.freedesktop.FileManager1";
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
         .map_err(|e| e.to_string())?;
-    each(paths, |path| {
+    each_property_request(paths, |path| {
         let Ok(uri) = glib::filename_to_uri(path, None) else {
             return false;
         };

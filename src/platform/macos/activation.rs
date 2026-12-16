@@ -64,7 +64,7 @@ pub(crate) fn install(cx: &mut App, activate: fn(&mut App)) {
                 cx.background_executor()
                     .timer(Duration::from_millis(25))
                     .await;
-                if NSEvent::pressedMouseButtons() & 1 == 0 {
+                if !super::primary_button_down() {
                     return;
                 }
                 if !files {

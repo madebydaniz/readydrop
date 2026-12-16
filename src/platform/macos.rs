@@ -222,6 +222,17 @@ impl Transition {
     }
 }
 
+pub(crate) fn visible(window: &Window) -> bool {
+    view(window).and_then(|view| view.window()).map_or_else(
+        || window.is_visible(),
+        |w| w.isVisible() && w.isOnActiveSpace(),
+    )
+}
+
+pub(crate) fn primary_button_down() -> bool {
+    objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,11 +252,4 @@ mod tests {
             NSPoint::new(-400., 22.)
         );
     }
-}
-
-pub(crate) fn visible(window: &Window) -> bool {
-    view(window).and_then(|view| view.window()).map_or_else(
-        || window.is_visible(),
-        |w| w.isVisible() && w.isOnActiveSpace(),
-    )
 }

@@ -1,5 +1,5 @@
 #[cfg(target_os = "macos")]
-pub use crate::macos::file_reference::Reference;
+pub use super::macos::file_reference::Reference;
 
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -40,17 +40,7 @@ impl Identity {
         #[cfg(unix)]
         let id = Self::from_meta(&meta);
         #[cfg(windows)]
-        let id = {
-            use std::os::windows::fs::OpenOptionsExt;
-            use windows::Win32::Storage::FileSystem::{
-                FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-            };
-            let file = File::options()
-                .access_mode(0)
-                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
-                .open(path)?;
-            Self::of(&file)?
-        };
+        let id = Self::of(&super::windows::files::open_entry(path)?)?;
         Ok((id, meta))
     }
 
@@ -60,20 +50,9 @@ impl Identity {
     }
     #[cfg(windows)]
     pub fn of(file: &File) -> io::Result<Self> {
-        use std::os::windows::io::AsRawHandle;
-        use windows::Win32::{
-            Foundation::HANDLE,
-            Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
-        };
-        let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
-            .map_err(io::Error::other)?;
-        let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
-        if index == 0 {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
+        let (volume, index) = super::windows::files::volume_index(file)?;
         Ok(Self {
-            volume: info.dwVolumeSerialNumber.into(),
+            volume,
             index,
             created: file.metadata()?.created().ok(),
         })

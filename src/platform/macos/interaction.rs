@@ -165,7 +165,7 @@ pub fn align_on_release<V: gpui::Render>(window: &Window, cx: &App) {
     let start = panel.frame();
     let id = window.window_handle().window_id();
     cx.spawn(async move |cx| {
-        while NSEvent::pressedMouseButtons() & 1 != 0 {
+        while super::primary_button_down() {
             cx.background_executor()
                 .timer(Duration::from_millis(32))
                 .await;
