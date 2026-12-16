@@ -5,6 +5,7 @@ use gpui::{
 
 pub(crate) mod batch_rename;
 mod conflict;
+pub(crate) use conflict::available_name;
 mod destination;
 mod dialog;
 #[cfg(any(not(target_os = "macos"), test))]

@@ -33,6 +33,8 @@ pub struct SavedShelf {
     pub settings: Settings,
     #[serde(default)]
     pub archive: crate::archive::Overrides,
+    #[serde(default, skip_serializing_if = "crate::flow::Defaults::empty")]
+    pub media: crate::flow::Defaults,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<crate::archive::Retry>,
     pub sort: Sort,

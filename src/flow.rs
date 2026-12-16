@@ -1,4 +1,12 @@
+mod job;
+mod plan;
+mod recipes;
+pub(crate) use recipes::Defaults;
 mod pdf;
+use plan::*;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
 mod pixels;
 #[cfg(test)]
 mod tests;
@@ -83,7 +91,7 @@ enum Fit {
     Cover,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-struct Options {
+pub(crate) struct Options {
     axis: Axis,
     limit: u32,
     upscale: bool,

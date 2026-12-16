@@ -49,6 +49,7 @@ pub(crate) struct ShelfWindow {
     pub(crate) shelf: Shelf,
     pub(crate) history_id: uuid::Uuid,
     pub(crate) archive: archive::Overrides,
+    pub(crate) media: crate::flow::Defaults,
     pub(crate) action_panel: Option<InlinePanel>,
     #[cfg(test)]
     pub(crate) move_requests: usize,
@@ -114,6 +115,7 @@ impl ShelfWindow {
             shelf: Shelf::default(),
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
+            media: Default::default(),
             action_panel: None,
             #[cfg(test)]
             move_requests: 0,
@@ -156,6 +158,7 @@ impl ShelfWindow {
     ) {
         self.history_id = saved.id;
         self.archive = saved.archive;
+        self.media = saved.media;
         self.retry = saved.retry;
         self.grid = saved.grid;
         self.shelf.add(&saved.paths);

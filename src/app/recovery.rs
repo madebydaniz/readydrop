@@ -38,6 +38,7 @@ impl SavedShelf {
             overrides: Some(view.overrides),
             settings: view.settings.clone(),
             archive: view.archive.clone(),
+            media: view.media.clone(),
             retry: view.retry.clone(),
             sort: view.shelf.sort,
             grid: view.grid,

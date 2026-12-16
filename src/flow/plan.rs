@@ -1,0 +1,282 @@
+use super::*;
+use crate::{identity::Identity, shelf::Source};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::Read,
+};
+
+pub(super) const CHANGED: &str = "flow-changed";
+pub(super) const READ: &str = "flow-read";
+pub(super) const MISSING: &str = "flow-missing";
+pub(super) const EMPTY: &str = "flow-empty";
+pub(super) const MAX_STEPS: usize = 16;
+const MAX_INPUT: u64 = 128 << 20;
+
+#[derive(Clone, PartialEq, Debug)]
+pub(super) struct Stamp {
+    pub identity: Identity,
+    pub hash: [u8; 32],
+}
+
+impl Stamp {
+    pub fn read(path: &Path, expected: Option<&Identity>) -> Result<(Self, Vec<u8>)> {
+        let (id, meta) = Identity::at(path).map_err(|_| READ)?;
+        if !meta.is_file() {
+            return Err(UNSUPPORTED);
+        }
+        if expected.is_some_and(|e| *e != id) {
+            return Err(CHANGED);
+        }
+        if meta.len() > MAX_INPUT {
+            return Err(LIMIT);
+        }
+        let f = File::open(path).map_err(|_| READ)?;
+        if Identity::of(&f).map_err(|_| READ)? != id {
+            return Err(CHANGED);
+        }
+        let mut data = Vec::new();
+        f.take(MAX_INPUT + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| READ)?;
+        if data.len() as u64 != meta.len() || Identity::at(path).map_err(|_| READ)?.0 != id {
+            return Err(CHANGED);
+        }
+        Ok((
+            Self {
+                identity: id,
+                hash: Sha256::digest(&data).into(),
+            },
+            data,
+        ))
+    }
+    pub fn checked(&self, path: &Path) -> Result<Vec<u8>> {
+        let (now, data) = Self::read(path, Some(&self.identity))?;
+        if now != *self {
+            return Err(CHANGED);
+        }
+        Ok(data)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(super) enum Input {
+    Shelf(Uuid),
+    Output { step: Uuid, item: Uuid },
+    Slot(Option<Uuid>, usize),
+}
+impl Input {
+    pub fn producer(self) -> Option<Uuid> {
+        match self {
+            Self::Output { step, .. } => Some(step),
+            Self::Shelf(_) => None,
+            Self::Slot(step, _) => step,
+        }
+    }
+}
+#[derive(Clone)]
+pub(super) struct Original {
+    pub key: Input,
+    pub path: PathBuf,
+    pub info: Result<(Stamp, Kind)>,
+}
+impl Original {
+    pub fn scan(source: Source) -> Self {
+        let path = source.path;
+        let info = if source.directory {
+            Err("flow-folder")
+        } else {
+            Stamp::read(&path, source.reference.identity().as_ref())
+                .and_then(|(stamp, data)| Ok((stamp, inspect(&data)?)))
+        };
+        Self {
+            key: Input::Shelf(Uuid::new_v4()),
+            path,
+            info,
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub(super) struct Step {
+    pub id: Uuid,
+    pub name: String,
+    pub tool: Tool,
+    pub options: Options,
+    pub inputs: Vec<Input>,
+}
+impl Step {
+    pub fn new(tool: Tool, options: Options) -> Self {
+        let name = match tool {
+            Resize => "Resized",
+            Convert => "Converted",
+            Strip => "Clean",
+            Compress => "Compressed",
+            Images => "Images",
+            Merge => "Merged",
+            Combine => "Document",
+            Optimize => "Optimized",
+        };
+        Self {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            tool,
+            options,
+            inputs: vec![],
+        }
+    }
+    pub fn validate(&self) -> Result<()> {
+        if self.name.trim().is_empty()
+            || self.name.len() > 160
+            || matches!(self.name.as_str(), "." | "..")
+            || !crate::transfer::batch_rename::valid(&self.name)
+        {
+            return Err("flow-invalid-name");
+        }
+        if self.inputs.is_empty() {
+            return Err(EMPTY);
+        }
+        if self.inputs.len() > 512 {
+            return Err(LIMIT);
+        }
+        if self.inputs.iter().collect::<HashSet<_>>().len() != self.inputs.len() {
+            return Err("flow-duplicate");
+        }
+        if self.tool == Resize && !(1..=16384).contains(&self.options.limit) {
+            return Err("flow-dimension");
+        }
+        if !(1..=100).contains(&self.options.quality) {
+            return Err("flow-quality-error");
+        }
+        if self.tool.document() && self.options.margin > 250 {
+            return Err("flow-margin-error");
+        }
+        Ok(())
+    }
+    fn output(&self, source: Option<&Item>, kind: Kind) -> Item {
+        let mut hash = Sha256::new();
+        hash.update([self.tool as u8]);
+        if let Some(input) = source {
+            match input.key {
+                Input::Shelf(id) => hash.update(id.as_bytes()),
+                Input::Output { step, item } => {
+                    hash.update(step.as_bytes());
+                    hash.update(item.as_bytes());
+                }
+                Input::Slot(..) => unreachable!(),
+            }
+        }
+        let item = Uuid::from_bytes(hash.finalize()[..16].try_into().unwrap());
+        let stem = if let Some(source) = source.filter(|_| self.inputs.len() > 1) {
+            let stem = Path::new(&source.name)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy();
+            format!("{} - {}", self.name, stem)
+        } else {
+            self.name.clone()
+        };
+        Item {
+            key: Input::Output {
+                step: self.id,
+                item,
+            },
+            name: format!("{}.{}", stem, kind.ext()),
+            kind,
+        }
+    }
+    fn outputs(&self, available: &HashMap<Input, Item>) -> Result<Vec<Item>> {
+        self.validate()?;
+        let items = self
+            .inputs
+            .iter()
+            .map(|k| {
+                available
+                    .get(k)
+                    .filter(|i| self.tool.accepts(i.kind))
+                    .ok_or(MISSING)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if self.tool.document() {
+            let pages = items.iter().map(|i| i.kind.pages()).sum();
+            if pages > 1000 {
+                return Err(LIMIT);
+            }
+            return Ok(vec![self.output(None, Kind::Pdf(pages))]);
+        }
+        let o = self.options;
+        items
+            .into_iter()
+            .map(|i| {
+                let kind = match (self.tool, i.kind) {
+                    (Resize, Kind::Image(f, w, h)) => {
+                        let (w, h) = pixels::dimensions(w, h, o)?;
+                        Kind::Image(f, w, h)
+                    }
+                    (Convert, Kind::Image(_, w, h)) => Kind::Image(o.format, w, h),
+                    _ => i.kind,
+                };
+                Ok(self.output(Some(i), kind))
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Item {
+    pub key: Input,
+    pub name: String,
+    pub kind: Kind,
+}
+#[derive(Clone, Default)]
+pub(super) struct Plan {
+    pub files: Vec<Original>,
+    pub steps: Vec<Step>,
+}
+impl Plan {
+    pub fn originals(&self) -> Vec<Item> {
+        self.files
+            .iter()
+            .filter_map(|f| {
+                Some(Item {
+                    key: f.key,
+                    name: f.path.file_name()?.to_string_lossy().into_owned(),
+                    kind: f.info.as_ref().ok()?.1,
+                })
+            })
+            .collect()
+    }
+    pub fn preview(&self) -> Vec<Result<Vec<Item>>> {
+        let mut available: HashMap<_, _> =
+            self.originals().into_iter().map(|f| (f.key, f)).collect();
+        let mut ids = HashSet::new();
+        self.steps
+            .iter()
+            .map(|s| {
+                if !ids.insert(s.id) {
+                    return Err(MISSING);
+                }
+                let rows = s.outputs(&available)?;
+                for row in &rows {
+                    available.insert(row.key, row.clone());
+                }
+                Ok(rows)
+            })
+            .collect()
+    }
+    pub fn choices(&self, at: usize) -> Vec<Item> {
+        let mut files = self.originals();
+        files.extend(self.preview().into_iter().take(at).flatten().flatten());
+        files
+    }
+    pub fn add(&mut self, tool: Tool, options: Options) {
+        let mut step = Step::new(tool, options);
+        let last = self.steps.last().map(|s| s.id);
+        step.inputs = self
+            .choices(self.steps.len())
+            .into_iter()
+            .filter(|i| i.key.producer() == last && tool.accepts(i.kind))
+            .map(|i| i.key)
+            .collect();
+        self.steps.push(step);
+    }
+}
