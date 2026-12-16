@@ -1,6 +1,7 @@
 mod job;
 mod plan;
 mod recipes;
+pub(crate) mod ui;
 pub(crate) use recipes::Defaults;
 mod pdf;
 use plan::*;

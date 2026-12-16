@@ -95,7 +95,7 @@ fn source(path: PathBuf) -> Original {
         reference: Default::default(),
     })
 }
-fn setup(dir: &Path) -> Plan {
+pub(super) fn setup(dir: &Path) -> Plan {
     let mut files = vec![];
     for (n, data) in [
         ("A.jpeg", png(10, 6, 24)),

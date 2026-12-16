@@ -112,8 +112,9 @@ impl Plan {
                     .into_iter()
                     .filter(|f| Merge.accepts(f.kind))
                     .map(|f| f.key);
+                let count = self.steps[1].inputs.len();
                 self.steps[1].inputs.extend(pdfs);
-                if self.steps[1].inputs.len() == 1 {
+                if self.steps[1].inputs.len() == count {
                     self.steps[1].inputs.push(Input::Slot(None, 0));
                 }
             }

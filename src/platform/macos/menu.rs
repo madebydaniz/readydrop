@@ -61,6 +61,10 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         return None;
     }
     let symbol = match key {
+        "flow-tools" => "wand.and.stars",
+        "flow-library" => "square.stack",
+        "flow-resize" | "flow-convert" | "flow-compress" | "flow-strip" => "photo",
+        "flow-images" | "flow-merge" | "flow-combine" | "flow-optimize" => "doc",
         "about" => "info.circle",
         "app-settings" => "gearshape",
         "quit" => "power",

@@ -178,6 +178,25 @@ impl Builder {
             place(ShelfAction::Trash, "menu-trash");
         }
         let nonempty = shelf.nonempty;
+        if nonempty {
+            let group = self.submenu(menu, "flow-tools");
+            for tool in crate::flow::Tool::ALL {
+                if tool == crate::flow::Tool::Images {
+                    separator(&group);
+                }
+                self.item(
+                    &group,
+                    tool.label(),
+                    Some(Command::Shelf(ShelfAction::Flow(Some(tool)))),
+                );
+            }
+            separator(&group);
+            self.item(
+                &group,
+                "flow-library",
+                Some(Command::Shelf(ShelfAction::Flow(None))),
+            );
+        }
         if nonempty && prefs.in_submenu("clear") {
             nested.push((ShelfAction::Clear, "clear"));
         }

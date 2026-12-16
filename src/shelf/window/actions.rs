@@ -6,6 +6,7 @@ pub(crate) enum ShelfAction {
     GetInfo,
     Trash,
     RenameFiles,
+    Flow(Option<crate::flow::Tool>),
     Archive,
     ArchiveSettings,
     #[cfg(not(target_os = "macos"))]
@@ -30,6 +31,7 @@ impl ShelfAction {
 
     pub(crate) fn icon_path(self) -> &'static str {
         match self {
+            Self::Flow(_) => "M4 20l-1-2L15 6l3 3L6 21zM12 9l3 3M5 3v6M2 6h6M19 13v6M16 16h6",
             Self::Archive | Self::ArchiveSettings => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
             #[cfg(not(target_os = "macos"))]
             Self::AppSettings => SLIDERS,
@@ -85,6 +87,7 @@ impl ShelfAction {
             actions.push((Self::GetInfo, "menu-info"));
             actions.push((Self::RenameFiles, "menu-rename-files"));
             actions.push((Self::Archive, "arc-create"));
+            actions.push((Self::Flow(None), "flow-tools"));
         }
         actions.push((Self::ArchiveSettings, "arc-shelf"));
         if !empty {
@@ -133,6 +136,7 @@ impl ShelfWindow {
                     }
                 }
             }
+            ShelfAction::Flow(tool) => crate::flow::ui::open(self, tool, window, cx),
             ShelfAction::Sort(sort) => {
                 #[cfg(target_os = "macos")]
                 {

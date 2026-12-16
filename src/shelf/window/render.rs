@@ -567,6 +567,13 @@ impl ShelfWindow {
                         )
                     }),
             )
+            .when(!self.shelf.items.is_empty(), |bar| {
+                bar.child(
+                    control("flow-library", ShelfAction::Flow(None).icon_path()).on_click(
+                        cx.listener(|s, _, w, cx| s.perform(ShelfAction::Flow(None), w, cx)),
+                    ),
+                )
+            })
             .child(popup_control("settings", SLIDERS, cx, Self::show_settings))
             .child(popup_control(
                 "sort-by",

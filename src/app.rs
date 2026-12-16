@@ -137,6 +137,7 @@ pub fn run() -> io::Result<()> {
     });
     app.run(move |cx| {
         archive::install(cx, dir.join("archives.json"));
+        crate::flow::ui::install(cx, dir.join("flows.json"));
         recovery::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         commands::install(cx);

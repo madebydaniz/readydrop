@@ -83,6 +83,7 @@ pub(super) struct Original {
 impl Original {
     pub fn scan(source: Source) -> Self {
         let path = source.path;
+        source.reference.remember(&path);
         let info = if source.directory {
             Err("flow-folder")
         } else {
