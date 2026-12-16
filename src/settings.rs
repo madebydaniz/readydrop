@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+pub(crate) mod interaction;
 use crate::{
     BLUE, INK, MUTED, ShelfWindow,
     i18n::{self, tr},

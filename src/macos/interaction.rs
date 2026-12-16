@@ -5,170 +5,17 @@ use std::{
     time::Duration,
 };
 
-use gpui::{App, ClipboardItem, Context, Window, prelude::*};
+pub(crate) use crate::settings::interaction::{BorderClick, FileClick, Interaction, Overrides};
+use gpui::{App, ClipboardItem, Window, prelude::*};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSWorkspace};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSURL};
-use serde::{Deserialize, Serialize};
 
-use super::{activation::Activation, view};
-use crate::{
-    ShelfWindow, Sort,
-    settings::{COLORS, Settings},
-};
-
-#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub enum FileClick {
-    #[default]
-    Reveal,
-    Open,
-    Preview,
-    None,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub enum BorderClick {
-    #[default]
-    Edge,
-    Corner,
-    None,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Interaction {
-    pub file: FileClick,
-    pub border: BorderClick,
-    pub sort: Sort,
-    pub smart_names: bool,
-    pub align: bool,
-    pub move_aside: bool,
-    pub auto_color: bool,
-    pub own_space: bool,
-    pub collapse: bool,
-    pub submenu: BTreeMap<String, bool>,
-}
-
-impl Default for Interaction {
-    fn default() -> Self {
-        Self {
-            file: FileClick::Reveal,
-            border: BorderClick::Edge,
-            sort: Sort::Added,
-            smart_names: true,
-            align: false,
-            move_aside: false,
-            auto_color: false,
-            own_space: false,
-            collapse: false,
-            submenu: BTreeMap::new(),
-        }
-    }
-}
-
-impl Interaction {
-    pub fn get(cx: &App) -> Option<&Self> {
-        cx.try_global::<Activation>().map(|a| &a.interaction)
-    }
-
-    pub fn in_submenu(&self, key: &str) -> bool {
-        self.submenu.get(key).copied().unwrap_or(matches!(
-            key,
-            "arc-create"
-                | "arc-shelf"
-                | "review"
-                | "copy-paths"
-                | "menu-text"
-                | "menu-rename-files"
-                | "menu-info"
-                | "menu-trash"
-        ))
-    }
-
-    pub fn apply_defaults(
-        &self,
-        shelf: &mut ShelfWindow,
-        window: &mut Window,
-        cx: &mut Context<ShelfWindow>,
-    ) {
-        shelf.shelf.sort = self.sort;
-        shelf.set_settings(
-            Settings {
-                color: self.color(cx),
-                own_space: self.own_space,
-                ..Default::default()
-            },
-            window,
-            cx,
-        );
-    }
-
-    fn color(&self, cx: &App) -> usize {
-        if !self.auto_color {
-            return 0;
-        }
-        let mut used = [0; COLORS.len()];
-        for handle in cx.windows() {
-            if let Some(other) = handle
-                .downcast::<ShelfWindow>()
-                .and_then(|h| h.read(cx).ok())
-            {
-                used[other.settings.color] += 1;
-            }
-        }
-        (1..COLORS.len())
-            .min_by_key(|&i| used[i])
-            .unwrap_or_default()
-    }
-
-    pub(super) fn refresh_open(&self, previous: &Self, language_changed: bool, cx: &mut App) {
-        let titles = language_changed || self.smart_names != previous.smart_names;
-        let sort = self.sort != previous.sort;
-        let color = self.auto_color != previous.auto_color;
-        let space = self.own_space != previous.own_space;
-        let collapse = self.collapse && !previous.collapse;
-        if !(titles || sort || color || space || collapse) {
-            return;
-        }
-        for handle in cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<ShelfWindow>())
-        {
-            let _ = handle.update(cx, |shelf, window, cx| {
-                if sort && !shelf.overrides.sort {
-                    shelf.shelf.sort_by(self.sort);
-                }
-                let mut settings = shelf.settings.clone();
-                if color && !shelf.overrides.color {
-                    settings.color = self.color(cx);
-                }
-                if space && !shelf.overrides.space {
-                    settings.own_space = self.own_space;
-                }
-                shelf.set_settings(settings, window, cx);
-                if titles && shelf.settings.name.is_empty() {
-                    shelf.refresh_title(window, cx);
-                }
-                if collapse
-                    && !window.is_window_active()
-                    && shelf.action_panel.is_none()
-                    && shelf.expanded
-                    && shelf.outgoing.is_none()
-                {
-                    shelf.toggle(window, cx);
-                }
-                cx.notify();
-            });
-        }
-    }
-}
-
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
-pub struct Overrides {
-    pub color: bool,
-    pub space: bool,
-    pub sort: bool,
-}
+#[cfg(test)]
+use super::activation::Activation;
+use super::view;
+use crate::ShelfWindow;
+#[cfg(test)]
+use crate::{Sort, settings::Settings};
 
 pub fn file_click(paths: Vec<PathBuf>, cx: &mut App) {
     let Some(prefs) = Interaction::get(cx) else {
@@ -516,7 +363,7 @@ mod tests {
     fn live_defaults_update_open_shelves_except_manual_choices(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         cx.update(|cx| {
-            crate::history::install(cx, dir.path().join("history.json"));
+            crate::app::recovery::install(cx, dir.path().join("history.json"));
             cx.set_global(Activation::default());
             crate::open_shelf(cx);
             crate::open_shelf(cx);
@@ -573,7 +420,7 @@ mod tests {
     fn language_changes_update_open_and_recent_shelves(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         cx.update(|cx| {
-            crate::history::install(cx, dir.path().join("history.json"));
+            crate::app::recovery::install(cx, dir.path().join("history.json"));
             cx.set_global(Activation::default());
             crate::open_shelf(cx);
             crate::open_shelf(cx);
@@ -602,7 +449,7 @@ mod tests {
                 assert_eq!(crate::i18n::rtl(), tag == "ar");
                 let title = crate::i18n::counted("file-count", 1);
                 assert_eq!(handle.read(cx).unwrap().title, title);
-                assert_eq!(crate::history::entries(cx)[0].title, title);
+                assert_eq!(crate::app::recovery::entries(cx)[0].title, title);
             }
         });
     }
@@ -611,7 +458,7 @@ mod tests {
     fn defaults_do_not_replace_restored_sort_color_space_or_manual_title(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         cx.update(|cx| {
-            crate::history::install(cx, dir.path().join("history.json"));
+            crate::app::recovery::install(cx, dir.path().join("history.json"));
             cx.set_global(Activation {
                 interaction: Interaction {
                     sort: Sort::Name,
@@ -653,7 +500,7 @@ mod tests {
         cx.update(|cx| {
             let prefs = &mut cx.global_mut::<Activation>().interaction;
             prefs.sort = Sort::Largest;
-            crate::history::reopen(0, cx);
+            crate::app::recovery::reopen(0, cx);
         });
         cx.run_until_parked();
         cx.update(|cx| {

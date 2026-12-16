@@ -130,7 +130,7 @@ impl Panel {
                         Self::restore_shelf(view, w, cx);
                     }
                 }
-                history::checkpoint(view, cx);
+                recovery::checkpoint(view, cx);
                 cx.notify();
             });
             if !result.errors.is_empty() {

@@ -8,7 +8,7 @@ use super::{
     writer::{Job, Staging},
     *,
 };
-use crate::{ShelfWindow, history, shelf::Source};
+use crate::{ShelfWindow, app::recovery, shelf::Source};
 pub(crate) use files::open_batch;
 use gpui::{
     Bounds, Context, FocusHandle, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*,
@@ -515,7 +515,7 @@ impl Panel {
         if let Some(owner) = self.owner {
             let _ = owner.update(cx, |view, _, cx| {
                 view.archive = self.shelf.clone();
-                history::checkpoint(view, cx);
+                recovery::checkpoint(view, cx);
                 cx.notify();
             });
         }
@@ -732,13 +732,14 @@ impl Panel {
                 let save = owner
                     .update(cx, |view, _, cx| {
                         view.retry = Some(retry);
-                        history::snapshot(view, cx)
+                        recovery::snapshot(view, cx)
                     })
                     .ok()
                     .flatten()
                     .ok_or_else(|| tr("history-error"))?;
                 // A later snapshot need not contain this job's retry data.
-                if save.await.map_err(|e| e.to_string())? != history::SaveOutcome::Committed {
+                if save.await.map_err(|e| e.to_string())? != crate::history::SaveOutcome::Committed
+                {
                     return Err(tr("history-error"));
                 }
                 cx.background_spawn(async move {
@@ -755,7 +756,7 @@ impl Panel {
                     Self::restore_shelf(view, w, cx);
                     show_in.present(output, view, w, cx);
                 }
-                history::checkpoint(view, cx);
+                recovery::checkpoint(view, cx);
                 cx.notify();
             });
             if let Err(e) = result {
@@ -828,7 +829,7 @@ fn writer_waits_for_a_committed_checkpoint(cx: &mut gpui::TestAppContext) {
     let parent = dir.path().join("state");
     let db = parent.join("history.json");
     fs::write(&input, "data").unwrap();
-    cx.update(|cx| history::install(cx, db.clone()));
+    cx.update(|cx| recovery::install(cx, db.clone()));
     let (owner, window) = cx.add_window_view(ShelfWindow::new);
     window.update(|w, cx| {
         owner.update(cx, |s, cx| {
@@ -873,7 +874,7 @@ fn writer_waits_for_a_committed_checkpoint(cx: &mut gpui::TestAppContext) {
     for superseded in [false, true] {
         if superseded {
             fs::remove_file(&parent).unwrap();
-            window.update(|_, cx| history::supersede_next_snapshot(cx));
+            window.update(|_, cx| recovery::supersede_next_snapshot(cx));
         }
         assert_eq!(attempt(window), 0);
         assert!(!output.exists());
@@ -1056,7 +1057,7 @@ fn inline_manual_password_and_result_shelves(cx: &mut gpui::TestAppContext) {
     fs::write(&input, "data").unwrap();
     cx.update(|cx| {
         install(cx, defaults.clone());
-        history::install(cx, history_path.clone());
+        recovery::install(cx, history_path.clone());
     });
     let (owner, window) = cx.add_window_view(ShelfWindow::new);
     window.update(|w, cx| {
@@ -1257,7 +1258,7 @@ fn shelf_panels_keep_app_defaults_read_only(cx: &mut gpui::TestAppContext) {
     std::fs::write(&file, "data").unwrap();
     cx.update(|cx| {
         install(cx, path.clone());
-        history::install(cx, dir.path().join("history.json"));
+        recovery::install(cx, dir.path().join("history.json"));
     });
     let owner = cx.add_window(ShelfWindow::new);
     owner.update(cx, |s, _, _| s.shelf.add(&[file])).unwrap();

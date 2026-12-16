@@ -1,8 +1,9 @@
+pub(crate) mod recovery;
 #[cfg(target_os = "linux")]
 use crate::linux;
 #[cfg(target_os = "macos")]
 use crate::macos;
-use crate::{ShelfWindow, archive, history, i18n, panel_size};
+use crate::{ShelfWindow, archive, i18n, panel_size};
 use gpui::{
     App, AppContext, ClipboardEntry, ExternalPaths, WindowBackgroundAppearance, WindowBounds,
     WindowKind, WindowOptions, prelude::*, px,
@@ -45,7 +46,7 @@ pub(crate) fn open_shelf(cx: &mut App) {
 
 pub(crate) fn open_window(
     cx: &mut App,
-    saved: Option<history::SavedShelf>,
+    saved: Option<crate::history::SavedShelf>,
     files: Option<ExternalPaths>,
     during_drag: bool,
 ) {
@@ -149,10 +150,10 @@ pub fn run() -> io::Result<()> {
     });
     app.run(move |cx| {
         archive::install(cx, dir.join("archives.json"));
-        history::install(cx, dir.join("history.json"));
+        recovery::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         macos::menu::install(cx);
-        let _recovered = history::recover(cx);
+        let _recovered = recovery::recover(cx);
         #[cfg(not(target_os = "macos"))]
         {
             if !_recovered {

@@ -14,7 +14,7 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSNumber, NSString, NSUserDefa
 use serde::{Deserialize, Serialize};
 
 use super::shortcuts::Shortcuts;
-use crate::{ShelfWindow, clipboard_files, history, i18n::tr, open_window};
+use crate::{ShelfWindow, app::recovery, clipboard_files, i18n::tr, open_window};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Sensitivity {
@@ -396,8 +396,8 @@ pub fn paste(cx: &mut App) {
             }
         }
         Destination::LastClosed => {
-            if let Some(saved) = history::entries(cx).first() {
-                history::present(saved.clone(), Some(files), cx);
+            if let Some(saved) = recovery::entries(cx).first() {
+                recovery::present(saved.clone(), Some(files), cx);
                 return;
             }
         }
@@ -488,7 +488,7 @@ mod tests {
             std::fs::write(path, "unchanged").unwrap();
         }
         cx.update(|cx| {
-            history::install(cx, dir.path().join("history.json"));
+            recovery::install(cx, dir.path().join("history.json"));
             cx.set_global(Activation {
                 clipboard: Destination::LastClosed,
                 ..Activation::default()
@@ -502,7 +502,7 @@ mod tests {
         panel.update(|window, _| window.remove_window());
         cx.run_until_parked();
         let id = cx.update(|cx| {
-            let id = history::entries(cx)[0].id;
+            let id = recovery::entries(cx)[0].id;
             cx.write_to_clipboard(ClipboardItem {
                 entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(
                     [paths[1].clone()].into_iter().collect(),
@@ -534,9 +534,9 @@ mod tests {
         });
         cx.run_until_parked();
         cx.update(|cx| {
-            assert_eq!(history::entries(cx).len(), 1);
-            assert_eq!(history::entries(cx)[0].id, id);
-            assert_eq!(history::entries(cx)[0].paths, paths);
+            assert_eq!(recovery::entries(cx).len(), 1);
+            assert_eq!(recovery::entries(cx)[0].id, id);
+            assert_eq!(recovery::entries(cx)[0].paths, paths);
         });
     }
 

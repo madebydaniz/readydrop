@@ -1,6 +1,7 @@
 use super::{Activation, Preferences, Sheet, divider, picker, pill, row, setting};
 use crate::{
-    Sort, history,
+    Sort,
+    app::recovery,
     i18n::{rtl, tr},
     macos::{
         activation,
@@ -250,8 +251,8 @@ impl Preferences {
     }
 
     pub(super) fn data(dark: bool, cx: &Context<Self>) -> Div {
-        let file = history::file(cx);
-        let count = history::entries(cx).len();
+        let file = recovery::file(cx);
+        let count = recovery::entries(cx).len();
         let size = file
             .and_then(|path| path.metadata().ok())
             .map(|m| file_size(m.len()))
@@ -282,7 +283,7 @@ impl Preferences {
                         cx.spawn(async move |this, cx| {
                             if matches!(answer.await, Ok(1)) {
                                 let _ = this.update(cx, |_, cx| {
-                                    history::clear(cx);
+                                    recovery::clear(cx);
                                     cx.notify();
                                 });
                             }

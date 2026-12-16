@@ -2,7 +2,7 @@ use super::{
     render::{button, card, label, ltr, small},
     *,
 };
-use crate::{ShelfAction, history, transfer::recycling};
+use crate::{ShelfAction, app::recovery, transfer::recycling};
 use gpui::{Div, FontWeight, div, rgb};
 
 pub(super) enum Sheet {
@@ -58,7 +58,7 @@ impl Panel {
                     view.watch_files(window, cx);
                 }
                 view.refresh_title(window, cx);
-                history::checkpoint(view, cx);
+                recovery::checkpoint(view, cx);
                 if result.errors.is_empty() {
                     Self::restore_shelf(view, window, cx);
                 }

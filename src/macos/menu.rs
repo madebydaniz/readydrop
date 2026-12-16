@@ -13,7 +13,7 @@ use objc2_foundation::{
     NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::{ShelfAction, ShelfWindow, history, i18n::tr, open_shelf};
+use crate::{ShelfAction, ShelfWindow, app::recovery, i18n::tr, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -243,8 +243,8 @@ pub fn install(cx: &mut App) {
     let history_target = menu_target(mtm, move |index| {
         app.spawn(async move |cx| {
             cx.update(|cx| match index {
-                0 => history::clear(cx),
-                _ => history::reopen(index - 1, cx),
+                0 => recovery::clear(cx),
+                _ => recovery::reopen(index - 1, cx),
             });
         })
         .detach();
@@ -330,7 +330,7 @@ pub(super) fn refresh_language(cx: &mut App) {
             item.setTitle(&NSString::from_str(&tr(key)));
         }
     }
-    history::refresh_language(cx);
+    recovery::refresh_language(cx);
     refresh_history(cx);
     cx.refresh_windows();
 }
@@ -385,7 +385,7 @@ pub fn refresh_history(cx: &App) {
     for _ in start..menu.indexOfItem(&status.about) {
         menu.removeItemAtIndex(start);
     }
-    let entries = history::entries(cx);
+    let entries = recovery::entries(cx);
     if entries.is_empty() {
         return;
     }
@@ -418,7 +418,7 @@ pub fn refresh_history(cx: &App) {
             }
             item
         };
-        if index < history::RECENT {
+        if index < recovery::RECENT {
             insert(&row());
         }
         all.addItem(&row());

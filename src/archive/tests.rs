@@ -727,7 +727,7 @@ fn native_credential_round_trip_in_an_isolated_account() {
 fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
     cx: &mut gpui::TestAppContext,
 ) {
-    use crate::{ShelfWindow, history};
+    use crate::{ShelfWindow, app::recovery};
     let dir = tempdir().unwrap();
     let db = dir.path().join("history.json");
     let prefs = dir.path().join("archives.json");
@@ -747,7 +747,7 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
     );
     let mut defaults = Defaults::load(prefs.clone());
     defaults.save(task.options.clone()).unwrap();
-    cx.update(|c| history::install(c, db.clone()));
+    cx.update(|c| recovery::install(c, db.clone()));
     let (view, panel) = cx.add_window_view(ShelfWindow::new);
     let id = panel.update(|w, c| {
         view.update(c, |s, c| {
@@ -765,7 +765,7 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
                 include: HashSet::from([input.clone()]),
                 partial: stage.partial.clone(),
             });
-            history::checkpoint(s, c);
+            recovery::checkpoint(s, c);
             s.history_id
         })
     });
@@ -790,8 +790,8 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
     panel.update(|w, _| w.remove_window());
     cx.run_until_parked();
     cx.update(|c| {
-        history::install(c, copy);
-        assert!(history::recover(c));
+        recovery::install(c, copy);
+        assert!(recovery::recover(c));
     });
     cx.run_until_parked();
     cx.update(|c| {
@@ -975,7 +975,7 @@ fn retry_preserves_native_path_units() {
 #[cfg(target_os = "linux")]
 #[gpui::test]
 fn native_paths_survive_retry_snapshot_and_write(cx: &mut gpui::TestAppContext) {
-    use crate::{ShelfWindow, history};
+    use crate::{ShelfWindow, app::recovery};
     let dir = tempdir().unwrap();
     let folder = dir.path().join(native_component());
     assert!(folder.to_str().is_none());
@@ -985,7 +985,7 @@ fn native_paths_survive_retry_snapshot_and_write(cx: &mut gpui::TestAppContext) 
     fs::write(&input, "data").unwrap();
     let stage = Staging::new(&output).unwrap();
     let db = dir.path().join("history.json");
-    cx.update(|c| history::install(c, db.clone()));
+    cx.update(|c| recovery::install(c, db.clone()));
     let (view, panel) = cx.add_window_view(ShelfWindow::new);
     panel.update(|_, c| {
         view.update(c, |s, c| {
@@ -998,11 +998,12 @@ fn native_paths_survive_retry_snapshot_and_write(cx: &mut gpui::TestAppContext) 
                 include: HashSet::from([input.clone()]),
                 partial: stage.partial.clone(),
             });
-            history::checkpoint(s, c);
+            recovery::checkpoint(s, c);
         })
     });
     panel.run_until_parked();
-    let saved: Vec<history::SavedShelf> = serde_json::from_slice(&fs::read(db).unwrap()).unwrap();
+    let saved: Vec<crate::history::SavedShelf> =
+        serde_json::from_slice(&fs::read(db).unwrap()).unwrap();
     let retry = saved[0].retry.as_ref().unwrap();
     assert_eq!(saved[0].paths[0], input);
     assert_eq!(retry.inputs[0].path, input);

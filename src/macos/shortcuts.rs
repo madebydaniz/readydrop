@@ -8,7 +8,7 @@ use objc2_foundation::MainThreadMarker;
 use serde::{Deserialize, Serialize};
 
 use super::activation::{self, Activation};
-use crate::{history, open_shelf};
+use crate::{app::recovery, open_shelf};
 
 pub const COMMANDS: [&str; 3] = ["new-shelf", "clipboard-shelf", "reopen-last"];
 
@@ -195,7 +195,7 @@ pub fn install(shortcuts: &mut Shortcuts, cx: &mut App) {
                 match index {
                     0 => open_shelf(cx),
                     1 => activation::paste(cx),
-                    2 => history::reopen(0, cx),
+                    2 => recovery::reopen(0, cx),
                     _ => {}
                 }
             });

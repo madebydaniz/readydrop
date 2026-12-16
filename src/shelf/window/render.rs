@@ -124,7 +124,7 @@ impl ShelfWindow {
             .children(rows)
             .when(!self.expanded, |el| {
                 el.children(self.pinned_shelves(cx))
-                    .when(!history::entries(cx).is_empty(), |s| {
+                    .when(!recovery::entries(cx).is_empty(), |s| {
                         s.child(self.history_menu(cx))
                     })
             });
@@ -146,11 +146,11 @@ impl ShelfWindow {
     }
 
     fn history_menu(&self, cx: &Context<Self>) -> Div {
-        let entries = history::entries(cx);
+        let entries = recovery::entries(cx);
         let limit = if self.all_shelves {
             entries.len()
         } else {
-            history::RECENT
+            recovery::RECENT
         };
         let row = |id: ElementId, label: String, path: &str| {
             target(id)
@@ -190,7 +190,7 @@ impl ShelfWindow {
                         row(("history", index).into(), entry.title.clone(), HISTORY).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.menu_open = false;
-                                cx.defer(move |cx| history::reopen(index, cx));
+                                cx.defer(move |cx| recovery::reopen(index, cx));
                                 cx.notify();
                             }),
                         )
@@ -208,7 +208,7 @@ impl ShelfWindow {
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.all_shelves {
-                        history::clear(cx);
+                        recovery::clear(cx);
                         this.menu_open = false;
                     } else {
                         this.all_shelves = true;

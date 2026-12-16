@@ -6,9 +6,10 @@ use crate::linux;
 #[cfg(target_os = "macos")]
 use crate::macos;
 use crate::{
-    Shelf, Sort, archive, clipboard_files, close_panel,
+    Shelf, Sort,
+    app::recovery,
+    archive, clipboard_files, close_panel,
     grip::Grip,
-    history,
     i18n::{counted, tr},
     preview::{blurred, stack},
     properties, settings,
@@ -68,8 +69,8 @@ pub(crate) struct ShelfWindow {
 
 impl ShelfWindow {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.on_release(history::closed).detach();
-        cx.observe_self(history::changed).detach();
+        cx.on_release(recovery::closed).detach();
+        cx.observe_self(recovery::changed).detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.observe_window_activation(window, |this, window, cx| {
@@ -131,7 +132,7 @@ impl ShelfWindow {
 
     pub(crate) fn restore(
         &mut self,
-        saved: history::SavedShelf,
+        saved: crate::history::SavedShelf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
