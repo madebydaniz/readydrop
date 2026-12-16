@@ -39,6 +39,7 @@ pub(crate) struct InlinePanel {
 }
 
 pub(crate) struct ShelfWindow {
+    _subscriptions: [gpui::Subscription; 3],
     pub(crate) shelf: Shelf,
     pub(crate) history_id: uuid::Uuid,
     pub(crate) archive: archive::Overrides,
@@ -74,11 +75,11 @@ pub(crate) struct ShelfWindow {
 
 impl ShelfWindow {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.on_release(recovery::closed).detach();
-        cx.observe_self(recovery::changed).detach();
+        let release = cx.on_release(recovery::closed);
+        let changes = cx.observe_self(recovery::changed);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        cx.observe_window_activation(window, |this, window, cx| {
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
             #[cfg(target_os = "macos")]
             if !window.is_window_active()
                 && this.action_panel.is_none()
@@ -98,9 +99,9 @@ impl ShelfWindow {
                 this.menu_open = false;
                 cx.notify();
             }
-        })
-        .detach();
+        });
         Self {
+            _subscriptions: [release, changes, activation],
             shelf: Shelf::default(),
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),

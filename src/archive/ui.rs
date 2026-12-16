@@ -122,6 +122,9 @@ pub(crate) struct ArchiveForm {
     show_in: ShowIn,
     contents: bool,
     vault_busy: bool,
+    scan: Option<gpui::Task<()>>,
+    picker: Option<gpui::Task<()>>,
+    subscriptions: Vec<gpui::Subscription>,
 }
 
 pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<ShelfWindow>) {
@@ -226,6 +229,9 @@ impl Panel {
                 show_in: ShowIn::default(),
                 contents: false,
                 vault_busy: false,
+                scan: None,
+                picker: None,
+                subscriptions: Vec::new(),
             },
             cx,
         )
@@ -292,34 +298,39 @@ impl Panel {
             panel.message = Some(tr("arc-interrupted"));
         }
         if mode == Mode::Create {
-            cx.observe(&entity, |this, shelf, cx| {
-                let overrides = &shelf.read(cx).archive;
-                if !this.use_app_defaults && this.shelf != *overrides && !this.busy() {
-                    this.shelf.clone_from(overrides);
-                    this.refresh_inherited(cx);
-                }
-            })
-            .detach();
+            panel
+                .subscriptions
+                .push(cx.observe(&entity, |this, shelf, cx| {
+                    let overrides = &shelf.read(cx).archive;
+                    if !this.use_app_defaults && this.shelf != *overrides && !this.busy() {
+                        this.shelf.clone_from(overrides);
+                        this.refresh_inherited(cx);
+                    }
+                }));
         }
         if mode == Mode::Shelf {
-            cx.observe_release_in(&entity, window, |this, _, w, cx| {
-                this.cancel_drag();
-                crate::close_panel(w, cx);
-            })
-            .detach();
+            panel
+                .subscriptions
+                .push(cx.observe_release_in(&entity, window, |this, _, w, cx| {
+                    this.cancel_drag();
+                    crate::close_panel(w, cx);
+                }));
             let weak = cx.weak_entity();
             window.on_window_should_close(cx, move |w, cx| {
                 let _ = weak.update(cx, |this, cx| this.close(w, cx));
                 false
             });
         }
-        cx.on_release(|this, _| this.progress.cancel()).detach();
-        cx.observe_global::<Defaults>(|this, cx| {
-            if !this.busy() {
-                this.refresh_inherited(cx);
-            }
-        })
-        .detach();
+        panel
+            .subscriptions
+            .push(cx.on_release(|this, _| this.progress.cancel()));
+        panel
+            .subscriptions
+            .push(cx.observe_global::<Defaults>(|this, cx| {
+                if !this.busy() {
+                    this.refresh_inherited(cx);
+                }
+            }));
         panel.prepare(cx);
         panel
     }
@@ -397,6 +408,7 @@ impl Panel {
     }
     fn prepare(&mut self, cx: &mut Context<Self>) {
         self.progress.cancel();
+        self.scan = None;
         self.version += 1;
         self.plan = None;
         self.detail = 0;
@@ -421,7 +433,7 @@ impl Panel {
         let output = self.output(&options);
         let version = self.version;
         self.phase = Phase::Preparing;
-        cx.spawn(async move |this, cx| {
+        self.scan = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(100))
                 .await;
@@ -461,8 +473,7 @@ impl Panel {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
@@ -579,6 +590,7 @@ impl Panel {
             }
             .map_err(storage_error)
         });
+        // A requested credential change must finish even after Preferences closes.
         cx.spawn(async move |this, cx| {
             let outcome = result.await;
             let _ = this.update(cx, |this, cx| {
@@ -681,6 +693,7 @@ impl Panel {
             };
             Ok::<_, String>((task, stage, retry))
         });
+        // Keep staging cleanup alive after the shelf signals cancellation on close.
         cx.spawn(async move |this, cx| {
             let result = async {
                 let (task, stage, retry) = init.await?;
@@ -745,7 +758,7 @@ impl Panel {
     }
     fn choose(&mut self, window: &Window, cx: &mut Context<Self>) {
         let response = crate::transfer::choose_folder(window, cx, "arc-destination");
-        cx.spawn(async move |this, cx| {
+        self.picker = Some(cx.spawn(async move |this, cx| {
             let result = response.await;
             let _ = this.update(cx, |s, cx| {
                 if s.busy() {
@@ -764,8 +777,7 @@ impl Panel {
                     }
                 }
             });
-        })
-        .detach();
+        }));
     }
 }
 
