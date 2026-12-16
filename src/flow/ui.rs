@@ -12,7 +12,16 @@ use job::{Job, Progress, Report};
 use recipes::Store;
 use std::sync::{Arc, atomic::Ordering::Relaxed};
 mod controls;
+mod present;
+mod quick;
 mod render;
+use quick::{Menu, Show};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Quick,
+    Flow,
+}
 
 impl gpui::Global for Store {}
 pub(crate) fn install(cx: &mut App, path: PathBuf) {
@@ -28,6 +37,9 @@ enum Field {
     Title,
 }
 impl FieldKey for Field {
+    fn numeric(self) -> bool {
+        matches!(self, Self::Pixels | Self::Quality)
+    }
     fn left_aligned(self) -> bool {
         true
     }
@@ -47,6 +59,10 @@ enum Screen {
 type Panel = TextForm<Model, Field>;
 struct Model {
     screen: Screen,
+    mode: Mode,
+    menu: Option<Menu>,
+    show: Show,
+    copy: bool,
     plan: Plan,
     fields: [Editor; 5],
     active: usize,
@@ -108,6 +124,10 @@ pub(crate) fn open(
         let panel = Panel::new(
             Model {
                 screen: Screen::Scan,
+                mode: Mode::Quick,
+                menu: None,
+                show: Show::Current,
+                copy: true,
                 plan: Plan::default(),
                 fields: Default::default(),
                 active: 0,
@@ -142,13 +162,20 @@ impl Model {
             .map(|s| s.library.defaults.effective(&self.shelf))
             .unwrap_or_else(|| self.shelf.clone())
     }
+    fn quick_resize(&self) -> bool {
+        self.mode == Mode::Quick && self.plan.steps.first().is_some_and(|s| s.tool == Resize)
+    }
     fn job(&self) -> Job {
         Job {
             plan: self.plan.clone(),
-            destination: job::Destination::Flow {
-                dir: self.dir.clone(),
-                keep: self.keep,
-                replace: self.replace,
+            destination: if self.quick_resize() {
+                job::Destination::QuickResize { copy: self.copy }
+            } else {
+                job::Destination::Flow {
+                    dir: self.dir.clone(),
+                    keep: self.keep,
+                    replace: self.replace,
+                }
             },
         }
     }
@@ -208,6 +235,15 @@ impl Fields<Field> for Panel {
 }
 impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
+        if self.quick_resize() && self.screen != Screen::Tools {
+            let height = match self.screen {
+                Screen::Edit => self.quick_height(),
+                Screen::Run => 180.,
+                Screen::Pick => (110. + self.plan.files.len() as f32 * 52.).clamp(210., 430.),
+                _ => 320.,
+            };
+            return gpui::size(px(if self.compact { 408. } else { 490. }), px(height));
+        }
         gpui::size(
             px(if self.compact { 408. } else { 546. }),
             px(if self.compact { 526. } else { 586. }),
@@ -219,6 +255,7 @@ impl Panel {
         self.scroll.set_offset(Default::default());
         self.note = None;
         self.screen = screen;
+        self.menu = None;
         cx.notify();
     }
     fn edit(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -244,17 +281,29 @@ impl Panel {
             return;
         }
         let o = self.defaults(cx).get(t);
+        let promote = self.mode == Mode::Quick && !self.plan.steps.is_empty();
+        if promote {
+            self.mode = Mode::Flow
+        }
         self.plan.add(t, o);
         self.more = false;
         self.edit(self.plan.steps.len() - 1, cx);
+        if promote {
+            self.note = Some("quick-flow-note")
+        }
     }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            cx.notify();
+            return;
+        }
         match self.screen {
             Screen::Run => {
                 self.progress.cancel.store(true, Relaxed);
                 cx.notify()
             }
             Screen::Tools if !self.plan.steps.is_empty() => self.edit(self.active, cx),
+            Screen::Pick if self.quick_resize() => self.go(Screen::Edit, cx),
             Screen::Change | Screen::Pick | Screen::Defaults | Screen::Save => {
                 self.edit(self.active, cx)
             }
@@ -315,14 +364,26 @@ impl Panel {
         self.progress = Arc::new(Progress::default());
         let p = self.progress.clone();
         self.go(Screen::Run, cx);
+        let previous = prior.len();
         let work = cx.background_spawn(async move { job.run(&p, &prior) });
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
             let report = work.await;
             let _ = this.update_in(cx, |s, w, cx| {
-                if let Some(view) = w.root::<ShelfWindow>().flatten()
-                    && !report.files.is_empty()
-                {
-                    view.update(cx, |v, cx| s.publish(v, &report, w, cx))
+                if let Some(view) = w.root::<ShelfWindow>().flatten() {
+                    if s.quick_resize() {
+                        let success = !report.cancelled && report.errors.is_empty();
+                        view.update(cx, |v, cx| {
+                            s.present(&report.files[previous.min(report.files.len())..], v, w, cx);
+                            if success {
+                                v.restore_shelf(w, cx);
+                            }
+                        });
+                        if success {
+                            return;
+                        }
+                    } else if !report.files.is_empty() {
+                        view.update(cx, |v, cx| s.publish(v, &report, w, cx))
+                    }
                 }
                 s.report = report;
                 s.go(Screen::Done, cx);

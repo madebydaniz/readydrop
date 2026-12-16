@@ -60,6 +60,7 @@ impl Panel {
                 library = library.child(entry(("recipe", i), name.clone()).on_click(cx.listener(
                     move |v, _, _, cx| {
                         if let Some(r) = cx.global::<Store>().library.recipes.get(&name) {
+                            v.mode = Mode::Flow;
                             v.plan.load(r);
                             v.fields[4] = name.clone().into();
                             v.edit(0, cx)
@@ -74,6 +75,7 @@ impl Panel {
         {
             library = library.child(entry(k, tr(k)).on_click(cx.listener(move |v, _, _, cx| {
                 let d = v.defaults(cx);
+                v.mode = Mode::Flow;
                 v.plan.example(i, &d);
                 v.edit(0, cx);
             })))
@@ -252,9 +254,11 @@ impl Panel {
                     tr("flow-errors"),
                     r.errors.len()
                 )))
-                .child(action("flow-edit", false, cx, |v, _, cx| {
-                    v.edit(v.active, cx)
-                })),
+                .when(!self.quick_resize(), |b| {
+                    b.child(action("flow-edit", false, cx, |v, _, cx| {
+                        v.edit(v.active, cx)
+                    }))
+                }),
         );
         if r.cancelled {
             body = body.child(error("flow-stopped"))
@@ -270,6 +274,9 @@ impl Panel {
                     .child(muted(format!("{}.  {}", i + 1, ltr(name.clone()))))
                     .child(error(key)),
             )
+        }
+        if self.quick_resize() {
+            return body;
         }
         for f in &r.files {
             let same = f.after >= f.before
@@ -327,6 +334,9 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.screen == Screen::Edit && self.quick_resize() {
+            return self.quick(w, cx);
+        }
         let title = match self.screen {
             Screen::Scan => "flow-scan",
             Screen::Run => "flow-working",
@@ -334,6 +344,7 @@ impl Render for Panel {
             Screen::Save => "flow-save-as",
             Screen::Defaults => "flow-defaults",
             Screen::Done => "flow-result",
+            Screen::Edit if self.mode == Mode::Quick => self.step().tool.label(),
             Screen::Edit => "flow-editor",
             Screen::Change => "flow-change",
             Screen::Tools if !self.plan.steps.is_empty() => "flow-add",

@@ -94,7 +94,11 @@ impl Model {
             .collect()
     }
     pub(super) fn visible_fields(&self) -> Vec<Field> {
-        let mut fields = vec![Field::Name];
+        let mut fields = if self.quick_resize() {
+            vec![]
+        } else {
+            vec![Field::Name]
+        };
         let t = self.step().tool;
         if t == Resize {
             fields.push(Field::Pixels)
@@ -385,7 +389,7 @@ impl Model {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .child(prev)
+            .when(!self.quick_resize(), |v| v.child(prev))
             .child(originals)
     }
 }

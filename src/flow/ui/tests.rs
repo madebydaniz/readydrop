@@ -34,8 +34,7 @@ fn explicit_selection_and_replacement_keep_original_and_skip_late_files(
         panel.update(cx, |v, cx| {
             assert_eq!(v.plan.files.len(), 2);
             assert_eq!(v.step().inputs.len(), 1);
-            v.dir = d.path().to_owned();
-            v.replace = true;
+            assert!(v.quick_resize() && v.copy && v.show == Show::Current);
             v.start(false, w, cx)
         });
     });
@@ -45,7 +44,13 @@ fn explicit_selection_and_replacement_keep_original_and_skip_late_files(
         assert_eq!(shelf.items.len(), 5);
         assert!(shelf.items.iter().any(|i| i.path == extra));
         let output = shelf.items.iter().find(|i| i.selected).unwrap();
-        assert_eq!(output.path, d.path().join("Resized.png"));
+        assert_eq!(output.path, d.path().join("A - Resized.png"));
+        assert_eq!(output.source().resolve().as_ref(), Some(&output.path));
+        assert_eq!(
+            output.source().checked_metadata().unwrap().len(),
+            original.len() as u64
+        );
+        assert_eq!(fs::read(&output.path).unwrap(), original);
         assert!(!shelf.items.iter().any(|i| i.path == paths[0]));
         assert_eq!(fs::read(&paths[0]).unwrap(), original);
     });
@@ -90,4 +95,119 @@ fn add_steps_before_running_and_reload_a_recipe_without_shelf_paths(cx: &mut gpu
         let output = shelf.items.iter().find(|i| i.selected).unwrap();
         assert_eq!(inspect(&fs::read(&output.path).unwrap()), Ok(Kind::Pdf(5)));
     });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn quick_controls_keep_selection_settings_and_promote_without_replacing(
+    cx: &mut gpui::TestAppContext,
+) {
+    let d = tempfile::tempdir().unwrap();
+    let plan = super::super::tests::setup(d.path());
+    let paths: Vec<_> = plan.files.into_iter().map(|f| f.path).collect();
+    cx.update(|cx| install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&paths);
+            v.perform(ShelfAction::Flow(Some(Resize)), w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    let step = w.update(|_, cx| panel.read(cx).step().id);
+    assert!(w.debug_bounds("flow-name").is_none());
+    assert!(w.debug_bounds("arc-destination").is_none());
+    assert!(w.debug_bounds("flow-upscale").is_none());
+    for key in [
+        "quick-axis",
+        "flow-width",
+        "quick-show",
+        "quick-new",
+        "quick-copy",
+        "quick-more",
+        "quick-more",
+        "quick-change",
+    ] {
+        form::click(w, key);
+    }
+    w.update(|_, cx| {
+        panel.update(cx, |p, _| {
+            p.step_mut().inputs.pop();
+        })
+    });
+    form::click(w, "flow-done");
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert!(p.quick_resize() && !p.copy && p.show == Show::New);
+        assert!(p.step().options.axis == Axis::Width);
+        assert_eq!(p.step().inputs.len(), 1);
+        assert_eq!(p.step().options.limit, 1280);
+        assert!(matches!(
+            p.job().destination,
+            job::Destination::QuickResize { copy: false }
+        ));
+    });
+    form::click(w, "quick-add");
+    form::click(w, "flow-images");
+    w.update(|_, cx| {
+        panel.update(cx, |v, cx| {
+            assert_eq!(v.plan.steps[0].id, step);
+            assert_eq!(v.plan.steps[0].inputs.len(), 1);
+            assert_eq!(v.step().inputs[0].producer(), Some(step));
+            assert!(v.plan.steps[0].options.axis == Axis::Width);
+            assert!(matches!(
+                v.job().destination,
+                job::Destination::Flow { replace: false, .. }
+            ));
+            v.plan.steps.pop();
+            v.edit(0, cx);
+            assert!(!v.quick_resize());
+        })
+    });
+}
+
+#[gpui::test]
+fn update_original_refreshes_both_shelves_and_drag(cx: &mut gpui::TestAppContext) {
+    let d = tempfile::tempdir().unwrap();
+    let path = super::super::tests::setup(d.path()).files[1].path.clone();
+    let (other, second) = cx.add_window_view(ShelfWindow::new);
+    second.update(|_, cx| {
+        other.update(cx, |v, _| {
+            v.shelf.add(std::slice::from_ref(&path));
+            v.shelf.items[0].reference.remember(&path);
+            v.shelf.items[0].selected = true;
+        })
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&path));
+            v.perform(ShelfAction::Flow(Some(Resize)), w, cx)
+        })
+    });
+    w.run_until_parked();
+    w.update(|w, cx| {
+        owner.read(cx).panel::<Panel>().update(cx, |v, cx| {
+            v.copy = false;
+            v.step_mut().options.limit = 4;
+            v.start(false, w, cx)
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        assert_eq!(
+            inspect(&fs::read(&path).unwrap()),
+            Ok(Kind::Image(Format::Png, 4, 3))
+        );
+        for shelf in [owner, other] {
+            let view = shelf.read(cx);
+            let item = &view.shelf.items[0];
+            assert!(item.selected && item.available());
+            assert_eq!(item.bytes, Some(fs::metadata(&path).unwrap().len()));
+            assert_eq!(view.shelf.batch()[0].resolve().as_ref(), Some(&path));
+            assert!(item.source().checked_metadata().is_ok());
+            assert!(view.action_panel.is_none());
+        }
+    })
 }
