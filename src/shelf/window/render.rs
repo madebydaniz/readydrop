@@ -1,0 +1,802 @@
+use super::*;
+use crate::{i18n, open_shelf, preview, shelf};
+use gpui::{Animation, ElementId};
+fn control(label: &'static str, path: &str) -> Stateful<Div> {
+    target(label)
+        .aria_label(tr(label))
+        .size(px(32.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .bg(rgba(0x00000015))
+        .hover(|s| s.bg(rgba(0x00000025)))
+        .active(|s| s.bg(rgba(0x00000033)))
+        .child(icon(path, 17., INK))
+}
+
+fn popup_control(
+    label: &'static str,
+    path: &str,
+    cx: &Context<ShelfWindow>,
+    open: fn(&mut ShelfWindow, Bounds<Pixels>, &Window, &mut Context<ShelfWindow>),
+) -> Div {
+    let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
+    let anchor = bounds.clone();
+    div()
+        .flex_none()
+        .on_children_prepainted(move |children, _, _| anchor.set(children[0]))
+        .child(
+            control(label, path).on_click(
+                cx.listener(move |this, _, window, cx| open(this, bounds.get(), window, cx)),
+            ),
+        )
+}
+
+pub(crate) struct MissingTooltip;
+
+impl Render for MissingTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded(px(7.))
+            .shadow_md()
+            .px_2()
+            .py_1()
+            .bg(rgb(INK))
+            .text_color(rgb(0xffffff))
+            .text_size(px(12.))
+            .child(tr("missing"))
+    }
+}
+
+impl ShelfWindow {
+    fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if macos::menu::popup(self, _button, _window, cx) {
+            return;
+        }
+        self.all_shelves = false;
+        self.menu_open = !self.menu_open;
+        cx.notify();
+    }
+
+    fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
+        let choices = ShelfAction::menu(self.shelf.items.is_empty(), self.expanded);
+        let can_transfer = self.can_transfer();
+        let available = self.shelf.items.iter().any(Item::available);
+        let has_files = self.shelf.available_files().next().is_some();
+        let rows = choices
+            .into_iter()
+            .filter(move |(action, _)| match action {
+                ShelfAction::CopyText => has_files,
+                ShelfAction::GetInfo => available,
+                ShelfAction::Transfer(_) | ShelfAction::RenameFiles | ShelfAction::Trash => {
+                    can_transfer
+                }
+                _ => true,
+            })
+            .map(|(action, label)| {
+                let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);
+                target(label)
+                    .debug_selector(move || label.to_owned())
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .when(i18n::rtl(), |row| row.flex_row_reverse())
+                    .h(px(30.))
+                    .px_2()
+                    .rounded(px(8.))
+                    .hover(|s| s.bg(rgba(0x00000012)))
+                    .gap_2()
+                    .child(icon(action.icon_path(), 15., MUTED))
+                    .child(div().min_w_0().flex_1().truncate().child(tr(label)))
+                    .when(checked, |s| s.child(icon("M5 12l5 5L20 6", 14., BLUE)))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.perform(action, window, cx)),
+                    )
+            });
+        let menu = target("actions")
+            .absolute()
+            .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
+            .when(!self.expanded || !i18n::rtl(), |s| s.right(px(7.)))
+            .w(px(if self.expanded { 250. } else { 184. }))
+            .p_1()
+            .rounded(px(13.))
+            .bg(rgb(0xffffff))
+            .shadow_lg()
+            .border_1()
+            .border_color(rgba(0x00000014))
+            .when(self.expanded, |el| {
+                el.child(
+                    div()
+                        .px(px(28.))
+                        .when(i18n::rtl(), |s| s.text_right())
+                        .py_1()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(MUTED))
+                        .child(tr("sort-by")),
+                )
+            })
+            .max_h(px(if self.expanded { 254. } else { 150. }))
+            .overflow_y_scroll()
+            .children(rows)
+            .when(!self.expanded, |el| {
+                el.children(self.pinned_shelves(cx))
+                    .when(!history::entries(cx).is_empty(), |s| {
+                        s.child(self.history_menu(cx))
+                    })
+            });
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.menu_open = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child(menu.with_animation("menu", motion(120), |el, t| {
+                el.opacity(t).top(px(37. + 4. * t))
+            }))
+    }
+
+    fn history_menu(&self, cx: &Context<Self>) -> Div {
+        let entries = history::entries(cx);
+        let limit = if self.all_shelves {
+            entries.len()
+        } else {
+            history::RECENT
+        };
+        let row = |id: ElementId, label: String, path: &str| {
+            target(id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .px_2()
+                .py_1()
+                .rounded(px(8.))
+                .hover(|s| s.bg(rgba(0x00000012)))
+                .child(icon(path, 15., MUTED))
+                .child(div().min_w_0().truncate().child(label))
+        };
+        div()
+            .border_t_1()
+            .border_color(rgba(0x00000016))
+            .when(i18n::rtl(), |s| s.text_right())
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .child(tr(if self.all_shelves {
+                        "all-shelves"
+                    } else {
+                        "recent-shelves"
+                    })),
+            )
+            .children(
+                entries
+                    .iter()
+                    .take(limit)
+                    .enumerate()
+                    .map(|(index, entry)| {
+                        row(("history", index).into(), entry.title.clone(), HISTORY).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.menu_open = false;
+                                cx.defer(move |cx| history::reopen(index, cx));
+                                cx.notify();
+                            }),
+                        )
+                    }),
+            )
+            .child(
+                row(
+                    "history-more".into(),
+                    tr(if self.all_shelves {
+                        "clear-history"
+                    } else {
+                        "all-shelves"
+                    }),
+                    if self.all_shelves { TRASH } else { STACK },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.all_shelves {
+                        history::clear(cx);
+                        this.menu_open = false;
+                    } else {
+                        this.all_shelves = true;
+                    }
+                    cx.notify();
+                })),
+            )
+    }
+
+    fn compact(&self, cx: &Context<Self>) -> Div {
+        let items = &self.shelf.items;
+        let panel = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(self.grip.clone())
+            .when(self.settings.pinned, |s| {
+                s.child(div().absolute().top(px(18.)).child(icon(PIN, 14., MUTED)))
+            })
+            .child(
+                control("close-shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
+                    .absolute()
+                    .left(px(7.))
+                    .top(px(7.))
+                    .on_click(|_, window, cx| close_panel(window, cx)),
+            );
+
+        if let Some(item) = items
+            .iter()
+            .rev()
+            .find(|i| i.available())
+            .or_else(|| items.last())
+        {
+            let panel = panel
+                .when(self.retry.is_some() && self.running.is_none(), |s| {
+                    s.child(
+                        target("retry-archive")
+                            .absolute()
+                            .top(px(13.))
+                            .px_2()
+                            .py_1()
+                            .rounded_full()
+                            .bg(rgb(BLUE))
+                            .text_color(rgb(0xffffff))
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .child(tr("arc-retry"))
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                archive::ui::open(window, false, true, cx)
+                            })),
+                    )
+                })
+                .child(
+                    popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
+                        .absolute()
+                        .right(px(7.))
+                        .top(px(7.)),
+                );
+            if self.outgoing.is_some() {
+                return panel.child(div().absolute().top(px(50.)).child(blurred(item, 86.)));
+            }
+            let pill = target("review")
+                .absolute()
+                .bottom(px(9.))
+                .max_w(px(174.))
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .px(px(10.))
+                .h(px(28.))
+                .font_weight(FontWeight::MEDIUM)
+                .hover(|s| s.bg(rgba(0x00000022)));
+
+            panel
+                .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
+                .child(
+                    pill.aria_label(tr("review"))
+                        .bg(rgba(0x00000016))
+                        .gap(px(2.))
+                        .text_size(px(12.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_ellipsis_middle()
+                                .child(self.title.clone()),
+                        )
+                        .when(i18n::rtl(), |row| row.flex_row_reverse())
+                        .child(icon(if i18n::rtl() { LEFT } else { RIGHT }, 12., MUTED))
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
+                )
+        } else {
+            #[cfg(not(target_os = "macos"))]
+            let panel = panel.child(
+                popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
+                    .absolute()
+                    .right(px(7.))
+                    .top(px(7.)),
+            );
+            panel.child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgba(0x2424297a))
+                    .max_w(px(174.))
+                    .text_center()
+                    .line_height(px(19.))
+                    .child(tr("drop-files")),
+            )
+        }
+    }
+
+    fn entry(&self, index: usize, item: &Item, batch: &Batch, cx: &Context<Self>) -> Stateful<Div> {
+        let dragging = self
+            .outgoing
+            .as_ref()
+            .is_some_and(|paths| paths.contains(&item.path));
+        let side = if self.grid { 54. } else { 34. };
+        let missing = item.availability == shelf::Availability::Unavailable;
+        let row = target(("item", index))
+            .when(missing, |row| {
+                row.opacity(0.52)
+                    .tooltip(|_, cx| cx.new(|_| MissingTooltip).into())
+            })
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded(px(10.))
+            .p_2()
+            .when(self.grid, |s| {
+                s.flex_col().w(px(94.)).h(px(96.)).justify_center()
+            })
+            .when(!self.grid, |s| {
+                s.w_full()
+                    .h(px(49.))
+                    .when(i18n::rtl(), |row| row.flex_row_reverse())
+            })
+            .when(item.selected, |s| s.bg(rgba(0x297ff62b)))
+            .when(!item.selected, |s| s.hover(|s| s.bg(rgba(0x3049660f))))
+            .child(
+                div()
+                    .w(px(side))
+                    .flex()
+                    .justify_center()
+                    .child(if dragging {
+                        blurred(item, side)
+                    } else {
+                        preview::item_preview(item, side)
+                    }),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w_full()
+                    .when(dragging, |s| s.invisible())
+                    .when(!self.grid, |s| {
+                        s.flex_1().when(i18n::rtl(), |s| s.text_right())
+                    })
+                    .child(
+                        div()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .when(missing, |s| s.line_through())
+                            .child(item.name()),
+                    )
+                    .when(!self.grid, |s| {
+                        s.child(
+                            div()
+                                .truncate()
+                                .text_ellipsis_start()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child(
+                                    item.path
+                                        .parent()
+                                        .unwrap_or(&item.path)
+                                        .display()
+                                        .to_string(),
+                                ),
+                        )
+                    }),
+            )
+            .when(!self.grid && !dragging, |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.))
+                        .text_color(rgb(MUTED))
+                        .child(if item.available() {
+                            item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))
+                        } else {
+                            "—".into()
+                        }),
+                )
+            })
+            .when(item.selected && !self.grid, |s| {
+                s.child(
+                    div()
+                        .text_color(rgb(BLUE))
+                        .child(icon("m5 12 4 4L19 6", 18., BLUE)),
+                )
+            })
+            .on_click(cx.listener(move |this, _event: &gpui::ClickEvent, _, cx| {
+                let Some(item) = this.shelf.items.get_mut(index) else {
+                    return;
+                };
+                item.selected = !item.selected;
+                #[cfg(target_os = "macos")]
+                if _event.click_count() == 2 && item.available() {
+                    macos::interaction::file_click(vec![item.path.clone()], cx);
+                }
+                cx.notify();
+            }));
+        if !item.available() {
+            return row.cursor_pointer();
+        }
+        let paths = if item.selected {
+            batch.clone()
+        } else {
+            Batch::new(vec![item.source()])
+        };
+        draggable(row, paths)
+    }
+
+    fn expanded(&self, cx: &Context<Self>) -> Div {
+        let selected = self.shelf.selection_count();
+        let count = self.shelf.items.len();
+        let batch = Batch::new(self.shelf.batch());
+        let available = batch.len();
+        let modes = div()
+            .flex()
+            .rounded_full()
+            .p(px(2.))
+            .bg(rgba(0x00000012))
+            .children(
+                [
+                    (true, "grid", GRID),
+                    (false, "list", "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"),
+                ]
+                .map(|(grid, label, path)| {
+                    let active = self.grid == grid;
+                    target(label)
+                        .aria_label(tr(label))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(32.))
+                        .h(px(26.))
+                        .rounded_full()
+                        .when(active, |s| s.bg(rgb(0xffffff)).shadow_sm())
+                        .when(!active, |s| s.hover(|s| s.bg(rgba(0x0000000e))))
+                        .child(icon(path, 15., if active { INK } else { MUTED }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.grid = grid;
+                            cx.notify();
+                        }))
+                }),
+            );
+        let mut subtitle = Vec::new();
+        if self.title != self.shelf.default_name() {
+            subtitle.push(counted("item-count", count));
+        }
+        if let Some(size) = self.shelf.total_size() {
+            subtitle.push(file_size(size));
+        }
+        let header = div()
+            .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
+            .items_center()
+            .gap_2()
+            .child(
+                control("collapse", if i18n::rtl() { RIGHT } else { LEFT })
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when(i18n::rtl(), |s| s.text_right())
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(14.))
+                            .child(self.title.clone()),
+                    )
+                    .when(!subtitle.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child(subtitle.join(" · ")),
+                        )
+                    }),
+            )
+            .child(popup_control("settings", SLIDERS, cx, Self::show_settings))
+            .child(popup_control(
+                "sort-by",
+                "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
+                cx,
+                Self::show_menu,
+            ))
+            .child(modes);
+        let entries = div()
+            .id(if self.grid { "grid" } else { "list" })
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .when(self.grid, |s| s.flex_wrap())
+                    .when(!self.grid, |s| s.flex_col())
+                    .children(
+                        self.shelf
+                            .items
+                            .iter()
+                            .enumerate()
+                            .map(|(index, item)| self.entry(index, item, &batch, cx)),
+                    ),
+            );
+        let export = target("export")
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .bg(rgba(0x00000012))
+            .hover(|s| s.bg(rgba(0x00000021)))
+            .text_color(rgb(INK))
+            .child(icon(
+                "M14 5h5v5M19 5 9 15M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4",
+                15.,
+                INK,
+            ))
+            .when(available == 0, |s| s.opacity(0.45))
+            .child(if available == 0 {
+                tr("missing")
+            } else if selected == 0 && available < count {
+                format!("{} ({available})", tr("drag-files"))
+            } else if selected == 0 {
+                tr("drag-all")
+            } else {
+                counted("drag-selected", available)
+            });
+        let footer = div()
+            .flex()
+            .when(i18n::rtl(), |row| row.flex_row_reverse())
+            .items_center()
+            .justify_between()
+            .pt_2()
+            .border_t_1()
+            .border_color(rgba(0x31496225))
+            .child(
+                target("remove")
+                    .cursor_pointer()
+                    .text_color(rgb(MUTED))
+                    .hover(|s| s.text_color(rgb(0xc03735)))
+                    .child(tr(if selected == 0 {
+                        "clear"
+                    } else {
+                        "remove-selected"
+                    }))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if selected == 0 {
+                            this.shelf.items.clear();
+                        } else {
+                            this.shelf.remove_selection();
+                        }
+                        this.refresh_title(window, cx);
+                        if this.shelf.items.is_empty() {
+                            this.toggle(window, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(draggable(export, batch));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p(px(10.))
+            .child(header)
+            .child(entries)
+            .child(footer)
+    }
+
+    fn content(&mut self, previous: Option<f32>, cx: &Context<Self>) -> impl IntoElement {
+        let expanded = if previous.is_some() && !self.shelf.items.is_empty() {
+            !self.expanded
+        } else {
+            self.expanded
+        };
+        let content = if expanded {
+            self.expanded(cx)
+        } else {
+            self.compact(cx)
+        };
+        content
+            .when_some(previous, |s, _| {
+                let size = panel_size(expanded);
+                s.flex_none().w(size.width - px(2.)).h(size.height - px(2.))
+            })
+            .with_animation(
+                if expanded { "expand" } else { "compact" },
+                motion(170),
+                move |el, t| el.opacity(previous.unwrap_or(t)),
+            )
+    }
+
+    fn begin_move(
+        &mut self,
+        _event: &gpui::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        if let Some(prefs) = macos::interaction::Interaction::get(cx) {
+            if self.action_panel.is_none() && _event.click_count == 2 {
+                let body = Bounds::new(Default::default(), window.viewport_size()).inset(px(12.));
+                if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position)
+                {
+                    self.perform(ShelfAction::Reveal, window, cx);
+                } else {
+                    macos::interaction::move_to(window, cx, prefs.border, &mut self.transition);
+                }
+                return;
+            }
+            if prefs.align && !_event.modifiers.platform {
+                macos::interaction::align_on_release(window, cx);
+            }
+        }
+        if self.action_panel.is_none() && !self.expanded {
+            self.grip.update(cx, Grip::press);
+        }
+        #[cfg(not(test))]
+        window.start_window_move();
+        #[cfg(test)]
+        {
+            // GPUI's test window does not implement start_window_move.
+            let _ = window;
+            self.move_requests += 1;
+        }
+    }
+}
+
+impl Render for ShelfWindow {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        let previous = macos::Transition::previous_opacity(&mut self.transition, _window, cx);
+        #[cfg(not(target_os = "macos"))]
+        let previous: Option<f32> = None;
+        let surface = div()
+            .size_full()
+            .rounded(px(RADIUS))
+            .overflow_hidden()
+            .border_1()
+            .border_color(rgba(0x0000002a))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
+        if let Some(panel) = &self.action_panel {
+            return surface.id("action-shelf").child(panel.clone());
+        }
+        if let Some(dialog) = &self.transfer_dialog {
+            return surface
+                .id("transfer-shelf")
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(transfer::Dialog::key))
+                .child(dialog.render(cx));
+        }
+        surface
+            .id("shelf")
+            .track_focus(&self.focus)
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(PANEL))
+            .when_some(self.settings.accent(), |el, color| {
+                el.border_color(rgb(color)).bg(rgba((color << 8) | 0x40))
+            })
+            .text_color(rgb(INK))
+            .text_size(px(13.))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                this.grip.update(cx, |grip, cx| grip.hover(*hovered, cx));
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.grip.update(cx, Grip::release);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.grip.update(cx, Grip::release);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    if !this.expanded {
+                        this.show_menu(Bounds::new(event.position, Size::default()), window, cx);
+                    }
+                }),
+            )
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                if this.editor.is_some() {
+                    this.edit_settings(key, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key.key == "escape" {
+                    if this.menu_open {
+                        this.menu_open = false;
+                        cx.notify();
+                    } else if this.expanded {
+                        this.toggle(window, cx);
+                    }
+                } else if key.modifiers.number_of_modifiers() == 1
+                    && (key.modifiers.platform || key.modifiers.control)
+                {
+                    #[cfg(target_os = "macos")]
+                    if key.modifiers.platform && macos::menu::dispatch_shortcut(&key.key, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    match key.key.as_str() {
+                        "v" => this.perform(ShelfAction::Paste, window, cx),
+                        "n" => cx.defer(open_shelf),
+                        #[cfg(not(target_os = "macos"))]
+                        "," => archive::ui::open_settings(cx),
+                        "w" => close_panel(window, cx),
+                        "q" if key.modifiers.platform => cx.quit(),
+                        _ => {}
+                    }
+                }
+            }))
+            .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(rgb(BLUE)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                #[cfg(target_os = "macos")]
+                let first = this.shelf.items.is_empty();
+                this.collect(paths.paths(), window, cx);
+                #[cfg(target_os = "macos")]
+                if first
+                    && !this.shelf.items.is_empty()
+                    && macos::interaction::Interaction::get(cx).is_some_and(|p| p.move_aside)
+                {
+                    macos::interaction::move_to(
+                        window,
+                        cx,
+                        macos::interaction::BorderClick::Corner,
+                        &mut this.transition,
+                    );
+                }
+            }))
+            .child(self.content(previous, cx))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(RADIUS - 1.))
+                    .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(rgb(BLUE))),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(RADIUS - 1.))
+                    .border_2()
+                    .border_color(rgb(BLUE))
+                    .with_animation(
+                        "opening",
+                        Animation::new(Duration::from_millis(780)),
+                        |el, t| el.opacity(0.68 * ((1. - t) * 3.).min(1.)),
+                    ),
+            )
+            .when(self.menu_open, |el| el.child(self.menu(cx)))
+            .when_some(self.editor.as_ref(), |el, editor| {
+                el.child(editor.panel(cx))
+            })
+    }
+}

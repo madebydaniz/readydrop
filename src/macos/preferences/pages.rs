@@ -1,12 +1,14 @@
 use super::{Activation, Preferences, Sheet, divider, picker, pill, row, setting};
 use crate::{
-    HISTORY, SLIDERS, STACK, Sort, file_size, history,
+    Sort, history,
     i18n::{rtl, tr},
     macos::{
         activation,
         interaction::{BorderClick, FileClick},
         login,
     },
+    shelf::file_size,
+    ui,
 };
 use gpui::{Context, Div, FontWeight, PromptLevel, div, prelude::*, px};
 
@@ -210,7 +212,7 @@ impl Preferences {
         const SPACE: &str = "M2 4h8v7H2zM2 15h8v5H2zM14 6h8v12h-8z";
         let group = Self::group(dark)
             .child(setting(PALETTE, "auto-color", Some("manual-first"), color))
-            .child(divider().child(setting(STACK, "blur-collapse", None, collapse)))
+            .child(divider().child(setting(ui::STACK, "blur-collapse", None, collapse)))
             .child(divider().child(setting(SPACE, "keep-space", Some("manual-first"), space)));
         sheet_body("interactions", group)
     }
@@ -244,7 +246,7 @@ impl Preferences {
         });
         div()
             .child(group.child(setting(LANGUAGE, "language", None, language)))
-            .child(Self::group(dark).child(setting(SLIDERS, "app-data", None, manage)))
+            .child(Self::group(dark).child(setting(ui::SLIDERS, "app-data", None, manage)))
     }
 
     pub(super) fn data(dark: bool, cx: &Context<Self>) -> Div {
@@ -294,7 +296,7 @@ impl Preferences {
             div()
                 .child(
                     Self::group(dark).child(setting(
-                        HISTORY,
+                        ui::HISTORY,
                         "recent-shelves",
                         Some("clear-help"),
                         row()

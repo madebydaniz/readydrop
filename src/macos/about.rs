@@ -8,9 +8,9 @@ use objc2_foundation::{NSBundle, NSString, NSUserDefaults, ns_string};
 use uuid::Uuid;
 
 use crate::{
-    LEFT, RIGHT,
     i18n::{rtl, tr},
     icon, target,
+    ui::{LEFT, RIGHT},
 };
 
 pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");

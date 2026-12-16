@@ -85,7 +85,7 @@ pub fn prepare(window: &Window, cx: &App) {
         incoming::install(view, &content, window.to_async(cx));
         content.setWantsLayer(true);
         if let Some(layer) = content.layer() {
-            layer.setCornerRadius(super::RADIUS.into());
+            layer.setCornerRadius(crate::ui::RADIUS.into());
             layer.setMasksToBounds(true);
         }
         // Keep a little direct backdrop visible even when the blur material is nearly opaque.

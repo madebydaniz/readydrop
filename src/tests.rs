@@ -1,5 +1,8 @@
 use super::*;
+use crate::app::lock_instance;
+use gpui::{ClipboardEntry, ExternalPaths, MouseButton, px};
 use gpui::{FileDropEvent, TestAppContext, point};
+use std::time::Duration;
 
 #[test]
 fn another_launch_is_ignored_until_the_running_instance_exits() {
