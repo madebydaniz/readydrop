@@ -145,9 +145,6 @@ impl Step {
         if self.tool == Resize && !(1..=16384).contains(&self.options.limit) {
             return Err("flow-dimension");
         }
-        if !(1..=100).contains(&self.options.quality) {
-            return Err("flow-quality-error");
-        }
         if self.tool.document() && self.options.margin > 250 {
             return Err("flow-margin-error");
         }
@@ -216,6 +213,10 @@ impl Step {
                     (Convert, Kind::Image(_, w, h)) => Kind::Image(o.format, w, h),
                     _ => i.kind,
                 };
+                if matches!(kind, Kind::Image(Format::Jpeg, ..)) && !(1..=100).contains(&o.quality)
+                {
+                    return Err("flow-quality-error");
+                }
                 Ok(self.output(Some(i), kind))
             })
             .collect()

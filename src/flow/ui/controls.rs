@@ -59,8 +59,11 @@ fn movement(cx: &Context<Panel>, i: usize, n: usize, steps: bool) -> Div {
 }
 pub(super) fn detail(kind: Kind) -> String {
     match kind {
-        Kind::Image(_, w, h) => format!("{w} × {h}"),
-        Kind::Pdf(n) => format!("{} {n}", tr("flow-pages")),
+        Kind::Image(_, w, h) => ltr(format!("{w} × {h}")),
+        Kind::Pdf(n) => format!(
+            "{n} {}",
+            tr(if n == 1 { "flow-page" } else { "flow-pages" })
+        ),
     }
 }
 pub(super) fn muted(s: String) -> Div {
@@ -142,7 +145,8 @@ impl Model {
                 o.quality,
                 tr(if o.best { "flow-best" } else { "flow-fast" })
             ),
-            _ => s.name.clone(),
+            Merge | Optimize => tr("flow-pdf"),
+            Strip => tr("flow-strip"),
         }
     }
     pub(super) fn steps(&self, cx: &Context<Panel>) -> Div {
@@ -151,8 +155,8 @@ impl Model {
         for (i, s) in self.plan.steps.iter().enumerate() {
             let summary = format!(
                 "{} {}   ·   {}",
-                s.inputs.len(),
                 tr("flow-inputs"),
+                s.inputs.len(),
                 self.summary(s)
             );
             list = list.child(
@@ -209,11 +213,32 @@ impl Model {
                 .count();
         list = list.child(small(format!(
             "{} {}  ·  {} {}",
-            s.inputs.len(),
             tr("flow-inputs"),
-            excluded,
-            tr("flow-skipped")
+            s.inputs.len(),
+            tr("flow-skipped"),
+            excluded
         )));
+        if self.active == 0 {
+            for file in &self.plan.files {
+                if let Err(reason) = file.info
+                    && !matches!(reason, UNSUPPORTED | "flow-folder")
+                {
+                    list = list.child(
+                        row()
+                            .child(
+                                label(ltr(file
+                                    .path
+                                    .file_name()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .into_owned()))
+                                .truncate(),
+                            )
+                            .child(error(reason)),
+                    );
+                }
+            }
+        }
         for (i, key) in s.inputs.iter().enumerate() {
             let entry = if let Some(item) = choices.get(key).filter(|x| s.tool.accepts(x.kind)) {
                 label(format!("{}.  {}", i + 1, ltr(item.name.clone())))
@@ -422,7 +447,7 @@ impl Panel {
                         })),
                 )
             }
-            Strip => body = body.child(small(tr("flow-strip-note"))),
+            Strip => body = body.child(form::hint(tr("flow-strip-note"))),
             Images | Combine => {
                 body = body.child(
                     row()
@@ -438,11 +463,13 @@ impl Panel {
                         })),
                 )
             }
-            Optimize => body = body.child(small(tr("flow-lossless"))),
-            Merge => body = body.child(small(tr("flow-merge-note"))),
+            Optimize => body = body.child(form::hint(tr("flow-lossless"))),
+            Merge => body = body.child(form::hint(tr("flow-merge-note"))),
             Compress => (),
         }
-        if matches!(s.tool, Resize | Strip | Images | Combine | Convert) {
+        if matches!(s.tool, Resize | Strip | Images | Combine)
+            || (s.tool == Convert && o.format == Format::Jpeg)
+        {
             body = body.child(row().child(action(
                 if self.more { "flow-less" } else { "flow-more" },
                 false,
@@ -461,8 +488,8 @@ impl Panel {
             }))
         }
         if self.more && matches!(s.tool, Images | Combine) {
-            body = body
-                .child(
+            if o.page != Page::Auto {
+                body = body.child(
                     row()
                         .child(label(tr("flow-fit")))
                         .child(choice(cx, "flow-contain", o.fit == Fit::Contain, |o| {
@@ -471,8 +498,9 @@ impl Panel {
                         .child(choice(cx, "flow-cover", o.fit == Fit::Cover, |o| {
                             o.fit = Fit::Cover
                         })),
-                )
-                .child(self.field_row("flow-margin", Field::Margin, cx));
+                );
+            }
+            body = body.child(self.field_row("flow-margin", Field::Margin, cx));
         }
         let formats = self.formats();
         if self.more
@@ -499,7 +527,7 @@ impl Panel {
                 )
             }
             if formats.contains(&Format::Webp) {
-                body = body.child(small(tr("flow-webp-note")))
+                body = body.child(form::hint(tr("flow-webp-note")))
             }
         }
         body

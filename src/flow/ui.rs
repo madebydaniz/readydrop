@@ -154,6 +154,15 @@ impl Model {
         !self.plan.steps.is_empty() && self.plan.preview().iter().all(Result::is_ok)
     }
 }
+fn number(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '۰'..='۹' => char::from(b'0' + (c as u32 - '۰' as u32) as u8),
+            '٠'..='٩' => char::from(b'0' + (c as u32 - '٠' as u32) as u8),
+            _ => c,
+        })
+        .collect()
+}
 impl Fields<Field> for Panel {
     fn editor(&self, k: Field) -> &Editor {
         &self.fields[k as usize]
@@ -170,9 +179,9 @@ impl Fields<Field> for Panel {
         let s = &mut m.plan.steps[m.active];
         let [name, limit, quality, margin, _] = &m.fields;
         s.name = name.to_string();
-        s.options.limit = limit.parse().unwrap_or_default();
-        s.options.quality = quality.parse().unwrap_or_default();
-        s.options.margin = margin.parse().unwrap_or(u32::MAX);
+        s.options.limit = number(limit).parse().unwrap_or_default();
+        s.options.quality = number(quality).parse().unwrap_or_default();
+        s.options.margin = number(margin).parse().unwrap_or(u32::MAX);
     }
     fn focus_order(&self, _: &App) -> Vec<Field> {
         match self.screen {

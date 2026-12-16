@@ -263,3 +263,64 @@ fn independent_results_survive_collisions_cancellation_and_retry() {
             .starts_with(".readydrop-")
     }));
 }
+
+#[test]
+fn cancel_during_shared_document_does_not_publish_a_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = Plan::default();
+    let image = png(256, 256, 40);
+    for n in 0..24 {
+        let file = dir.path().join(format!("{n}.png"));
+        fs::write(&file, &image).unwrap();
+        plan.files.push(source(file));
+    }
+    plan.add(Images, Options::default());
+    let task = job(plan, dir.path());
+    let progress = Progress::default();
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| task.run(&progress, &[]));
+        while progress.done.load(Relaxed) == 0 && !worker.is_finished() {
+            std::thread::yield_now()
+        }
+        progress.cancel.store(true, Relaxed);
+        let report = worker.join().unwrap();
+        assert!(progress.done.load(Relaxed) > 0);
+        assert!(report.cancelled && report.files.is_empty());
+    });
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 24);
+}
+
+#[test]
+fn defaults_are_scoped_and_unreadable_recipes_are_never_overwritten() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("flows.json");
+    let mut store = recipes::Store::open(path.clone());
+    let app = Options {
+        limit: 900,
+        ..Default::default()
+    };
+    store.update(|l| l.defaults.set(Resize, Some(app))).unwrap();
+    let mut shelf = Defaults::default();
+    shelf.set(Resize, Some(Options { limit: 400, ..app }));
+    let restored = recipes::Store::open(path.clone()).library.defaults;
+    assert_eq!(restored.effective(&shelf).get(Resize).limit, 400);
+    shelf.set(Resize, None);
+    assert_eq!(restored.effective(&shelf).get(Resize), app);
+    fs::write(&path, "{").unwrap();
+    assert!(recipes::Store::open(path.clone()).update(|_| {}).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "{");
+}
+
+#[test]
+fn edited_tool_invalidates_previous_results_and_validates_relevant_fields_only() {
+    let d = tempfile::tempdir().unwrap();
+    let mut p = setup(d.path());
+    p.add(Resize, Options::default());
+    p.add(Images, Options::default());
+    p.steps[0].tool = Convert;
+    p.steps[0].options.quality = 0;
+    assert!(p.preview()[0].is_ok());
+    assert_eq!(p.preview()[1].as_ref().unwrap_err(), &MISSING);
+    p.steps[0].options.format = Format::Jpeg;
+    assert_eq!(p.preview()[0].as_ref().unwrap_err(), &"flow-quality-error");
+}

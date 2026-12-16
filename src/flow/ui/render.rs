@@ -15,7 +15,7 @@ fn entry(id: impl Into<gpui::ElementId>, title: String) -> Stateful<Div> {
         .hover(|r| r.bg(rgba(0x88888821)))
         .aria_label(title.clone())
         .child(label(title).truncate())
-        .child("›")
+        .child(if crate::i18n::rtl() { "‹" } else { "›" })
 }
 impl Panel {
     fn tools(&self, cx: &Context<Self>) -> Div {
@@ -87,22 +87,41 @@ impl Panel {
         }
         let active = self.active;
         let s = self.step();
-        let mut actions = row().child(heading(tr(s.tool.label()))).child(action(
-            "flow-change",
-            false,
-            cx,
-            |v, _, cx| v.go(Screen::Change, cx),
-        ));
+        let mut actions = row()
+            .when(!self.compact, |r| r.child(heading(tr(s.tool.label()))))
+            .child(action("flow-change", false, cx, |v, _, cx| {
+                v.go(Screen::Change, cx)
+            }));
         if self.plan.steps.len() < MAX_STEPS {
             actions = actions.child(action("flow-add", false, cx, |v, _, cx| {
                 v.go(Screen::Tools, cx)
             }))
+        }
+        if self.compact {
+            body = body.child(row().child(heading(tr(s.tool.label()))))
         }
         body = body.child(actions);
         if let Err(e) = self.plan.preview()[active] {
             body = body.child(error(e))
         }
         body = body.child(self.controls(cx)).child(self.order(cx));
+        if let Ok(outputs) = &self.plan.preview()[active]
+            && outputs.len() > 1
+        {
+            let mut list = card().child(row().child(heading(tr("flow-outputs"))));
+            for item in outputs {
+                list = list.child(
+                    row()
+                        .child(
+                            label(ltr(item.name.clone()))
+                                .truncate()
+                                .text_ellipsis_middle(),
+                        )
+                        .child(muted(detail(item.kind))),
+                )
+            }
+            body = body.child(list)
+        }
         let inherited = self.defaults(cx).get(s.tool);
         let scope = if s.options != inherited {
             "flow-run-only"
@@ -160,7 +179,7 @@ impl Panel {
                 cx.notify()
             }))
         }
-        footer.child(small(tr("flow-safe")))
+        footer.child(form::hint(tr("flow-safe")))
     }
     fn preferences(&self, cx: &Context<Self>) -> Div {
         let s = self.step();
@@ -169,7 +188,7 @@ impl Panel {
         let mut body = stack().child(
             card()
                 .child(heading(tr(t.label())))
-                .child(small(tr("flow-default-note")))
+                .child(form::hint(tr("flow-default-note")))
                 .child(action("flow-reset-run", false, cx, move |v, _, cx| {
                     let options = v.defaults(cx).get(t);
                     v.step_mut().options = options;
@@ -190,7 +209,7 @@ impl Panel {
             let mut actions = row();
             for reset in [false, true] {
                 let key = if reset { "flow-reset" } else { "flow-apply" };
-                let allowed = reset || s.validate().is_ok();
+                let allowed = reset || (s.validate().is_ok() && (1..=100).contains(&o.quality));
                 actions = actions.child(
                     button((key, usize::from(shelf)), key, ButtonStyle::Normal)
                         .when(!allowed, |b| b.opacity(0.45))
@@ -228,10 +247,10 @@ impl Panel {
             row()
                 .child(heading(format!(
                     "{} {}   ·   {} {}",
-                    r.files.len(),
                     tr("flow-finished"),
-                    r.errors.len(),
-                    tr("flow-errors")
+                    r.files.len(),
+                    tr("flow-errors"),
+                    r.errors.len()
                 )))
                 .child(action("flow-edit", false, cx, |v, _, cx| {
                     v.edit(v.active, cx)
@@ -274,6 +293,9 @@ impl Panel {
             )
         }
         body.child(muted(ltr(self.dir.display().to_string())))
+            .when(!r.files.is_empty(), |b| {
+                b.child(form::hint(tr("flow-drag")))
+            })
     }
     fn top_action(&self, cx: &Context<Self>) -> Stateful<Div> {
         match self.screen {
@@ -322,8 +344,8 @@ impl Render for Panel {
             format!(
                 "{} · {} {}",
                 tr(self.step().tool.label()),
-                self.step().inputs.len(),
-                tr("flow-inputs")
+                tr("flow-inputs"),
+                self.step().inputs.len()
             )
         } else {
             format!(
@@ -359,7 +381,7 @@ impl Render for Panel {
                     .contains_key(self.fields[4].trim());
                 card()
                     .child(self.field_row("flow-title", Field::Title, cx))
-                    .child(small(tr("flow-rebind")))
+                    .child(form::hint(tr("flow-rebind")))
                     .when(exists, |b| b.child(error("flow-existing")))
             }
             Screen::Scan | Screen::Run => {
