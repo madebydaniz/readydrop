@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::lock_instance;
-use gpui::{ClipboardEntry, ExternalPaths, MouseButton, px};
+use gpui::{ClipboardEntry, ExternalPaths, px};
 use gpui::{FileDropEvent, TestAppContext, point};
 use std::time::Duration;
 
@@ -126,6 +126,8 @@ fn shelf_actions_clear_only_references(cx: &mut TestAppContext) {
 #[cfg(not(windows))]
 #[gpui::test]
 fn dragging_the_icon_does_not_open_or_clear_the_shelf(cx: &mut TestAppContext) {
+    use gpui::MouseButton;
+
     let (view, cx) = cx.add_window_view(ShelfWindow::new);
     cx.simulate_resize(panel_size(false));
     let dir = tempfile::tempdir().unwrap();
