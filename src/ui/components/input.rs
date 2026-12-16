@@ -251,6 +251,7 @@ pub(crate) trait Fields<K>: Sized + 'static {
 // GPUI routes native input to one entity per focused form. Each field keeps its own editor.
 pub(crate) struct TextForm<M, K> {
     pub(crate) model: M,
+    pub(crate) pickers: super::picker::Pickers,
     pub(crate) focus: gpui::FocusHandle,
     pub(crate) scroll: gpui::ScrollHandle,
     pub(crate) field: Option<K>,
@@ -275,6 +276,7 @@ where
     pub(crate) fn new(model: M, cx: &mut Context<Self>) -> Self {
         Self {
             model,
+            pickers: Default::default(),
             focus: cx.focus_handle().tab_index(0),
             scroll: gpui::ScrollHandle::new(),
             field: None,

@@ -557,13 +557,11 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     choices: &'static [(T, &'static str)],
     selected: T,
     apply: impl Fn(T, &mut App) + Clone + 'static,
+    anchor: gpui::Point<Pixels>,
     window: &Window,
     cx: &App,
-) {
-    let Some(view) = super::view(window) else {
-        return;
-    };
-    let view = view.retain();
+) -> Option<Dismissal> {
+    let view = super::view(window)?.retain();
     let app = window.to_async(cx);
     let labels = choices.iter().map(|(_, key)| *key);
     let (menu, target) = menu(view.mtm(), MenuKind::Settings, labels, move |index| {
@@ -584,7 +582,7 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     if let Some(item) = &current {
         item.setState(1);
     }
-    show_popup(view, menu, target, window.mouse_position(), current, cx);
+    Some(show_popup(view, menu, target, anchor, current, cx))
 }
 
 pub(crate) struct Dismissal(Rc<Cell<f64>>);

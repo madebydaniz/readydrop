@@ -62,6 +62,7 @@ impl Page {
 }
 
 struct Preferences {
+    pickers: crate::ui::components::picker::Pickers,
     _activation: gpui::Subscription,
     page: Page,
     archives: Option<Entity<crate::archive::ui::Panel>>,
@@ -101,38 +102,18 @@ fn check(checked: bool) -> Div {
         })
 }
 
-fn picker<T: Copy + PartialEq + 'static>(
-    id: &'static str,
-    selected: T,
-    choices: &'static [(T, &'static str)],
-    apply: impl Fn(&mut Activation, T) + Copy + 'static,
-) -> Stateful<Div> {
-    let label = choices
-        .iter()
-        .find(|(value, _)| *value == selected)
-        .unwrap()
-        .1;
-    target(id)
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .cursor_pointer()
-        .rounded_full()
-        .pl(px(8.))
-        .pr(px(3.))
-        .h(px(26.))
-        .hover(|s| s.bg(rgba(0x88888822)))
-        .aria_label(menu::choice_label(label))
-        .child(menu::choice_label(label))
-        .child(
-            row()
-                .justify_center()
-                .rounded_full()
-                .size(px(20.))
-                .bg(rgba(0x88888828))
-                .child(icon("M7 10l5-5 5 5M7 14l5 5 5-5", 15., 0x85858a)),
-        )
-        .on_click(move |_, window, cx| choose(choices, selected, apply, window, cx))
+impl Preferences {
+    fn preference<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        selected: T,
+        choices: &'static [(T, &'static str)],
+        apply: impl Fn(&mut Activation, T) + Copy + 'static,
+    ) -> Div {
+        self.pickers.select(id, selected, choices, move |v, cx| {
+            Activation::edit(cx, |prefs| apply(prefs, v))
+        })
+    }
 }
 
 fn setting(
@@ -173,24 +154,6 @@ fn info(control: impl IntoElement, key: &'static str, cx: &Context<Preferences>)
         .child(hint::button(key, |p| &mut p.hint, |_| None, cx))
 }
 
-fn choose<T: Copy + PartialEq + 'static>(
-    choices: &'static [(T, &'static str)],
-    selected: T,
-    apply: impl Fn(&mut Activation, T) + Copy + 'static,
-    window: &Window,
-    cx: &App,
-) {
-    menu::choose_value(
-        choices,
-        selected,
-        move |v, cx| {
-            Activation::edit(cx, |prefs| apply(prefs, v));
-        },
-        window,
-        cx,
-    );
-}
-
 fn divider() -> Div {
     div().border_t_1().border_color(rgba(0x88888825))
 }
@@ -211,6 +174,7 @@ impl Preferences {
             }
         });
         Self {
+            pickers: Default::default(),
             _activation: activation,
             page: Page::Activation,
             archives: None,
@@ -329,7 +293,7 @@ impl Preferences {
                 Self::toggle("shake", prefs.shake, |p, v| p.shake = v, cx),
             ))
             .when(prefs.shake, |s| {
-                s.child(options(picker(
+                s.child(options(self.preference(
                     "sensitivity",
                     prefs.sensitivity,
                     &[
@@ -348,7 +312,7 @@ impl Preferences {
                 Self::toggle("modifier", prefs.hold, |p, v| p.hold = v, cx),
             ))
             .when(prefs.hold, |s| {
-                s.child(options(picker(
+                s.child(options(self.preference(
                     "modifier-key",
                     prefs.modifier,
                     &[
@@ -371,7 +335,7 @@ impl Preferences {
                 cx.notify();
             })),
         ));
-        let position = picker(
+        let position = self.preference(
             "position",
             prefs.position,
             &[
@@ -384,7 +348,7 @@ impl Preferences {
             ],
             |p, v| p.position = v,
         );
-        let clipboard = picker(
+        let clipboard = self.preference(
             "clipboard-target",
             prefs.clipboard,
             &[
@@ -690,10 +654,10 @@ impl Preferences {
             })
     }
 
-    fn modal(sheet: &Sheet, background: u32, cx: &Context<Self>) -> Div {
+    fn modal(&self, sheet: &Sheet, background: u32, cx: &Context<Self>) -> Div {
         let dark = background != 0xffffff;
         let (width, content) = match sheet {
-            Sheet::Actions => (500., Self::actions(dark, cx)),
+            Sheet::Actions => (500., self.actions(dark, cx)),
             Sheet::Advanced => (500., Self::advanced(dark, cx)),
             Sheet::Data => (460., Self::data(dark, cx)),
             Sheet::About(about) => (400., div().h(px(520.)).child(about.clone())),
@@ -780,7 +744,8 @@ impl Render for Preferences {
         } else {
             (0xffffff, 0x262628)
         };
-        row()
+        self.pickers
+            .scope(row())
             .size_full()
             .relative()
             .track_focus(&self.focus)
@@ -792,7 +757,7 @@ impl Render for Preferences {
             .child(self.sidebar(window.is_window_active(), cx))
             .child(self.content(dark, cx))
             .when_some(self.sheet.as_ref(), |s, sheet| {
-                s.child(Self::modal(sheet, background, cx))
+                s.child(self.modal(sheet, background, cx))
             })
     }
 }

@@ -1,4 +1,4 @@
-use super::{Activation, Preferences, Sheet, divider, picker, pill, row, setting};
+use super::{Activation, Preferences, Sheet, divider, pill, row, setting};
 use crate::{
     Sort,
     app::recovery,
@@ -71,7 +71,7 @@ fn sheet_body(title: &'static str, content: Div) -> Div {
 impl Preferences {
     pub(super) fn interactions(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = &cx.global::<Activation>().interaction;
-        let file = picker(
+        let file = self.preference(
             "file-click",
             prefs.file,
             &[
@@ -82,7 +82,7 @@ impl Preferences {
             ],
             |p, v| p.interaction.file = v,
         );
-        let edge = picker(
+        let edge = self.preference(
             "border-click",
             prefs.border,
             &[
@@ -92,7 +92,7 @@ impl Preferences {
             ],
             |p, v| p.interaction.border = v,
         );
-        let sort = picker("default-sort", prefs.sort, &Sort::OPTIONS, |p, v| {
+        let sort = self.preference("default-sort", prefs.sort, &Sort::OPTIONS, |p, v| {
             p.interaction.sort = v
         });
         let actions = pill("edit-actions", "edit").on_click(cx.listener(|this, _, _, cx| {
@@ -163,14 +163,14 @@ impl Preferences {
             .child(row().justify_end().child(advanced))
     }
 
-    pub(super) fn actions(dark: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn actions(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = &cx.global::<Activation>().interaction;
         let mut group = Self::group(dark);
         for (index, (action, key)) in crate::shelf::window::menu::file_menu()
             .into_iter()
             .enumerate()
         {
-            let option = picker(
+            let option = self.preference(
                 key,
                 prefs.in_submenu(key),
                 &[(false, "main-menu"), (true, "sub-menu")],
@@ -224,7 +224,7 @@ impl Preferences {
             .iter()
             .find(|(tag, _)| *tag == prefs.language)
             .map_or("", |x| x.0);
-        let language = picker("language", tag, LANGUAGES, |p, v| p.language = v.into());
+        let language = self.preference("language", tag, LANGUAGES, |p, v| p.language = v.into());
         let manage = pill("manage", "manage").on_click(cx.listener(|this, _, _, cx| {
             this.sheet = Some(Sheet::Data);
             cx.notify();

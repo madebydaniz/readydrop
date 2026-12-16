@@ -531,60 +531,6 @@ impl Panel {
             ))
     }
 
-    #[cfg(target_os = "macos")]
-    fn show_in_picker(&self, cx: &Context<Self>) -> impl IntoElement {
-        let key = ShowIn::CHOICES
-            .iter()
-            .find(|(value, _)| *value == self.show_in)
-            .unwrap()
-            .1;
-        target("arc-show-in")
-            .debug_selector(|| "arc-show-in".to_owned())
-            .aria_label(tr("arc-show-in"))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .cursor_pointer()
-            .child(tr(key))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .size(px(21.))
-                    .bg(rgba(0x88888826))
-                    .child(crate::icon("M6 9l6-6 6 6M6 15l6 6 6-6", 13., 0x86868b)),
-            )
-            .on_click(cx.listener(|s, _, w, cx| {
-                let panel = cx.weak_entity();
-                crate::macos::menu::choose_value(
-                    &ShowIn::CHOICES,
-                    s.show_in,
-                    move |value, cx| {
-                        let _ = panel.update(cx, |s, cx| {
-                            s.show_in = value;
-                            cx.notify();
-                        });
-                    },
-                    w,
-                    cx,
-                );
-            }))
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn show_in_picker(&self, cx: &Context<Self>) -> impl IntoElement {
-        row()
-            .flex_wrap()
-            .children(ShowIn::CHOICES.map(|(value, key)| {
-                action(key, self.show_in == value, cx, move |s, _, cx| {
-                    s.show_in = value;
-                    cx.notify();
-                })
-            }))
-    }
-
     fn destination(&self, opt: &Options, cx: &Context<Self>) -> Div {
         use form::{divider, field_row as field};
         let folder = self
@@ -598,6 +544,13 @@ impl Panel {
                     tr("arc-destination")
                 }
             });
+        let show = self.pickers.field(
+            "arc-show-in",
+            self.show_in,
+            &ShowIn::CHOICES,
+            cx,
+            |panel, value| panel.show_in = value,
+        );
         let mut card = form::section()
             .child(
                 field("arc-filename").child(
@@ -608,7 +561,7 @@ impl Panel {
                 ),
             )
             .child(divider())
-            .child(field("arc-show-in").child(self.show_in_picker(cx)))
+            .child(field("arc-show-in").child(show))
             .child(divider())
             .child(
                 field("arc-save-in").child(
@@ -767,7 +720,10 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = form::dark(window);
-        let mut content = form::shell(&self.focus, dark).on_key_down(cx.listener(Self::key));
+        let mut content = self
+            .pickers
+            .scope(form::shell(&self.focus, dark))
+            .on_key_down(cx.listener(Self::key));
         let opt = self.options(cx);
         let error = self.error.clone().or_else(|| {
             if self.mode == Mode::Create {
