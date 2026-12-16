@@ -22,16 +22,14 @@ fn shift(cx: &Context<Panel>, key: &'static str, i: usize, n: usize, steps: bool
     };
     let allowed =
         i.checked_add_signed(delta).is_some_and(|j| j < n) && !(steps && n == 1 && delta == 0);
-    button(
+    crate::ui::components::button::compact(
         (
             if steps { "steps" } else { "items" },
             3 * i + (delta + 1) as usize,
         ),
         key,
-        ButtonStyle::Normal,
+        allowed,
     )
-    .px(px(7.))
-    .when(!allowed, |b| b.opacity(0.35).cursor_default())
     .when(allowed, |b| {
         b.on_click(cx.listener(move |v, _, _, cx| {
             let j = i.saturating_add_signed(delta);
@@ -70,7 +68,7 @@ pub(super) fn muted(s: String) -> Div {
     small(s).truncate().text_ellipsis_middle()
 }
 pub(super) fn error(key: &str) -> Div {
-    small(tr(key)).text_color(rgb(0xe65b40)).opacity(1.)
+    form::validation(tr(key))
 }
 pub(super) fn heading(text: String) -> Div {
     label(text)

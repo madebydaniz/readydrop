@@ -2,7 +2,7 @@ use super::*;
 use crate::{shelf::file_size, target};
 use gpui::{Div, FontWeight, Stateful, div, rgb, rgba};
 
-use crate::ui::form::{
+use crate::ui::components::form::{
     self, ButtonStyle, action, button, card, hint, label, ltr, row, small, toggle,
 };
 impl Panel {
@@ -476,13 +476,12 @@ impl Panel {
                     let version = self.version;
                     let path = path.clone();
                     line = line.child(
-                        button(("include", index), "arc-include", ButtonStyle::Normal).on_click(
-                            cx.listener(move |s, _, _, cx| {
+                        crate::ui::components::button::secondary(("include", index), "arc-include")
+                            .on_click(cx.listener(move |s, _, _, cx| {
                                 if s.version == version && s.include.insert(path.clone()) {
                                     s.prepare(cx);
                                 }
-                            }),
-                        ),
+                            })),
                     );
                 }
                 pane = pane.child(line);
@@ -587,13 +586,7 @@ impl Panel {
     }
 
     fn destination(&self, opt: &Options, cx: &Context<Self>) -> Div {
-        let field = |key| {
-            row()
-                .min_h(px(40.))
-                .flex_wrap()
-                .child(label(tr(key)).min_w(px(84.)))
-        };
-        let divider = || div().h(px(1.)).bg(rgba(0x8888882b));
+        use form::{divider, field_row as field};
         let folder = self
             .folder
             .file_name()
@@ -605,9 +598,7 @@ impl Panel {
                     tr("arc-destination")
                 }
             });
-        let mut card = card()
-            .gap_0()
-            .py(px(2.))
+        let mut card = form::section()
             .child(
                 field("arc-filename").child(
                     row()
@@ -756,14 +747,12 @@ impl Panel {
                 s.prepare(cx);
             })
         } else {
-            button("arc-start", "arc-continue", ButtonStyle::Primary)
-                .when(!enabled, |el| el.opacity(0.45).cursor_default())
-                .when(enabled, |el| {
-                    el.on_click(cx.listener(|s, _, w, cx| s.start(w, cx)))
-                })
+            form::submit("arc-start", "arc-continue", enabled, cx, |s, w, cx| {
+                s.start(w, cx)
+            })
         };
         form::header(
-            crate::shelf::source_count(&self.sources),
+            small(crate::shelf::source_count(&self.sources)),
             Self::close,
             match opt.format {
                 Format::Zip => "arc-create-zip",
@@ -789,7 +778,7 @@ impl Render for Panel {
         });
         let show_note = error.is_some() || self.message.is_some();
         let note = if let Some(e) = error {
-            small(e).text_color(rgb(0xda463c))
+            form::validation(e)
         } else {
             small(self.message.clone().unwrap_or_default())
         };
@@ -797,10 +786,7 @@ impl Render for Panel {
             return content.child(self.body(&opt, cx)).child(note);
         }
         let create = self.mode == Mode::Create;
-        content = content
-            .size_full()
-            .p(px(if create { 12. } else { 18. }))
-            .bg(rgb(if dark { 0x29292c } else { 0xfafafa }));
+        content = form::surface(content, dark).when(!create, |el| el.p(px(18.)));
         if self.busy() {
             window.request_animation_frame();
             return content.child(self.status(cx));

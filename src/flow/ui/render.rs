@@ -213,30 +213,34 @@ impl Panel {
                 let key = if reset { "flow-reset" } else { "flow-apply" };
                 let allowed = reset || (s.validate().is_ok() && (1..=100).contains(&o.quality));
                 actions = actions.child(
-                    button((key, usize::from(shelf)), key, ButtonStyle::Normal)
-                        .when(!allowed, |b| b.opacity(0.45))
-                        .when(allowed, |b| {
-                            b.on_click(cx.listener(move |v, _, w, cx| {
-                                let value = (!reset).then_some(o);
-                                v.note = Some("flow-saved");
-                                if shelf {
-                                    v.shelf.set(t, value);
-                                    if let Some(owner) = w.root::<ShelfWindow>().flatten() {
-                                        owner.update(cx, |x, cx| {
-                                            x.media = v.shelf.clone();
-                                            cx.notify()
-                                        })
-                                    }
-                                } else if cx
-                                    .global_mut::<Store>()
-                                    .update(|l| l.defaults.set(t, value))
-                                    .is_err()
-                                {
-                                    v.note = Some("flow-store-error")
+                    crate::ui::components::button::styled(
+                        (key, usize::from(shelf)),
+                        key,
+                        ButtonStyle::Normal,
+                        allowed,
+                    )
+                    .when(allowed, |b| {
+                        b.on_click(cx.listener(move |v, _, w, cx| {
+                            let value = (!reset).then_some(o);
+                            v.note = Some("flow-saved");
+                            if shelf {
+                                v.shelf.set(t, value);
+                                if let Some(owner) = w.root::<ShelfWindow>().flatten() {
+                                    owner.update(cx, |x, cx| {
+                                        x.media = v.shelf.clone();
+                                        cx.notify()
+                                    })
                                 }
-                                cx.notify()
-                            }))
-                        }),
+                            } else if cx
+                                .global_mut::<Store>()
+                                .update(|l| l.defaults.set(t, value))
+                                .is_err()
+                            {
+                                v.note = Some("flow-store-error")
+                            }
+                            cx.notify()
+                        }))
+                    }),
                 )
             }
             body = body.child(group.child(actions))
@@ -306,12 +310,13 @@ impl Panel {
     }
     fn top_action(&self, cx: &Context<Self>) -> Stateful<Div> {
         match self.screen {
-            Screen::Edit if self.valid() && self.picker.is_none() => {
-                action("flow-run", true, cx, |v, w, cx| v.start(false, w, cx))
-            }
-            Screen::Edit => button("flow-run", "flow-run", ButtonStyle::Primary)
-                .opacity(0.4)
-                .cursor_default(),
+            Screen::Edit => form::submit(
+                "flow-run",
+                "flow-run",
+                self.valid() && self.picker.is_none(),
+                cx,
+                |v, w, cx| v.start(false, w, cx),
+            ),
             Screen::Scan | Screen::Run => action("flow-cancel", false, cx, Self::back),
             Screen::Tools | Screen::Change => action(
                 if self.compact {
@@ -372,7 +377,7 @@ impl Render for Panel {
         let mut root = form::inline(&self.focus, dark)
             .on_key_down(cx.listener(Self::key))
             .child(form::header(
-                subtitle,
+                small(subtitle),
                 Self::back,
                 title,
                 self.top_action(cx),

@@ -275,7 +275,7 @@ where
     pub(crate) fn new(model: M, cx: &mut Context<Self>) -> Self {
         Self {
             model,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_index(0),
             scroll: gpui::ScrollHandle::new(),
             field: None,
             drag: None,
@@ -313,17 +313,24 @@ where
 
     fn tab(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
         let mut fields = self.focus_order(cx);
-        if fields.is_empty() {
-            return;
-        }
         if backwards {
             fields.reverse();
         }
         let index = fields
             .iter()
             .position(|f| Some(*f) == self.field)
-            .map_or(0, |i| (i + 1) % fields.len());
-        self.focus_field(fields[index], w, cx);
+            .map_or(0, |i| i + 1);
+        if fields.is_empty() || !self.focus.is_focused(w) || (fields.len() == 1 && index == 1) {
+            self.field = None;
+            super::form::tab(backwards, w, cx);
+            if !self.focus.is_focused(w) || fields.is_empty() {
+                cx.notify();
+                return;
+            }
+            self.focus_field(fields[0], w, cx);
+            return;
+        }
+        self.focus_field(fields[index % fields.len()], w, cx);
     }
 
     pub(crate) fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
@@ -342,15 +349,31 @@ where
             }
             return;
         }
-        if self.editing_disabled() {
+        // Preserve Tab cycling between editors. F6 moves between the editors and actions.
+        if k.key == "f6" {
+            if self.focus.is_focused(w) {
+                self.field = None;
+                super::form::tab(m.shift, w, cx);
+            } else {
+                w.focus(&self.focus, cx);
+                cx.stop_propagation();
+            }
+            cx.notify();
             return;
         }
         if k.key == "tab" {
+            if self.editing_disabled() {
+                super::form::tab(m.shift, w, cx);
+                return;
+            }
             self.tab(m.shift, w, cx);
             cx.stop_propagation();
             return;
         }
         let Some(field) = self.field else { return };
+        if self.editing_disabled() || !self.focus.is_focused(w) {
+            return;
+        }
         let shortcut = if cfg!(target_os = "macos") {
             m.platform
         } else {

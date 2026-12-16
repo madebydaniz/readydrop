@@ -1,4 +1,5 @@
-use super::{paragraph, target};
+pub(crate) use super::button::{ButtonStyle, action, button, submit};
+use super::{button::control, paragraph};
 use crate::i18n::{rtl, tr};
 use gpui::{
     Context, Div, FocusHandle, FontWeight, Stateful, Window, WindowAppearance, div, prelude::*, px,
@@ -38,7 +39,13 @@ pub(crate) enum SwitchStyle {
     Preference,
 }
 pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> Stateful<Div> {
-    target(label)
+    control(label)
+        .role(gpui::Role::CheckBox)
+        .aria_toggled(if checked {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
         .aria_label(tr(label))
         .w(px(36.))
         .h(px(17.))
@@ -107,65 +114,6 @@ pub(crate) fn hint(text: String) -> gpui::AnyElement {
         .child(paragraph::Paragraph(text))
         .into_any_element()
 }
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum ButtonStyle {
-    Normal,
-    Primary,
-    Destructive,
-}
-
-pub(crate) fn button(
-    id: impl Into<gpui::ElementId>,
-    key: &'static str,
-    style: ButtonStyle,
-) -> Stateful<Div> {
-    let title = if matches!(key, "ZIP" | "7z" | "×" | "+" | "‹" | "›") {
-        key.into()
-    } else {
-        tr(key)
-    };
-    target(id)
-        .debug_selector(move || key.to_owned())
-        .aria_label(title.clone())
-        .cursor_pointer()
-        .flex()
-        .justify_center()
-        .items_center()
-        .rounded_full()
-        .min_h(px(25.))
-        .px(px(10.))
-        .text_size(px(12.))
-        .when(style != ButtonStyle::Normal, |s| {
-            let (base, hover) = match style {
-                ButtonStyle::Destructive => (0xd73530, 0xb72d28),
-                _ => (0x087aff, 0x006be2),
-            };
-            s.bg(rgb(base))
-                .text_color(rgb(0xffffff))
-                .hover(|s| s.bg(rgb(hover)))
-        })
-        .when(style == ButtonStyle::Normal, |s| {
-            s.bg(rgba(0x88888826)).hover(|s| s.bg(rgba(0x88888847)))
-        })
-        .child(title)
-}
-pub(crate) fn action<T: 'static>(
-    key: &'static str,
-    active: bool,
-    cx: &Context<T>,
-    f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
-) -> Stateful<Div> {
-    button(
-        key,
-        key,
-        if active {
-            ButtonStyle::Primary
-        } else {
-            ButtonStyle::Normal
-        },
-    )
-    .on_click(cx.listener(move |s, _, w, cx| f(s, w, cx)))
-}
 pub(crate) fn toggle<T: 'static>(
     key: &'static str,
     checked: bool,
@@ -188,7 +136,7 @@ pub(crate) fn back_button<T: 'static>(
     } else {
         "M15 5l-7 7 7 7"
     };
-    target("arc-return")
+    control("arc-return")
         .debug_selector(|| "arc-return".into())
         .aria_label(tr("arc-return"))
         .size(px(32.))
@@ -207,7 +155,7 @@ pub(crate) fn back_button<T: 'static>(
         .on_click(cx.listener(move |s, _, w, cx| close(s, w, cx)))
 }
 pub(crate) fn header<T: 'static>(
-    subtitle: String,
+    subtitle: impl IntoElement,
     close: fn(&mut T, &mut Window, &mut Context<T>),
     title: &'static str,
     submit: Stateful<Div>,
@@ -225,9 +173,9 @@ pub(crate) fn header<T: 'static>(
                 .min_w_0()
                 .when(rtl(), |s| s.text_right())
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
-                .child(small(subtitle)),
+                .child(subtitle),
         )
-        .child(submit.h(px(29.)).px(px(14.)).text_size(px(13.)))
+        .child(super::button::header_size(submit))
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -240,8 +188,95 @@ pub(crate) fn click(w: &mut gpui::VisualTestContext, key: &'static str) {
 }
 
 pub(crate) fn inline(focus: &FocusHandle, dark: bool) -> Div {
-    shell(focus, dark)
+    surface(shell(focus, dark), dark)
+}
+pub(crate) fn surface(content: Div, dark: bool) -> Div {
+    content
         .size_full()
         .p(px(12.))
         .bg(rgb(if dark { 0x29292c } else { 0xfafafa }))
+}
+
+pub(crate) fn loading(key: &'static str) -> Div {
+    use gpui::{Animation, AnimationExt, Transformation, percentage, svg};
+    use std::time::Duration;
+    let spinner = svg()
+        .size(px(22.))
+        .text_color(rgb(0x87878c))
+        .data(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" stroke="black" stroke-width="2.5"
+                    stroke-dasharray="42 16" stroke-linecap="round" fill="none"/>
+            </svg>"#,
+        )
+        .with_animation(
+            key,
+            Animation::new(Duration::from_millis(850)).repeat(),
+            |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+        );
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .child(spinner)
+        .child(div().text_size(px(12.)).opacity(0.65).child(tr(key)))
+}
+
+pub(crate) fn validation(text: impl Into<String>) -> Div {
+    small(text).text_color(rgb(0xd24739)).opacity(1.)
+}
+
+pub(crate) fn section() -> Div {
+    card().gap_0().py(px(2.))
+}
+
+pub(crate) fn field_row(key: &'static str) -> Div {
+    row()
+        .min_h(px(40.))
+        .flex_wrap()
+        .child(label(tr(key)).min_w(px(84.)))
+}
+
+pub(crate) fn divider() -> Div {
+    div().h(px(1.)).flex_none().bg(rgba(0x8888882b))
+}
+pub(crate) fn radio(key: &'static str, checked: bool) -> Stateful<Div> {
+    control(key)
+        .debug_selector(move || key.into())
+        .aria_label(tr(key))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .when(rtl(), |s| s.flex_row_reverse())
+        .child(
+            div()
+                .size(px(16.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(if checked {
+                    rgba(0x087affff)
+                } else {
+                    rgba(0x88888832)
+                })
+                .when(checked, |s| {
+                    s.child(div().rounded_full().size(px(5.)).bg(rgb(0xffffff)))
+                }),
+        )
+        .child(tr(key))
+}
+
+pub(crate) fn tab(backwards: bool, w: &mut Window, cx: &mut gpui::App) {
+    if backwards {
+        w.focus_prev(cx)
+    } else {
+        w.focus_next(cx)
+    }
+    cx.stop_propagation();
 }

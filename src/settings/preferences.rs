@@ -5,11 +5,12 @@ use crate::macos::{
 mod pages;
 
 use gpui::{
-    Animation, AnimationExt, App, Context, Div, Entity, FocusHandle, FontWeight, Image,
-    KeyDownEvent, PathPromptOptions, Stateful, Task, Transformation, Window, WindowAppearance, div,
-    img, percentage, prelude::*, px, rgb, rgba, size, svg,
+    App, Context, Div, Entity, FocusHandle, FontWeight, Image, KeyDownEvent, PathPromptOptions,
+    Stateful, Task, Window, WindowAppearance, div, img, prelude::*, px, rgb, rgba, size,
 };
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
+#[cfg(test)]
+use std::time::Duration;
 
 use super::{
     about::{self, About},
@@ -86,22 +87,8 @@ enum Sheet {
     Ignored(Vec<apps::Application>),
 }
 
-use crate::ui::form::line as row;
-fn pill(id: &'static str, label: &'static str) -> Stateful<Div> {
-    target(id)
-        .aria_label(tr(label))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(rgba(0x88888828))
-        .h(px(24.))
-        .px(px(12.))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgba(0x88888845)))
-        .child(tr(label))
-}
-
+use crate::ui::components::form::line as row;
+use crate::ui::components::{button::secondary as pill, form};
 fn check(checked: bool) -> Div {
     div()
         .size(px(16.))
@@ -177,37 +164,6 @@ fn setting(
                 }),
         )
         .child(div().flex_none().child(control))
-}
-
-fn loading_apps() -> Div {
-    let spinner = svg()
-        .size(px(22.))
-        .text_color(rgb(0x87878c))
-        .data(
-            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="9" stroke="black" stroke-width="2.5"
-                    stroke-dasharray="42 16" stroke-linecap="round" fill="none"/>
-            </svg>"#,
-        )
-        .with_animation(
-            "apps-spinner",
-            Animation::new(Duration::from_millis(850)).repeat(),
-            |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
-        );
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(8.))
-        .child(spinner)
-        .child(
-            div()
-                .text_size(px(12.))
-                .opacity(0.65)
-                .child(tr("loading-apps")),
-        )
 }
 
 fn info(control: impl IntoElement, key: &'static str, cx: &Context<Preferences>) -> Div {
@@ -318,7 +274,10 @@ impl Preferences {
             });
         } else if stroke.key == "escape" || (command && stroke.key == "w") {
             self.dismiss(window, cx);
-        } else if self.sheet.is_some() && stroke.key == "enter" {
+        } else if stroke.key == "tab" {
+            form::tab(stroke.modifiers.shift, window, cx);
+            return;
+        } else if self.sheet.is_some() && stroke.key == "enter" && self.focus.is_focused(window) {
             self.sheet = None;
         } else if command && self.sheet.is_none() {
             menu::dispatch_shortcut(&stroke.key, cx);
@@ -343,7 +302,11 @@ impl Preferences {
     }
 
     fn switch(label: &'static str, checked: bool) -> Stateful<Div> {
-        crate::ui::form::switch(label, checked, crate::ui::form::SwitchStyle::Preference)
+        crate::ui::components::form::switch(
+            label,
+            checked,
+            crate::ui::components::form::SwitchStyle::Preference,
+        )
     }
 
     fn group(dark: bool) -> Div {
@@ -592,7 +555,7 @@ impl Preferences {
             .border_color(rgba(0x88888840))
             .rounded(px(10.))
             .p(px(8.))
-            .when(rows.is_none(), |s| s.child(loading_apps()))
+            .when(rows.is_none(), |s| s.child(form::loading("loading-apps")))
             .children(rows.unwrap_or_default().iter().enumerate().map(|(i, app)| {
                 let id = app.id.clone();
                 let name = app.name.clone();
@@ -757,19 +720,8 @@ impl Preferences {
             })
             .when(matches!(sheet, Sheet::Ignored(_)), |s| {
                 s.child(
-                    target("add-app")
+                    pill("add-app", "+")
                         .aria_label(tr("add-app"))
-                        .h(px(24.))
-                        .w(px(38.))
-                        .rounded_full()
-                        .cursor_pointer()
-                        .bg(rgba(0x88888828))
-                        .hover(|s| s.bg(rgba(0x88888848)))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(18.))
-                        .child("+")
                         .on_click(cx.listener(|this, _, window, cx| this.add_app(window, cx))),
                 )
             })
@@ -792,19 +744,7 @@ impl Preferences {
             })
             .child(div().flex_1())
             .child(
-                target("done")
-                    .aria_label(tr("done"))
-                    .cursor_pointer()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(rgb(0x087aff))
-                    .hover(|s| s.bg(rgb(0x006be3)))
-                    .text_color(rgb(0xffffff))
-                    .h(px(24.))
-                    .px(px(13.))
-                    .child(tr("done"))
+                form::button("done", "done", form::ButtonStyle::Primary)
                     .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
             );
         div()

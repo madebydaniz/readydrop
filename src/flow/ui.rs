@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     ShelfWindow,
     i18n::tr,
-    ui::{
+    ui::components::{
         form::{self, ButtonStyle, action, button, card, label, ltr, row, small, toggle},
         input::{Editor, FieldKey, Fields, TextForm},
     },

@@ -51,6 +51,8 @@ impl Dialog {
         if event.keystroke.key == "escape" {
             Self::finish(view, Choice::Skip, window, cx);
             cx.stop_propagation();
+        } else if event.keystroke.key == "tab" {
+            crate::ui::components::form::tab(event.keystroke.modifiers.shift, window, cx);
         }
     }
 
@@ -111,32 +113,9 @@ impl Dialog {
             }));
         let actions = self.question.choices.iter().copied().map(|choice| {
             let key = choice.key();
-            target(key)
-                .debug_selector(move || key.to_owned())
-                .tab_index(0)
-                .focus_visible(|s| s.border_2().border_color(rgb(INK)))
-                .role(Role::Button)
-                .aria_label(tr(key))
-                .cursor_pointer()
-                .flex()
-                .flex_1()
-                .justify_center()
-                .items_center()
-                .h(px(30.))
-                .rounded_full()
-                .bg(rgba(0x00000010))
-                .when(choice != Choice::KeepBoth, |s| {
-                    s.hover(|s| s.bg(rgba(0x00000020)))
-                })
-                .when(choice == Choice::KeepBoth, |s| {
-                    s.bg(rgb(BLUE))
-                        .text_color(rgb(0xffffff))
-                        .hover(|s| s.bg(rgb(0x1265cb)))
-                })
-                .child(tr(key))
-                .on_click(
-                    cx.listener(move |view, _, window, cx| Self::finish(view, choice, window, cx)),
-                )
+            crate::ui::components::button::dialog(key, choice == Choice::KeepBoth).on_click(
+                cx.listener(move |view, _, window, cx| Self::finish(view, choice, window, cx)),
+            )
         });
         div()
             .size_full()

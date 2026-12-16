@@ -1,22 +1,7 @@
 use super::*;
+use crate::ui::components::button::icon_button as control;
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
-fn control(label: &'static str, path: &str) -> Stateful<Div> {
-    target(label)
-        .debug_selector(move || label.to_owned())
-        .aria_label(tr(label))
-        .size(px(32.))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .bg(rgba(0x00000015))
-        .hover(|s| s.bg(rgba(0x00000025)))
-        .active(|s| s.bg(rgba(0x00000033)))
-        .child(icon(path, 17., INK))
-}
-
 fn popup_control(
     label: &'static str,
     path: &str,

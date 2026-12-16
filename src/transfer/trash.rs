@@ -1,8 +1,8 @@
-use crate::ui::form::{self, ButtonStyle, button, card, label, ltr, small};
+use crate::ui::components::form::{self, ButtonStyle, button, card, label, ltr, small};
 use crate::{ShelfWindow, i18n::tr, shelf::Source};
 use crate::{app::recovery, transfer::recycling};
 use gpui::{App, Context, FocusHandle, Window, WindowHandle, prelude::*, px, size};
-use gpui::{Div, FontWeight, div, rgb};
+use gpui::{Div, FontWeight, div};
 
 enum Sheet {
     ConfirmTrash,
@@ -44,6 +44,8 @@ impl Render for Panel {
             |p, event: &gpui::KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" {
                     p.close(w, cx);
+                } else if event.keystroke.key == "tab" {
+                    form::tab(event.keystroke.modifiers.shift, w, cx);
                 }
             },
         ));
@@ -113,10 +115,7 @@ impl Sheet {
 
     pub fn render(&self, panel: &Panel, content: Div, dark: bool, cx: &Context<Panel>) -> Div {
         if matches!(self, Self::Trashing) {
-            return content
-                .justify_center()
-                .items_center()
-                .child(tr("trash-busy"));
+            return content.child(form::loading("trash-busy"));
         }
         let submit = if matches!(self, Self::ConfirmTrash) {
             button("confirm-trash", "trash-confirm", ButtonStyle::Destructive)
@@ -133,13 +132,11 @@ impl Sheet {
             .track_scroll(&panel.scroll);
         match self {
             Self::Failed(errors) => {
-                list = list
-                    .child(label(tr("trash-failed")).text_color(rgb(0xd73530)))
-                    .children(
-                        errors
-                            .iter()
-                            .map(|message| small(message.clone()).py(px(6.))),
-                    );
+                list = list.child(form::validation(tr("trash-failed"))).children(
+                    errors
+                        .iter()
+                        .map(|message| small(message.clone()).py(px(6.))),
+                );
             }
             _ => {
                 for source in &panel.sources {
@@ -163,7 +160,7 @@ impl Sheet {
         }
         content
             .child(form::header(
-                crate::shelf::source_count(&panel.sources),
+                small(crate::shelf::source_count(&panel.sources)),
                 Panel::close,
                 "menu-trash",
                 submit,
@@ -180,7 +177,7 @@ impl Sheet {
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
-    use crate::{ShelfAction, ui::form::click};
+    use crate::{ShelfAction, ui::components::form::click};
     use std::fs;
 
     fn show(

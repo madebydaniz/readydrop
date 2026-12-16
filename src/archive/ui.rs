@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{ShelfWindow, app::recovery, shelf::Source};
 
-use crate::ui::input::{Editor, FieldKey, Fields, TextForm};
+use crate::ui::components::input::{Editor, FieldKey, Fields, TextForm};
 use gpui::{
     Bounds, Context, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };

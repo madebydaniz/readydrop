@@ -1,7 +1,6 @@
-pub(crate) mod form;
-pub(crate) mod input;
-mod paragraph;
+pub(crate) mod components;
 use crate::i18n::tr;
+pub(crate) use components::button::info_button;
 use gpui::{
     Animation, App, Div, ElementId, MouseButton, PromptLevel, Stateful, Window, div, prelude::*,
     px, rgb, svg,
@@ -43,19 +42,6 @@ pub(crate) fn target(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-}
-
-pub(crate) fn info_button(key: &'static str) -> Stateful<Div> {
-    target(key)
-        .debug_selector(|| key.to_owned())
-        .aria_label(tr(key))
-        .size(px(22.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .child(icon(INFO, 14., 0x87878b))
 }
 
 pub(crate) fn motion(ms: u64) -> Animation {
