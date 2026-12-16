@@ -91,7 +91,13 @@ impl Artifact {
             name.push(kind.ext());
             publish_new(tmp, &dir.join(name), p, BESIDE)?
         } else {
-            // The staged file is on the source volume. Keep the source locked through the rename.
+            // MoveFileEx cannot overwrite an open destination. Close our handle and
+            // recheck the path, identity and content immediately before publication.
+            #[cfg(windows)]
+            {
+                drop(source);
+                self.stamp.checked(path)?;
+            }
             p.check()?;
             tmp.persist(path).map_err(|_| BESIDE)?;
             path.clone()
