@@ -1,5 +1,5 @@
 use super::*;
-use gpui::ShapedLine;
+use gpui::{ShapedLine, size};
 
 struct Cell {
     range: Range<usize>,
@@ -9,13 +9,13 @@ struct Cell {
 }
 
 #[derive(Default)]
-pub(super) struct Layout {
+pub(crate) struct Layout {
     cells: Vec<Cell>,
     stops: Vec<(usize, Pixels)>,
     origin: Point<Pixels>,
-    pub(super) scroll: Pixels,
-    pub(super) viewport: Bounds<Pixels>,
-    pub(super) max_scroll: Pixels,
+    pub(crate) scroll: Pixels,
+    pub(crate) viewport: Bounds<Pixels>,
+    pub(crate) max_scroll: Pixels,
 }
 
 impl Layout {
@@ -126,7 +126,7 @@ impl Layout {
             .find(|s| s.0 == index)
             .map_or(px(0.), |s| s.1)
     }
-    pub(super) fn rects(&self, range: Range<usize>) -> Vec<Bounds<Pixels>> {
+    pub(crate) fn rects(&self, range: Range<usize>) -> Vec<Bounds<Pixels>> {
         let mut rects: Vec<Bounds<Pixels>> = Vec::new();
         for c in &self.cells {
             if range.is_empty() || range.start >= c.range.end || range.end <= c.range.start {
@@ -158,15 +158,15 @@ impl Editor {
     pub(super) fn paint(
         &mut self,
         bounds: Bounds<Pixels>,
-        (field, key): (Field, &'static str),
+        (field, key): (impl FieldKey, &'static str),
         masked: bool,
         focused: bool,
         w: &mut Window,
         cx: &mut App,
     ) {
         let style = w.text_style();
-        let rename = matches!(field, Field::Rename(_));
-        let display = if self.is_empty() && !rename {
+        let left = field.left_aligned();
+        let display = if self.is_empty() && !left {
             tr(key)
         } else if masked {
             "•".repeat(self.graphemes(true).count())
@@ -196,19 +196,17 @@ impl Editor {
             .min(head)
             .max(head - width)
             .min(layout.max_scroll);
-        let align = if crate::i18n::rtl() && !rename && line.width < width {
+        let align = if crate::i18n::rtl() && !left && line.width < width {
             width - line.width
         } else {
             px(0.)
         };
         layout.origin = point(bounds.left() + align - layout.scroll, bounds.top());
-        if field == Field::Rename(rename::Input::Format) {
-            for (range, _) in crate::transfer::batch_rename::variables(&self.state.text) {
-                for mut rect in layout.rects(range) {
-                    rect.origin.x -= px(2.);
-                    rect.size.width += px(4.);
-                    w.paint_quad(fill(rect, rgba(0x087aff54)).corner_radii(px(8.)));
-                }
+        for range in field.tokens(&self.state.text) {
+            for mut rect in layout.rects(range) {
+                rect.origin.x -= px(2.);
+                rect.size.width += px(4.);
+                w.paint_quad(fill(rect, rgba(0x087aff54)).corner_radii(px(8.)));
             }
         }
         if focused && !selection.is_empty() {
@@ -227,7 +225,7 @@ impl Editor {
             }
             if selection.is_empty() {
                 let mut cursor = layout.rects(selection)[0];
-                if self.state.text.is_empty() && crate::i18n::rtl() && !rename {
+                if self.state.text.is_empty() && crate::i18n::rtl() && !left {
                     cursor.origin.x = bounds.left() + width;
                 }
                 w.paint_quad(fill(cursor, rgb(0x087aff)));

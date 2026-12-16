@@ -1,4 +1,7 @@
-use super::*;
+use crate::i18n::tr;
+use gpui::{App, Bounds, Context, Window, prelude::*, px};
+use std::time::Duration;
+type Secret = zeroize::Zeroizing<String>;
 use gpui::{
     ClipboardItem, Div, ElementInputHandler, EntityInputHandler, KeyDownEvent, MouseButton, Pixels,
     Point, Stateful, UTF16Selection, canvas, div, fill, point, rgb, rgba,
@@ -17,7 +20,7 @@ struct Snapshot {
 }
 
 #[derive(Default)]
-pub(super) struct Editor {
+pub(crate) struct Editor {
     state: Snapshot,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
@@ -64,11 +67,25 @@ fn bytes(text: &str, range: Range<usize>) -> Range<usize> {
 }
 
 impl Editor {
-    pub(super) fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
 
-    pub(super) fn localize_format(&mut self, language: &str) -> bool {
+    pub(crate) fn composing(&self) -> bool {
+        self.marked.is_some()
+    }
+    #[cfg(test)]
+    pub(crate) fn head(&self) -> usize {
+        self.state.head
+    }
+    #[cfg(test)]
+    pub(crate) fn layout(&self) -> &Layout {
+        &self.layout
+    }
+    pub(crate) fn rewrite_tokens(
+        &mut self,
+        replacements: impl Fn(&str) -> Vec<(Range<usize>, &'static str)>,
+    ) -> bool {
         if self.marked.is_some() {
             return false;
         }
@@ -76,10 +93,7 @@ impl Editor {
             .chain(&mut self.undo)
             .chain(&mut self.redo)
         {
-            let tokens: Vec<_> = crate::transfer::batch_rename::variables(&state.text)
-                .map(|(range, var)| (range, var.localized(language)))
-                .filter(|(range, name)| &state.text[range.clone()] != *name)
-                .collect();
+            let tokens = replacements(&state.text);
             // Replace from the end so earlier UTF-8 byte ranges stay valid.
             for (range, name) in tokens.into_iter().rev() {
                 for pos in [&mut state.anchor, &mut state.head] {
@@ -94,7 +108,7 @@ impl Editor {
         true
     }
 
-    fn selection(&self) -> Range<usize> {
+    pub(crate) fn selection(&self) -> Range<usize> {
         let (a, b) = (self.state.anchor, self.state.head);
         a.min(b)..a.max(b)
     }
@@ -147,7 +161,7 @@ impl Editor {
         );
     }
 
-    fn undo(&mut self, redo: bool) {
+    fn undo(&mut self, redo: bool) -> bool {
         let (from, to) = if redo {
             (&mut self.redo, &mut self.undo)
         } else {
@@ -157,6 +171,9 @@ impl Editor {
             to.push(std::mem::replace(&mut self.state, state));
             self.layout = Layout::default();
             self.marked = None;
+            true
+        } else {
+            false
         }
     }
 
@@ -190,14 +207,19 @@ impl Editor {
     }
 }
 
-impl Field {
+pub(crate) trait FieldKey: Copy + PartialEq + 'static {
     fn secret(self) -> bool {
-        matches!(self, Self::Password | Self::Confirm)
+        false
     }
-
+    fn left_aligned(self) -> bool {
+        false
+    }
+    fn tokens(self, _: &str) -> Vec<Range<usize>> {
+        Vec::new()
+    }
     fn deletion(self, text: &str, mut range: Range<usize>) -> Range<usize> {
-        if self == Self::Rename(rename::Input::Format) && !range.is_empty() {
-            for (token, _) in crate::transfer::batch_rename::variables(text) {
+        if !range.is_empty() {
+            for token in self.tokens(text) {
                 if range.start < token.end && range.end > token.start {
                     range.start = range.start.min(token.start);
                     range.end = range.end.max(token.end);
@@ -208,37 +230,64 @@ impl Field {
     }
 }
 
-impl Panel {
-    fn editor(&self, field: Field) -> &Editor {
-        match field {
-            Field::Rename(input) => &self.rename.as_ref().unwrap().fields[input as usize],
-            Field::Name => &self.name,
-            Field::Pattern => &self.pattern,
-            Field::Password => &self.form.password,
-            Field::Confirm => &self.form.confirm,
+pub(crate) trait Fields<K>: Sized + 'static {
+    fn editor(&self, field: K) -> &Editor;
+    fn editor_mut(&mut self, field: K) -> &mut Editor;
+    fn on_edit(&mut self, cx: &mut Context<Self>);
+    fn show_secrets(&self) -> bool {
+        false
+    }
+    fn focus_order(&self, cx: &App) -> Vec<K>;
+    fn escape(&mut self, w: &mut Window, cx: &mut Context<Self>);
+    fn submit(&mut self, field: K, w: &mut Window, cx: &mut Context<Self>);
+    fn editing_disabled(&self) -> bool;
+}
+
+// GPUI routes native input to one entity per focused form. Each field keeps its own editor.
+pub(crate) struct TextForm<M, K> {
+    pub(crate) model: M,
+    pub(crate) focus: gpui::FocusHandle,
+    pub(crate) scroll: gpui::ScrollHandle,
+    pub(crate) field: Option<K>,
+    drag: Option<Drag<K>>,
+}
+
+impl<M, K> Deref for TextForm<M, K> {
+    type Target = M;
+    fn deref(&self) -> &M {
+        &self.model
+    }
+}
+impl<M, K> std::ops::DerefMut for TextForm<M, K> {
+    fn deref_mut(&mut self) -> &mut M {
+        &mut self.model
+    }
+}
+impl<M: 'static, K: FieldKey> TextForm<M, K>
+where
+    Self: Fields<K>,
+{
+    pub(crate) fn new(model: M, cx: &mut Context<Self>) -> Self {
+        Self {
+            model,
+            focus: cx.focus_handle(),
+            scroll: gpui::ScrollHandle::new(),
+            field: None,
+            drag: None,
         }
     }
-    fn editor_mut(&mut self, field: Field) -> &mut Editor {
-        match field {
-            Field::Rename(input) => &mut self.rename.as_mut().unwrap().fields[input as usize],
-            Field::Name => &mut self.name,
-            Field::Pattern => &mut self.pattern,
-            Field::Password => &mut self.form.password,
-            Field::Confirm => &mut self.form.confirm,
-        }
+    pub(crate) fn cancel_drag(&mut self) {
+        self.drag = None;
+    }
+    #[cfg(test)]
+    pub(crate) fn drag_state(&self) -> Option<bool> {
+        self.drag.as_ref().map(|d| d.timer.is_some())
     }
     fn active(&self) -> Option<&Editor> {
         self.field.map(|field| self.editor(field))
     }
     fn edited(&mut self, w: &Window, cx: &mut Context<Self>) {
-        self.error = None;
-        self.message = None;
-        if let Some(rename) = &mut self.rename {
-            rename.refresh(&self.sources);
-        }
-        if self.field == Some(Field::Name) && self.name.marked.is_none() {
-            self.prepare(cx);
-        }
+        self.on_edit(cx);
         w.notify_text_input_changed(&self.focus);
         cx.notify();
     }
@@ -246,7 +295,7 @@ impl Panel {
         w.notify_text_selection_changed(&self.focus);
         cx.notify();
     }
-    pub(super) fn focus_field(&mut self, field: Field, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_field(&mut self, field: K, w: &mut Window, cx: &mut Context<Self>) {
         self.drag = None;
         self.unmark_text(w, cx);
         self.field = Some(field);
@@ -258,21 +307,9 @@ impl Panel {
     }
 
     fn tab(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let mut fields = Vec::new();
-        if let Some(rename) = &self.rename {
-            fields.extend(rename.inputs().map(Field::Rename));
-        } else {
-            if self.mode == Mode::Create {
-                fields.push(Field::Name);
-            }
-            if self.form.editing
-                || (self.mode == Mode::Create && self.options(cx).protection == Protection::Ask)
-            {
-                fields.extend([Field::Password, Field::Confirm]);
-            }
-            if self.mode != Mode::Create || self.expanded {
-                fields.push(Field::Pattern);
-            }
+        let mut fields = self.focus_order(cx);
+        if fields.is_empty() {
+            return;
         }
         if backwards {
             fields.reverse();
@@ -284,7 +321,7 @@ impl Panel {
         self.focus_field(fields[index], w, cx);
     }
 
-    pub(super) fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         self.drag = None;
         let k = &event.keystroke;
         let m = k.modifiers;
@@ -295,12 +332,12 @@ impl Panel {
             if self.field.take().is_some() {
                 cx.notify();
                 cx.stop_propagation();
-            } else if !self.embedded() {
-                self.close(w, cx);
+            } else {
+                self.escape(w, cx);
             }
             return;
         }
-        if self.busy() {
+        if self.editing_disabled() {
             return;
         }
         if k.key == "tab" {
@@ -343,8 +380,7 @@ impl Panel {
                 return;
             }
             "z" | "y" if shortcut => {
-                e.undo(m.shift || k.key == "y");
-                changed = true;
+                changed = e.undo(m.shift || k.key == "y");
             }
             "home" | "end" => e.go(if k.key == "home" { 0 } else { e.len() }, m.shift),
             "left" | "right" => {
@@ -382,14 +418,7 @@ impl Panel {
                 }
             }
             "enter" => {
-                if field == Field::Pattern && !self.pattern.is_empty() {
-                    self.apply_rule(cx);
-                } else if field == Field::Password {
-                    self.focus_field(Field::Confirm, w, cx);
-                } else {
-                    self.field = None;
-                    cx.notify();
-                }
+                self.submit(field, w, cx);
                 cx.stop_propagation();
                 return;
             }
@@ -406,16 +435,19 @@ impl Panel {
 
 const INPUT_PADDING: f32 = 8.;
 
-pub(super) struct Drag {
-    field: Field,
+struct Drag<K> {
+    field: K,
     x: Pixels,
     timer: Option<gpui::Task<()>>,
     _blur: gpui::Subscription,
     _activation: gpui::Subscription,
 }
 
-impl Panel {
-    fn begin_drag(&mut self, field: Field, x: Pixels, w: &mut Window, cx: &mut Context<Self>) {
+impl<M: 'static, K: FieldKey> TextForm<M, K>
+where
+    Self: Fields<K>,
+{
+    fn begin_drag(&mut self, field: K, x: Pixels, w: &mut Window, cx: &mut Context<Self>) {
         self.drag = Some(Drag {
             field,
             x,
@@ -472,12 +504,12 @@ impl Panel {
         cx.stop_propagation();
     }
 
-    fn dragging(&self, field: Field) -> bool {
+    fn dragging(&self, field: K) -> bool {
         self.drag.as_ref().is_some_and(|d| d.field == field)
     }
 
     // Window capture keeps the original input in charge across hitboxes.
-    fn track_drag(field: Field, w: &mut Window, cx: &Context<Self>) {
+    fn track_drag(field: K, w: &mut Window, cx: &Context<Self>) {
         let panel = cx.entity();
         w.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, w, cx| {
             if phase.capture() && panel.read(cx).dragging(field) {
@@ -495,12 +527,7 @@ impl Panel {
         });
     }
 
-    pub(super) fn input(
-        &self,
-        key: &'static str,
-        field: Field,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    pub(crate) fn input(&self, key: &'static str, field: K, cx: &Context<Self>) -> Stateful<Div> {
         let focused = self.field == Some(field);
         let entity = cx.entity();
         let reveal = focused && self.editor(field).reveal;
@@ -553,7 +580,7 @@ impl Panel {
                                         cx,
                                     );
                                 }
-                                let masked = field.secret() && !panel.form.visible;
+                                let masked = field.secret() && !panel.show_secrets();
                                 let active = focused && panel.focus.is_focused(w);
                                 let editor = panel.editor_mut(field);
                                 editor.reveal = false;
@@ -598,10 +625,16 @@ impl Panel {
             )
     }
 
-    pub(super) fn insert_variable(&mut self, token: &str, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn insert_at_caret(
+        &mut self,
+        field: K,
+        token: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.drag = None;
         self.unmark_text(w, cx);
-        self.field = Some(Field::Rename(rename::Input::Format));
+        self.field = Some(field);
         w.focus(&self.focus, cx);
         self.insert(None, token, false, None, w, cx);
     }
@@ -631,7 +664,10 @@ impl Panel {
     }
 }
 
-impl EntityInputHandler for Panel {
+impl<M: 'static, K: FieldKey> EntityInputHandler for TextForm<M, K>
+where
+    Self: Fields<K>,
+{
     fn text_for_range(
         &mut self,
         range: Range<usize>,
@@ -734,232 +770,5 @@ impl EntityInputHandler for Panel {
         let e = self.active()?;
         let i = e.layout.hit(position.x);
         Some(e.utf16(i..i).start)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui::TestAppContext;
-    #[gpui::test]
-    fn drag_selects_part_of_a_pattern(cx: &mut TestAppContext) {
-        let (panel, cx) = cx.add_window_view(|_, cx| {
-            let mut p = Panel::defaults(cx);
-            p.pattern = "*.bak".to_owned().into();
-            p
-        });
-        cx.run_until_parked();
-        let [a, b] = cx.update(|_, c| {
-            let e = &panel.read(c).pattern;
-            [2, 5].map(|i| e.layout.rects(i..i)[0].center())
-        });
-        cx.simulate_mouse_down(a, MouseButton::Left, Default::default());
-        cx.simulate_mouse_move(b, MouseButton::Left, Default::default());
-        cx.simulate_mouse_up(b, MouseButton::Left, Default::default());
-        cx.update(|_, c| assert_eq!(panel.read(c).pattern.selection(), 2..5));
-        cx.simulate_keystrokes("l o g");
-        cx.update(|_, c| assert_eq!(&*panel.read(c).pattern, "*.log"));
-    }
-
-    #[gpui::test]
-    fn drag_stays_with_its_field_until_release(cx: &mut TestAppContext) {
-        let (panel, cx) = cx.add_window_view(|_, cx| {
-            let mut p = Panel::defaults(cx);
-            p.mode = Mode::Create;
-            p.expanded = true;
-            p.name = "Atlas Export".to_owned().into();
-            p.pattern = "*.bak".to_owned().into();
-            p
-        });
-        cx.run_until_parked();
-        let (start, outside, other) = cx.update(|_, c| {
-            let p = panel.read(c);
-            let start = p.name.layout.rects(2..2)[0].center();
-            let end = p.name.layout.rects(7..7)[0].center();
-            let other = p.pattern.layout.rects(3..3)[0].center();
-            (start, point(end.x, other.y), other)
-        });
-        let left = MouseButton::Left;
-        cx.simulate_mouse_down(start, left, Default::default());
-        cx.simulate_mouse_move(outside, left, Default::default());
-        cx.update(|_, c| {
-            let p = panel.read(c);
-            assert_eq!(p.name.selection(), 2..7);
-            assert_eq!(p.pattern.selection(), 5..5);
-        });
-        cx.simulate_mouse_up(outside, left, Default::default());
-        cx.simulate_mouse_move(start, left, Default::default());
-        cx.update(|_, c| assert_eq!(panel.read(c).name.selection(), 2..7));
-        cx.simulate_mouse_down(other, left, Default::default());
-        cx.simulate_mouse_move(start, left, Default::default());
-        cx.simulate_mouse_up(start, left, Default::default());
-        cx.update(|_, c| assert_eq!(panel.read(c).name.selection(), 2..7));
-
-        cx.simulate_mouse_down(start, left, Default::default());
-        cx.simulate_keystrokes("escape");
-        cx.simulate_mouse_move(outside, left, Default::default());
-        cx.update(|_, c| {
-            assert!(panel.read(c).drag.is_none());
-            assert_eq!(panel.read(c).name.selection(), 2..2);
-        });
-    }
-
-    #[gpui::test]
-    fn drag_started_outside_does_not_extend_a_focused_selection(cx: &mut TestAppContext) {
-        let (panel, cx) = cx.add_window_view(|w, cx| {
-            let mut p = Panel::defaults(cx);
-            p.pattern = "*.bak".to_owned().into();
-            p.focus_field(Field::Pattern, w, cx);
-            p
-        });
-        cx.run_until_parked();
-        let inside = cx.update(|_, c| panel.read(c).pattern.layout.rects(2..2)[0].center());
-        let outside = point(inside.x, inside.y - px(36.));
-        cx.simulate_mouse_down(outside, MouseButton::Left, Default::default());
-        cx.simulate_mouse_move(inside, MouseButton::Left, Default::default());
-        cx.simulate_mouse_up(inside, MouseButton::Left, Default::default());
-        cx.update(|_, c| assert_eq!(panel.read(c).pattern.selection(), 0..5));
-    }
-
-    #[gpui::test]
-    fn stationary_drag_scrolls_both_ways_and_stops_on_release_or_blur(cx: &mut TestAppContext) {
-        let (panel, cx) = cx.add_window_view(|_, cx| {
-            let mut p = Panel::defaults(cx);
-            p.pattern = "abcdef".repeat(150).into();
-            p
-        });
-        cx.run_until_parked();
-        let bounds = cx.update(|_, c| panel.read(c).pattern.layout.viewport);
-        let start = bounds.center();
-        let left = point(bounds.left() - px(36.), start.y);
-        let right = point(bounds.right() + px(36.), start.y);
-        let state = |c: &App| {
-            let p = panel.read(c);
-            (p.pattern.state.head, p.pattern.layout.scroll)
-        };
-        let button = MouseButton::Left;
-        cx.simulate_mouse_down(start, button, Default::default());
-        cx.simulate_mouse_move(left, button, Default::default());
-        let initial = cx.update(|_, c| state(c));
-        cx.executor().advance_clock(Duration::from_millis(160));
-        cx.run_until_parked();
-        let after = cx.update(|_, c| state(c));
-        assert!(after.0 < initial.0 && after.1 < initial.1);
-        cx.simulate_mouse_up(left, button, Default::default());
-        cx.executor().advance_clock(Duration::from_millis(120));
-        cx.run_until_parked();
-        cx.update(|_, c| {
-            assert_eq!(state(c), after);
-            assert!(panel.read(c).drag.is_none());
-        });
-
-        cx.simulate_mouse_down(start, button, Default::default());
-        cx.simulate_mouse_move(right, button, Default::default());
-        let initial = cx.update(|_, c| state(c));
-        cx.executor().advance_clock(Duration::from_millis(64));
-        cx.run_until_parked();
-        let after = cx.update(|_, c| state(c));
-        assert!(after.0 > initial.0 && after.1 > initial.1);
-        cx.simulate_mouse_move(
-            point(start.x, start.y - px(60.)),
-            button,
-            Default::default(),
-        );
-        let vertical = cx.update(|_, c| state(c));
-        cx.executor().advance_clock(Duration::from_millis(64));
-        cx.run_until_parked();
-        cx.update(|_, c| {
-            assert_eq!(state(c), vertical);
-            assert_eq!(after.1, vertical.1);
-        });
-        cx.simulate_mouse_move(right, button, Default::default());
-        cx.executor().advance_clock(Duration::from_secs(2));
-        cx.run_until_parked();
-        cx.update(|_, c| {
-            let p = panel.read(c);
-            assert_eq!(state(c), (p.pattern.len(), p.pattern.layout.max_scroll));
-            assert!(p.drag.as_ref().unwrap().timer.is_none());
-        });
-        cx.simulate_mouse_move(left, button, Default::default());
-        cx.update(|w, c| w.blur(c));
-        cx.run_until_parked();
-        let at_blur = cx.update(|_, c| state(c));
-        cx.executor().advance_clock(Duration::from_millis(80));
-        cx.run_until_parked();
-        cx.update(|_, c| {
-            assert_eq!(state(c), at_blur);
-            assert!(panel.read(c).drag.is_none());
-        });
-    }
-
-    #[gpui::test]
-    fn native_editing_and_shortcuts(cx: &mut TestAppContext) {
-        let (panel, cx) = cx.add_window_view(|w, cx| {
-            let mut p = Panel::defaults(cx);
-            p.mode = Mode::Create;
-            p.expanded = true;
-            p.name = "Atlos".to_owned().into();
-            p.pattern = "*.bak".to_owned().into();
-            p.patch.protection = Some(Protection::Ask);
-            p.focus_field(Field::Name, w, cx);
-            p
-        });
-        cx.run_until_parked();
-        cx.simulate_keystrokes("end left backspace a");
-        cx.update(|_, c| assert_eq!(&*panel.read(c).name, "Atlas"));
-        cx.simulate_keystrokes("home right shift-right");
-        let primary = if cfg!(target_os = "macos") {
-            "cmd"
-        } else {
-            "ctrl"
-        };
-        cx.simulate_keystrokes(&format!("{primary}-c end {primary}-v"));
-        cx.update(|_, c| assert_eq!(&*panel.read(c).name, "Atlast"));
-        cx.simulate_keystrokes(&format!("{primary}-z {primary}-shift-z"));
-        cx.update(|_, c| assert_eq!(&*panel.read(c).name, "Atlast"));
-        cx.simulate_keystrokes(&format!("shift-left {primary}-x"));
-        cx.update(|_, c| assert_eq!(&*panel.read(c).name, "Atlas"));
-        cx.simulate_keystrokes("shift-tab home right right shift-end l o g");
-        cx.update(|_, c| assert_eq!(&*panel.read(c).pattern, "*.log"));
-        cx.simulate_keystrokes("tab end");
-        cx.update(|w, c| {
-            panel.update(c, |p, c| {
-                p.replace_text_in_range(None, " فارسی ", w, c);
-                p.replace_and_mark_text_in_range(None, "e", Some(1..1), w, c);
-                assert_eq!(p.marked_text_range(w, c), Some(12..13));
-                p.replace_text_in_range(None, "é", w, c);
-                assert_eq!(&*p.name, "Atlas فارسی é");
-                assert!(p.marked_text_range(w, c).is_none());
-            })
-        });
-        cx.simulate_keystrokes("tab");
-        cx.update(|w, c| {
-            panel.update(c, |p, c| {
-                p.replace_text_in_range(None, "a🧑‍💻b", w, c);
-                p.set_selected_text_range(1..6, w, c);
-                assert_eq!(p.selected_text_range(false, w, c).unwrap().range, 1..6);
-                p.form.visible = true;
-                c.notify();
-            })
-        });
-        cx.run_until_parked();
-        cx.update(|w, c| {
-            panel.update(c, |p, c| {
-                p.form.visible = false;
-                assert_eq!(p.selected_text_range(false, w, c).unwrap().range, 1..6);
-                assert_eq!(&*p.form.password, "a🧑‍💻b");
-            })
-        });
-        cx.update(|_, c| c.write_to_clipboard(ClipboardItem::new_string("unchanged".into())));
-        cx.simulate_keystrokes(&format!("{primary}-c {primary}-x"));
-        cx.update(|_, c| {
-            assert_eq!(
-                c.read_from_clipboard().unwrap().text().as_deref(),
-                Some("unchanged")
-            );
-            assert_eq!(panel.read(c).form.password.selection(), 1.."a🧑‍💻".len());
-        });
-        cx.simulate_keystrokes("delete end backspace");
-        cx.update(|_, c| assert_eq!(&*panel.read(c).form.password, "a"));
     }
 }

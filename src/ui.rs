@@ -1,4 +1,5 @@
 pub(crate) mod form;
+pub(crate) mod input;
 mod paragraph;
 use crate::i18n::tr;
 use gpui::{

@@ -11,7 +11,7 @@ use crate::{
 use gpui::{Div, EntityInputHandler, FontWeight, Stateful, div, rgb, rgba};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Input {
+pub(crate) enum Input {
     Format,
     Start,
     Find,
@@ -73,7 +73,7 @@ impl Panel {
         cx.spawn(async move |this, cx| {
             let blocked = check.await;
             let _ = this.update(cx, |panel, cx| {
-                panel.rename.as_mut().unwrap().blocked = blocked;
+                panel.model.rename.as_mut().unwrap().blocked = blocked;
                 cx.notify();
             });
         })
@@ -102,8 +102,8 @@ impl Panel {
 
     fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(owner) = self.owner else { return };
-        let state = self.rename.as_mut().unwrap();
-        if !state.ready(&self.sources) {
+        let state = self.model.rename.as_mut().unwrap();
+        if !state.ready(&self.model.sources) {
             return;
         }
         let Ok(targets) = state.preview.clone() else {
@@ -112,7 +112,7 @@ impl Panel {
         let close = state.close;
         state.busy = true;
         self.field = None;
-        self.drag = None;
+        self.cancel_drag();
         self.error = None;
         let sources = self.sources.clone();
         let task = cx.background_spawn(async move { batch_rename::run(&sources, &targets) });
@@ -133,7 +133,7 @@ impl Panel {
             });
             if !result.errors.is_empty() {
                 let _ = this.update(cx, |p, cx| {
-                    p.rename.as_mut().unwrap().busy = false;
+                    p.model.rename.as_mut().unwrap().busy = false;
                     p.error = Some(result.errors.join("\n"));
                     p.check_access(cx);
                     cx.notify();
@@ -148,7 +148,14 @@ impl Panel {
 impl State {
     pub fn sync_language(&mut self, sources: &[Source]) {
         let next = locale();
-        if self.language != next && self.fields[Input::Format as usize].localize_format(next) {
+        if self.language != next
+            && self.fields[Input::Format as usize].rewrite_tokens(|text| {
+                batch_rename::variables(text)
+                    .map(|(range, var)| (range, var.localized(next)))
+                    .filter(|(range, name)| &text[range.clone()] != *name)
+                    .collect()
+            })
+        {
             self.language = next;
             self.refresh(sources);
         }
@@ -236,15 +243,15 @@ impl State {
             )
             .child(tr(key))
             .on_click(cx.listener(move |panel, _, w, cx| {
-                let state = panel.rename.as_mut().unwrap();
+                let state = panel.model.rename.as_mut().unwrap();
                 state.replace = replace;
-                state.refresh(&panel.sources);
+                state.refresh(&panel.model.sources);
                 panel.error = None;
                 if replace {
                     panel.focus_field(Field::Rename(Input::Find), w, cx);
                 } else {
                     panel.unmark_text(w, cx);
-                    panel.drag = None;
+                    panel.cancel_drag();
                     panel.field = None;
                     cx.notify();
                 }
@@ -273,9 +280,9 @@ impl State {
                     .hover(|s| s.bg(rgba(0x087aff33)))
                     .active(|s| s.bg(rgba(0x087aff50)))
                     .child(token)
-                    .on_click(
-                        cx.listener(move |panel, _, w, cx| panel.insert_variable(token, w, cx)),
-                    )
+                    .on_click(cx.listener(move |panel, _, w, cx| {
+                        panel.insert_at_caret(Field::Rename(Input::Format), token, w, cx)
+                    }))
             }))
     }
 
@@ -289,7 +296,7 @@ impl State {
         if crate::macos::view(_window).is_some() {
             return crate::macos::hint::button(
                 key,
-                |p| &mut p.rename.as_mut().unwrap().hint,
+                |p| &mut p.model.rename.as_mut().unwrap().hint,
                 move |p| detail.rows(p),
                 cx,
             );
@@ -379,9 +386,9 @@ impl State {
                 .child(
                     line().child(
                         toggle("rename-case", self.case_sensitive, cx, |p, cx| {
-                            let state = p.rename.as_mut().unwrap();
+                            let state = p.model.rename.as_mut().unwrap();
                             state.case_sensitive = !state.case_sensitive;
-                            state.refresh(&p.sources);
+                            state.refresh(&p.model.sources);
                             p.error = None;
                             cx.notify();
                         })
@@ -446,7 +453,7 @@ impl State {
             )
             .child(
                 card().child(toggle("rename-close", self.close, cx, |panel, cx| {
-                    let state = panel.rename.as_mut().unwrap();
+                    let state = panel.model.rename.as_mut().unwrap();
                     state.close = !state.close;
                     cx.notify();
                 })),

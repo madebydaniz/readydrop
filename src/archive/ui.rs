@@ -1,6 +1,8 @@
 #[cfg(all(test, debug_assertions))]
 use crate::ui::form::click;
-mod input;
+mod fields;
+#[cfg(test)]
+mod input_tests;
 mod rename;
 mod render;
 use super::{
@@ -10,11 +12,10 @@ use super::{
 };
 use crate::{ShelfWindow, app::recovery, shelf::Source};
 
+use crate::ui::input::{Editor, FieldKey, Fields, TextForm};
 use gpui::{
-    Bounds, Context, FocusHandle, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*,
-    px, size,
+    Bounds, Context, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
-use input::Editor;
 use std::{collections::HashSet, path::Path, time::Duration};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -24,7 +25,7 @@ enum Mode {
     App,
 }
 #[derive(Clone, Copy, PartialEq)]
-enum Field {
+pub(crate) enum Field {
     Rename(rename::Input),
     Name,
     Pattern,
@@ -98,10 +99,9 @@ enum Phase {
     Writing(PathBuf),
     Failed,
 }
-pub struct Panel {
+pub(crate) type Panel = TextForm<ArchiveForm, Field>;
+pub(crate) struct ArchiveForm {
     owner: Option<WindowHandle<ShelfWindow>>,
-    focus: FocusHandle,
-    pub(crate) scroll: gpui::ScrollHandle,
     mode: Mode,
     shelf: Overrides,
     use_app_defaults: bool,
@@ -114,8 +114,6 @@ pub struct Panel {
     form: Form,
     pattern: Editor,
     edit_rule: Option<String>,
-    field: Option<Field>,
-    drag: Option<input::Drag>,
     expanded: bool,
     message: Option<String>,
     error: Option<String>,
@@ -219,36 +217,35 @@ fn basename(name: &str) -> String {
 
 impl Panel {
     pub fn defaults(cx: &mut Context<Self>) -> Self {
-        Self {
-            owner: None,
-            focus: cx.focus_handle(),
-            scroll: gpui::ScrollHandle::new(),
-            mode: Mode::App,
-            shelf: Overrides::default(),
-            use_app_defaults: false,
-            patch: Overrides::default(),
-            name: Editor::default(),
-            folder: PathBuf::new(),
-            sources: vec![],
-            rename: None,
-            include: HashSet::new(),
-            form: Form::default(),
-            pattern: Editor::default(),
-            edit_rule: None,
-            field: None,
-            drag: None,
-            expanded: false,
-            message: None,
-            error: None,
-            plan: None,
-            progress: Progress::default(),
-            phase: Phase::Idle,
-            version: 0,
-            detail: 0,
-            show_in: ShowIn::default(),
-            contents: false,
-            vault_busy: false,
-        }
+        Self::new(
+            ArchiveForm {
+                owner: None,
+                mode: Mode::App,
+                shelf: Overrides::default(),
+                use_app_defaults: false,
+                patch: Overrides::default(),
+                name: Editor::default(),
+                folder: PathBuf::new(),
+                sources: vec![],
+                rename: None,
+                include: HashSet::new(),
+                form: Form::default(),
+                pattern: Editor::default(),
+                edit_rule: None,
+                expanded: false,
+                message: None,
+                error: None,
+                plan: None,
+                progress: Progress::default(),
+                phase: Phase::Idle,
+                version: 0,
+                detail: 0,
+                show_in: ShowIn::default(),
+                contents: false,
+                vault_busy: false,
+            },
+            cx,
+        )
     }
     fn for_shelf(
         owner: WindowHandle<ShelfWindow>,
@@ -323,7 +320,7 @@ impl Panel {
         }
         if mode == Mode::Shelf {
             cx.observe_release_in(&entity, window, |this, _, w, cx| {
-                this.drag = None;
+                this.cancel_drag();
                 crate::close_panel(w, cx);
             })
             .detach();
@@ -370,7 +367,7 @@ impl Panel {
             self.form = Form::default();
             if matches!(self.field, Some(Field::Password | Field::Confirm)) {
                 self.field = None;
-                self.drag = None;
+                self.cancel_drag();
             }
         }
         self.prepare(cx);
@@ -406,7 +403,7 @@ impl Panel {
         self.form = Form::default();
         self.clear_rule_draft();
         self.field = None;
-        self.drag = None;
+        self.cancel_drag();
         self.prepare(cx);
     }
     fn output(&self, options: &Options) -> Option<PathBuf> {
@@ -534,7 +531,7 @@ impl Panel {
         self.edit_rule = None;
         if self.field == Some(Field::Pattern) {
             self.field = None;
-            self.drag = None;
+            self.cancel_drag();
         }
         self.error = None;
     }
@@ -756,7 +753,7 @@ impl Panel {
     }
 
     fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.drag = None;
+        self.cancel_drag();
         self.progress.cancel();
         if self.busy() {
             cx.notify();

@@ -779,8 +779,8 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = form::dark(window);
         let mut content = form::shell(&self.focus, dark).on_key_down(cx.listener(Self::key));
-        if let Some(rename) = &mut self.rename {
-            rename.sync_language(&self.sources);
+        if let Some(rename) = &mut self.model.rename {
+            rename.sync_language(&self.model.sources);
         }
         if let Some(rename) = &self.rename {
             return rename.render(
