@@ -13,6 +13,7 @@ use objc2_foundation::{NSArray, NSPoint, NSRect, NSURL};
 #[cfg(test)]
 use super::activation::Activation;
 use super::view;
+#[cfg(test)]
 use crate::ShelfWindow;
 #[cfg(test)]
 use crate::{Sort, settings::Settings};
@@ -159,7 +160,7 @@ fn snap(frame: NSRect, other: NSRect) -> NSPoint {
     )
 }
 
-pub fn align_on_release(window: &Window, cx: &App) {
+pub fn align_on_release<V: gpui::Render>(window: &Window, cx: &App) {
     let Some(panel) = view(window).and_then(|v| v.window()) else {
         return;
     };
@@ -183,9 +184,7 @@ pub fn align_on_release(window: &Window, cx: &App) {
         let other_frames = cx.update(|cx| {
             cx.windows()
                 .into_iter()
-                .filter(|handle| {
-                    handle.window_id() != id && handle.downcast::<ShelfWindow>().is_some()
-                })
+                .filter(|handle| handle.window_id() != id && handle.downcast::<V>().is_some())
                 .filter_map(|handle| {
                     handle
                         .update(cx, |_, window, _| {

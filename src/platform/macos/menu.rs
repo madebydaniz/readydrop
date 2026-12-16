@@ -1,5 +1,5 @@
 mod shelf;
-pub use shelf::popup;
+pub(crate) use shelf::{copy_files, popup};
 
 use block2::StackBlock;
 use gpui::{App, Bounds, Context, Global, Pixels, Window};
@@ -13,7 +13,7 @@ use objc2_foundation::{
     NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::{ShelfAction, ShelfWindow, app::recovery, i18n::tr, open_shelf};
+use crate::{ShelfAction, app::recovery, i18n::tr, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -230,7 +230,7 @@ pub fn install(cx: &mut App) {
         app.spawn(async move |cx| {
             cx.update(|cx| match index {
                 0 => open_shelf(cx),
-                1 => super::activation::paste(cx),
+                1 => crate::app::paste(cx),
                 2 => super::about::open(cx),
                 3 => super::preferences::open(cx),
                 4 => cx.quit(),

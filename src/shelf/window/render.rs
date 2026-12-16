@@ -53,7 +53,7 @@ impl Render for MissingTooltip {
 impl ShelfWindow {
     fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if macos::menu::popup(self, _button, _window, cx) {
+        if macos::menu::popup(&self.menu_state(), _button, _window, cx, menu::Command::run) {
             return;
         }
         self.all_shelves = false;
@@ -647,7 +647,7 @@ impl ShelfWindow {
                 return;
             }
             if prefs.align && !_event.modifiers.platform {
-                macos::interaction::align_on_release(window, cx);
+                macos::interaction::align_on_release::<Self>(window, cx);
             }
         }
         if self.action_panel.is_none() && !self.expanded {

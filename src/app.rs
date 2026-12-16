@@ -1,3 +1,7 @@
+#[cfg(target_os = "macos")]
+mod clipboard;
+#[cfg(target_os = "macos")]
+pub(crate) use clipboard::paste;
 pub(crate) mod recovery;
 #[cfg(target_os = "macos")]
 use crate::macos;

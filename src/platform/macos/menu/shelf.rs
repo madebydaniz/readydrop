@@ -9,69 +9,20 @@ use super::*;
 use crate::{
     Sort,
     i18n::counted,
-    macos::{
-        interaction::{self, Interaction},
-        preferences, settings,
-    },
+    macos::{interaction::Interaction, settings},
+    shelf::window::menu::{Command, MenuState},
 };
 
-#[derive(Clone, Copy)]
-enum Command {
-    Shelf(ShelfAction),
-    Copy,
-    Dock,
-    Rename,
-    Color(usize),
-    Pin,
-    Space,
-    Preferences,
-}
-
-impl Command {
-    fn run(
-        self,
-        shelf: &mut ShelfWindow,
-        button: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<ShelfWindow>,
-    ) {
-        match self {
-            Self::Shelf(action) => shelf.perform(action, window, cx),
-            Self::Copy => {
-                let urls: Vec<_> = shelf
-                    .available_paths()
-                    .iter()
-                    .filter_map(NSURL::from_file_path)
-                    .collect();
-                if !urls.is_empty() {
-                    let objects = urls
-                        .iter()
-                        .map(|url| ProtocolObject::from_ref(&**url))
-                        .collect::<Vec<_>>();
-                    let board = NSPasteboard::generalPasteboard();
-                    board.clearContents();
-                    board.writeObjects(&NSArray::from_slice(&objects));
-                }
-            }
-            Self::Dock => interaction::move_to(
-                window,
-                cx,
-                interaction::BorderClick::Edge,
-                &mut shelf.transition,
-            ),
-            Self::Rename => shelf.show_settings(button, window, cx),
-            Self::Preferences => cx.defer(preferences::open),
-            Self::Color(_) | Self::Pin | Self::Space => {
-                let mut options = shelf.settings.clone();
-                match self {
-                    Self::Color(index) => options.color = index,
-                    Self::Pin => options.pinned = !options.pinned,
-                    Self::Space => options.own_space = !options.own_space,
-                    _ => unreachable!(),
-                }
-                shelf.apply_settings(options, window, cx);
-            }
-        }
+pub(crate) fn copy_files(paths: &[std::path::PathBuf]) {
+    let urls: Vec<_> = paths.iter().filter_map(NSURL::from_file_path).collect();
+    if !urls.is_empty() {
+        let objects = urls
+            .iter()
+            .map(|url| ProtocolObject::from_ref(&**url))
+            .collect::<Vec<_>>();
+        let board = NSPasteboard::generalPasteboard();
+        board.clearContents();
+        board.writeObjects(&NSArray::from_slice(&objects));
     }
 }
 
@@ -123,7 +74,7 @@ impl Builder {
         }
     }
 
-    fn customize(&self, menu: &NSMenu, shelf: &ShelfWindow) {
+    fn customize(&self, menu: &NSMenu, shelf: &MenuState<'_>) {
         let custom = self.submenu(menu, "menu-customize");
         self.item(&custom, "menu-rename", Some(Command::Rename));
         separator(&custom);
@@ -165,10 +116,10 @@ impl Builder {
             .setState(shelf.settings.own_space.into());
     }
 
-    fn populate(&self, menu: &NSMenu, shelf: &ShelfWindow, prefs: &Interaction) {
-        let count = shelf.shelf.items.iter().filter(|i| i.available()).count();
+    fn populate(&self, menu: &NSMenu, shelf: &MenuState<'_>, prefs: &Interaction) {
+        let count = shelf.count;
         let available = count > 0;
-        let can_transfer = shelf.can_transfer();
+        let can_transfer = shelf.can_transfer;
         let mut nested = Vec::new();
         let mut place = |action, key| {
             if prefs.in_submenu(key) {
@@ -215,12 +166,12 @@ impl Builder {
         if can_transfer {
             place(ShelfAction::Trash, "menu-trash");
         }
-        let nonempty = !shelf.shelf.items.is_empty();
+        let nonempty = shelf.nonempty;
         if nonempty && prefs.in_submenu("clear") {
             nested.push((ShelfAction::Clear, "clear"));
         }
         let copy_text = Some(Command::Shelf(ShelfAction::CopyText));
-        let has_files = shelf.shelf.available_files().next().is_some();
+        let has_files = shelf.has_files;
         let nested_text = has_files && prefs.in_submenu("menu-text");
         if has_files && !nested_text {
             self.item(menu, "menu-text", copy_text);
@@ -245,7 +196,7 @@ impl Builder {
         let sort = self.submenu(menu, "sort-by");
         for (value, label) in Sort::OPTIONS {
             self.item(&sort, label, Some(Command::Shelf(ShelfAction::Sort(value))))
-                .setState((value == shelf.shelf.sort).into());
+                .setState((value == shelf.sort).into());
         }
         if nonempty && !prefs.in_submenu("clear") {
             self.item(menu, "clear", Some(Command::Shelf(ShelfAction::Clear)));
@@ -262,11 +213,12 @@ fn separator(menu: &NSMenu) {
     }
 }
 
-pub fn popup(
-    shelf: &ShelfWindow,
+pub(crate) fn popup<V: 'static>(
+    shelf: &MenuState<'_>,
     button: Bounds<Pixels>,
     window: &Window,
-    cx: &mut Context<ShelfWindow>,
+    cx: &mut Context<V>,
+    run: fn(Command, &mut V, Bounds<Pixels>, &mut Window, &mut Context<V>),
 ) -> bool {
     let Some(view) = crate::macos::view(window) else {
         return false;
@@ -287,7 +239,7 @@ pub fn popup(
         let this = this.clone();
         app.spawn(async move |cx| {
             let _ = cx.update(|window, cx| {
-                let _ = this.update(cx, |shelf, cx| command.run(shelf, button, window, cx));
+                let _ = this.update(cx, |shelf, cx| run(command, shelf, button, window, cx));
             });
         })
         .detach();

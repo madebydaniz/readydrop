@@ -8,7 +8,7 @@ mod login;
 pub mod menu;
 #[cfg(local_model)]
 pub(super) mod naming;
-mod preferences;
+pub(crate) mod preferences;
 pub(super) mod properties;
 pub(crate) use preferences::hint;
 pub mod settings;
@@ -241,4 +241,11 @@ mod tests {
             NSPoint::new(-400., 22.)
         );
     }
+}
+
+pub(crate) fn visible(window: &Window) -> bool {
+    view(window).and_then(|view| view.window()).map_or_else(
+        || window.is_visible(),
+        |w| w.isVisible() && w.isOnActiveSpace(),
+    )
 }

@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+pub(crate) mod menu;
 mod render;
 pub(crate) use render::MissingTooltip;
 mod actions;
@@ -315,7 +317,8 @@ impl ShelfWindow {
         displayed.name = self.title.clone();
         #[cfg(target_os = "macos")]
         {
-            self.options = macos::settings::show(&displayed, _button, _window, cx);
+            self.options =
+                macos::settings::show(&displayed, _button, _window, cx, Self::apply_settings);
             if self.options.is_some() {
                 return;
             }

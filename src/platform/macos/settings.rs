@@ -16,7 +16,6 @@ use objc2_foundation::{
 };
 
 use crate::{
-    ShelfWindow,
     i18n::{self, tr},
     settings::{COLORS, Settings},
 };
@@ -158,11 +157,12 @@ impl Drop for Popover {
     }
 }
 
-pub fn show(
+pub fn show<V: 'static>(
     settings: &Settings,
     button: Bounds<Pixels>,
     window: &Window,
-    cx: &mut Context<ShelfWindow>,
+    cx: &mut Context<V>,
+    apply: fn(&mut V, Settings, &mut Window, &mut Context<V>),
 ) -> Option<Popover> {
     let mtm = MainThreadMarker::new()?;
     let anchor = super::view(window)?.retain();
@@ -213,7 +213,7 @@ pub fn show(
         let owner = owner.clone();
         app.spawn(async move |cx| {
             let _ = cx.update(|window, cx| {
-                let _ = owner.update(cx, |shelf, cx| shelf.apply_settings(settings, window, cx));
+                let _ = owner.update(cx, |shelf, cx| apply(shelf, settings, window, cx));
             });
         })
         .detach();
