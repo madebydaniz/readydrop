@@ -1,6 +1,8 @@
 #[cfg(target_os = "macos")]
 mod clipboard;
 #[cfg(target_os = "macos")]
+pub(crate) mod commands;
+#[cfg(target_os = "macos")]
 pub(crate) use clipboard::paste;
 pub(crate) mod recovery;
 #[cfg(target_os = "macos")]
@@ -84,7 +86,7 @@ pub(crate) fn open_window(
             let mut view = ShelfWindow::new(window, cx);
             #[cfg(target_os = "macos")]
             if saved.is_none()
-                && let Some(prefs) = macos::interaction::Interaction::get(cx).cloned()
+                && let Some(prefs) = crate::settings::interaction::Interaction::get(cx).cloned()
             {
                 prefs.apply_defaults(&mut view, window, cx);
             }
@@ -137,7 +139,7 @@ pub fn run() -> io::Result<()> {
         archive::install(cx, dir.join("archives.json"));
         recovery::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
-        macos::menu::install(cx);
+        commands::install(cx);
         let _recovered = recovery::recover(cx);
         #[cfg(not(target_os = "macos"))]
         {

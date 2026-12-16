@@ -14,7 +14,7 @@ use objc2_foundation::{
 };
 
 use crate::ShelfAction;
-use crate::{app::recovery, i18n::tr, open_shelf};
+use crate::i18n::tr;
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -216,11 +216,19 @@ const STATUS_LABELS: [&str; 5] = [
     "quit",
 ];
 
-pub fn install(cx: &mut App) {
+pub(crate) enum StatusAction {
+    New,
+    Paste,
+    About,
+    Preferences,
+    Quit,
+    Clear,
+    Reopen(usize),
+}
+pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    super::activation::install(cx);
     let status = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = status.button(mtm) {
         button.setImage(Some(&status_icon()));
@@ -229,24 +237,27 @@ pub fn install(cx: &mut App) {
     let app = cx.to_async();
     let (menu, target) = menu(mtm, MenuKind::Actions, STATUS_LABELS, move |index| {
         app.spawn(async move |cx| {
-            cx.update(|cx| match index {
-                0 => open_shelf(cx),
-                1 => crate::app::paste(cx),
-                2 => crate::settings::about::open(cx),
-                3 => crate::settings::preferences::open(cx),
-                4 => cx.quit(),
-                _ => {}
-            });
+            let action = match index {
+                0 => StatusAction::New,
+                1 => StatusAction::Paste,
+                2 => StatusAction::About,
+                3 => StatusAction::Preferences,
+                4 => StatusAction::Quit,
+                _ => return,
+            };
+            cx.update(|cx| dispatch(action, cx));
         })
         .detach();
     });
     let app = cx.to_async();
     let history_target = menu_target(mtm, move |index| {
         app.spawn(async move |cx| {
-            cx.update(|cx| match index {
-                0 => recovery::clear(cx),
-                _ => recovery::reopen(index - 1, cx),
-            });
+            let action = if index == 0 {
+                StatusAction::Clear
+            } else {
+                StatusAction::Reopen(index - 1)
+            };
+            cx.update(|cx| dispatch(action, cx));
         })
         .detach();
     });
@@ -265,8 +276,6 @@ pub fn install(cx: &mut App) {
         about,
         history_target,
     });
-    refresh_history(cx);
-    refresh_shortcuts(cx);
     cx.on_app_quit(move |_| {
         let _keep_alive = &target;
         NSStatusBar::systemStatusBar().removeStatusItem(&status);
@@ -324,19 +333,12 @@ fn history_dates(language: &str) -> Retained<NSDateFormatter> {
 }
 
 pub(crate) fn refresh_language(cx: &mut App) {
-    crate::i18n::set_language(
-        &cx.global::<crate::settings::activation::Activation>()
-            .language,
-    );
     if let Some(status) = cx.try_global::<StatusMenu>() {
         status.menu.setUserInterfaceLayoutDirection(direction());
         for (item, key) in status.fixed_items.iter().zip(STATUS_LABELS) {
             item.setTitle(&NSString::from_str(&tr(key)));
         }
     }
-    recovery::refresh_language(cx);
-    refresh_history(cx);
-    cx.refresh_windows();
 }
 
 pub fn refresh_shortcuts(cx: &App) {
@@ -381,7 +383,11 @@ pub fn refresh_shortcuts(cx: &App) {
     }
 }
 
-pub fn refresh_history(cx: &App) {
+pub(crate) fn refresh_history<'a>(
+    cx: &App,
+    entries: impl ExactSizeIterator<Item = (&'a str, u64)>,
+    recent: usize,
+) {
     let Some(status) = cx.try_global::<StatusMenu>() else {
         return;
     };
@@ -395,8 +401,7 @@ pub fn refresh_history(cx: &App) {
     for _ in start..menu.indexOfItem(&status.about) {
         menu.removeItemAtIndex(start);
     }
-    let entries = recovery::entries(cx);
-    if entries.is_empty() {
+    if entries.len() == 0 {
         return;
     }
     let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(&status.about));
@@ -410,12 +415,12 @@ pub fn refresh_history(cx: &App) {
     let all = new_menu(mtm);
     let dates = history_dates(crate::i18n::locale());
     let icon = menu_symbol("history");
-    for (index, entry) in entries.iter().enumerate() {
-        let date = NSDate::dateWithTimeIntervalSince1970(entry.closed_at as f64);
+    for (index, (title, closed_at)) in entries.enumerate() {
+        let date = NSDate::dateWithTimeIntervalSince1970(closed_at as f64);
         let subtitle = dates.stringFromDate(&date);
         let row = || {
             let item = menu_item(ns_string!(""), &status.history_target);
-            set_shelf_title(&item, &entry.title);
+            set_shelf_title(&item, title);
             item.setTag(index as isize + 1);
             if index == 0 && bindings[2].enabled {
                 bindings[2].menu_key(&item);
@@ -428,7 +433,7 @@ pub fn refresh_history(cx: &App) {
             }
             item
         };
-        if index < recovery::RECENT {
+        if index < recent {
             insert(&row());
         }
         all.addItem(&row());

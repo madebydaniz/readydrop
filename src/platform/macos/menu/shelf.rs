@@ -9,7 +9,8 @@ use super::*;
 use crate::{
     Sort,
     i18n::counted,
-    macos::{interaction::Interaction, settings},
+    macos::settings,
+    settings::interaction::Interaction,
     shelf::window::menu::{Command, MenuState},
 };
 

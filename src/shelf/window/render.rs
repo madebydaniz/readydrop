@@ -635,7 +635,7 @@ impl ShelfWindow {
         cx: &mut Context<Self>,
     ) {
         #[cfg(target_os = "macos")]
-        if let Some(prefs) = macos::interaction::Interaction::get(cx) {
+        if let Some(prefs) = crate::settings::interaction::Interaction::get(cx) {
             if self.action_panel.is_none() && _event.click_count == 2 {
                 let body = Bounds::new(Default::default(), window.viewport_size()).inset(px(12.));
                 if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position)
@@ -763,12 +763,13 @@ impl Render for ShelfWindow {
                 #[cfg(target_os = "macos")]
                 if first
                     && !this.shelf.items.is_empty()
-                    && macos::interaction::Interaction::get(cx).is_some_and(|p| p.move_aside)
+                    && crate::settings::interaction::Interaction::get(cx)
+                        .is_some_and(|p| p.move_aside)
                 {
                     macos::interaction::move_to(
                         window,
                         cx,
-                        macos::interaction::BorderClick::Corner,
+                        crate::settings::interaction::BorderClick::Corner,
                         &mut this.transition,
                     );
                 }

@@ -57,7 +57,7 @@ pub(crate) struct ShelfWindow {
     pub(crate) title_task: Option<gpui::Task<()>>,
     pub(crate) editor: Option<settings::Editor>,
     #[cfg(target_os = "macos")]
-    pub(crate) overrides: macos::interaction::Overrides,
+    pub(crate) overrides: crate::settings::interaction::Overrides,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
     #[cfg(target_os = "macos")]
@@ -92,7 +92,7 @@ impl ShelfWindow {
                     .options
                     .as_ref()
                     .is_some_and(macos::settings::Popover::is_shown)
-                && macos::interaction::Interaction::get(cx).is_some_and(|p| p.collapse)
+                && crate::settings::interaction::Interaction::get(cx).is_some_and(|p| p.collapse)
             {
                 this.toggle(window, cx);
             }
@@ -159,11 +159,13 @@ impl ShelfWindow {
         }
         #[cfg(target_os = "macos")]
         {
-            self.overrides = saved.overrides.unwrap_or(macos::interaction::Overrides {
-                color: saved.settings.color != 0,
-                space: saved.settings.own_space,
-                sort: saved.sort != Sort::Added,
-            });
+            self.overrides = saved
+                .overrides
+                .unwrap_or(crate::settings::interaction::Overrides {
+                    color: saved.settings.color != 0,
+                    space: saved.settings.own_space,
+                    sort: saved.sort != Sort::Added,
+                });
         }
         self.shelf.sort_by(saved.sort);
         self.title = saved.title;

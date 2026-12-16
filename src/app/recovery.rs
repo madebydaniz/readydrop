@@ -152,7 +152,7 @@ fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
         .detach();
     }
     #[cfg(target_os = "macos")]
-    crate::macos::menu::refresh_history(cx);
+    super::commands::refresh_history(cx);
 }
 
 pub fn recover(cx: &mut App) -> bool {

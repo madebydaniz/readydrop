@@ -8,7 +8,6 @@ use objc2_foundation::MainThreadMarker;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::activation::Activation;
-use crate::{app::recovery, open_shelf};
 
 pub const COMMANDS: [&str; 3] = ["new-shelf", "clipboard-shelf", "reopen-last"];
 
@@ -159,7 +158,11 @@ impl Binding {
 struct Manager(GlobalHotKeyManager);
 impl Global for Manager {}
 
-pub fn install(shortcuts: &mut Shortcuts, cx: &mut App) {
+pub(crate) fn install(
+    shortcuts: &mut Shortcuts,
+    cx: &mut App,
+    dispatch: fn(usize, Binding, &mut App),
+) {
     let manager = GlobalHotKeyManager::new()
         .map_err(|e| eprintln!("Cannot start global shortcuts: {e}"))
         .ok();
@@ -189,15 +192,7 @@ pub fn install(shortcuts: &mut Shortcuts, cx: &mut App) {
                 else {
                     return;
                 };
-                if crate::settings::preferences::capture(bindings[index], cx) {
-                    return;
-                }
-                match index {
-                    0 => open_shelf(cx),
-                    1 => crate::app::paste(cx),
-                    2 => recovery::reopen(0, cx),
-                    _ => {}
-                }
+                dispatch(index, bindings[index], cx);
             });
         }
     })

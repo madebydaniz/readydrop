@@ -156,3 +156,6 @@ pub struct Overrides {
     pub space: bool,
     pub sort: bool,
 }
+
+#[cfg(test)]
+mod tests;

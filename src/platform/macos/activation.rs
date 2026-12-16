@@ -5,7 +5,6 @@ use std::{
 
 use crate::{
     i18n::tr,
-    open_window,
     settings::activation::{Activation, Modifier, Position, Sensitivity},
 };
 use block2::RcBlock;
@@ -30,10 +29,7 @@ pub(crate) fn save(json: &str) {
     }
 }
 
-pub fn install(cx: &mut App) {
-    let mut settings = Activation::load();
-    super::shortcuts::install(&mut settings.shortcuts, cx);
-    cx.set_global(settings);
+pub(crate) fn install(cx: &mut App, activate: fn(&mut App)) {
     let app = cx.to_async();
     let pending = RefCell::new(None);
     let monitor = RcBlock::new(move |_: std::ptr::NonNull<NSEvent>| {
@@ -94,7 +90,7 @@ pub fn install(cx: &mut App) {
                     shake.then_some(sensitivity),
                     held,
                 ) {
-                    cx.update(|cx| open_window(cx, None, None, true));
+                    cx.update(activate);
                     return;
                 }
             }

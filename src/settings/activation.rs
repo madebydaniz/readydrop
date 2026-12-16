@@ -92,7 +92,7 @@ impl Activation {
         let language_changed = prefs.language != language;
         let next = prefs.interaction.clone();
         if language_changed {
-            crate::macos::menu::refresh_language(cx);
+            crate::app::commands::refresh_language(cx);
         }
         next.refresh_open(&previous, language_changed, cx);
     }

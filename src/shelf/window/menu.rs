@@ -52,7 +52,7 @@ impl Command {
             Self::Dock => macos::interaction::move_to(
                 window,
                 cx,
-                macos::interaction::BorderClick::Edge,
+                crate::settings::interaction::BorderClick::Edge,
                 &mut shelf.transition,
             ),
             Self::Rename => shelf.show_settings(button, window, cx),
