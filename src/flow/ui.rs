@@ -145,9 +145,11 @@ impl Model {
     fn job(&self) -> Job {
         Job {
             plan: self.plan.clone(),
-            dir: self.dir.clone(),
-            keep: self.keep,
-            replace: self.replace,
+            destination: job::Destination::Flow {
+                dir: self.dir.clone(),
+                keep: self.keep,
+                replace: self.replace,
+            },
         }
     }
     fn valid(&self) -> bool {

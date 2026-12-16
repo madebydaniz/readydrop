@@ -123,3 +123,5 @@ flow-page = Seite
 flow-outputs = Ergebnisse
 flow-drag = Ziehe die ausgewählten Ergebnisse aus der Ablage in eine andere App.
 flow-exif = Die EXIF-Daten dieses Bildes lassen sich nicht sicher übernehmen.
+quick-write = Speichern neben dem Bild nicht möglich. Ordnerrechte und Speicherplatz prüfen.
+quick-locked = Datei gesperrt oder Zugriff verweigert. Freigeben und erneut versuchen.

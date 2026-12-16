@@ -8,6 +8,8 @@ use std::{
     },
 };
 use tempfile::NamedTempFile;
+mod delivery;
+use delivery::publish_new;
 
 const WRITE: &str = "flow-write";
 const STOP: &str = "flow-stopped";
@@ -43,9 +45,18 @@ pub(super) fn scan(sources: Vec<crate::shelf::Source>, progress: &Progress) -> V
 #[derive(Clone)]
 pub(super) struct Job {
     pub plan: Plan,
-    pub dir: PathBuf,
-    pub keep: bool,
-    pub replace: bool,
+    pub destination: Destination,
+}
+#[derive(Clone)]
+pub(super) enum Destination {
+    Flow {
+        dir: PathBuf,
+        keep: bool,
+        replace: bool,
+    },
+    QuickResize {
+        copy: bool,
+    },
 }
 #[derive(Clone)]
 pub(super) struct Published {
@@ -72,7 +83,7 @@ struct Run<'a> {
     job: &'a Job,
     progress: &'a Progress,
     ready: HashMap<Input, Artifact>,
-    temp: tempfile::TempDir,
+    temp: Option<tempfile::TempDir>,
     report: Report,
 }
 impl Job {
@@ -92,14 +103,25 @@ impl Job {
         if !report.errors.is_empty() {
             return report;
         }
-        let Ok(temp) = tempfile::Builder::new()
-            .prefix(".readydrop-")
-            .tempdir_in(&self.dir)
-        else {
-            report
-                .errors
-                .push((0, self.dir.display().to_string(), WRITE));
-            return report;
+        let temp = match &self.destination {
+            Destination::QuickResize { .. } => {
+                if plan.steps.len() != 1 || plan.steps[0].tool != Resize {
+                    report.errors.push((0, String::new(), INVALID));
+                    return report;
+                }
+                report.files.extend_from_slice(previous);
+                None
+            }
+            Destination::Flow { dir, .. } => match tempfile::Builder::new()
+                .prefix(".readydrop-")
+                .tempdir_in(dir)
+            {
+                Ok(folder) => Some(folder),
+                Err(_) => {
+                    report.errors.push((0, dir.display().to_string(), WRITE));
+                    return report;
+                }
+            },
         };
         let ready = plan
             .files
@@ -140,13 +162,28 @@ impl Job {
                 let cached = previous.iter().find(|f| {
                     f.key == item.key && inputs.iter().all(|k| matches!(k, Input::Shelf(_)))
                 });
+                if run.temp.is_none() && cached.is_some() {
+                    p.done.fetch_add(1, Relaxed);
+                    continue;
+                }
                 match run.make(idx, step, inputs, &item, cached) {
                     Ok(()) => (),
                     Err(STOP) => {
                         run.report.cancelled = true;
                         break 'steps;
                     }
-                    Err(e) => run.report.errors.push((idx, item.name, e)),
+                    Err(e) => {
+                        let name = if run.temp.is_none() {
+                            run.ready
+                                .get(&inputs[0])
+                                .and_then(|f| f.path.file_name())
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default()
+                        } else {
+                            item.name
+                        };
+                        run.report.errors.push((idx, name, e))
+                    }
                 }
             }
         }
@@ -171,6 +208,9 @@ impl Run<'_> {
             let bytes = match file.stamp.checked(&file.path) {
                 Ok(bytes) => bytes,
                 Err(e) => {
+                    if self.temp.is_none() {
+                        return Err(e);
+                    }
                     self.report.errors.push((
                         idx,
                         file.path
@@ -200,20 +240,28 @@ impl Run<'_> {
         if data.len() > 128 << 20 {
             return Err(LIMIT);
         }
-        let mut tmp = NamedTempFile::new_in(self.temp.path()).map_err(|_| WRITE)?;
-        tmp.write_all(&data)
-            .and_then(|_| tmp.as_file().sync_all())
-            .map_err(|_| WRITE)?;
         let after = data.len() as u64;
-        drop(data);
-        let (stamp, checked) = Stamp::read(tmp.path(), None)?;
-        if inspect(&checked)? != out.kind {
-            return Err(INVALID);
-        }
+        let (dir, keep, replace) = match &self.job.destination {
+            Destination::QuickResize { copy } => {
+                let file = &self.ready[&inputs[0]];
+                let (path, stamp) = file.resize(data, out.kind, *copy, self.progress)?;
+                self.report.files.push(Published {
+                    key: out.key,
+                    path,
+                    stamp,
+                    before,
+                    after,
+                    replace: Some(inputs[0]),
+                });
+                return Ok(());
+            }
+            Destination::Flow { dir, keep, replace } => (dir, *keep, *replace),
+        };
+        let temp = self.temp.as_ref().ok_or(WRITE)?.path();
+        let (tmp, mut ready_stamp) = delivery::stage(data, out.kind, temp, None, WRITE)?;
         self.progress.check()?;
-        let mut path = self.temp.path().join(Uuid::new_v4().to_string());
-        let mut ready_stamp = stamp;
-        if self.job.keep || idx + 1 == self.job.plan.steps.len() {
+        let path;
+        if keep || idx + 1 == self.job.plan.steps.len() {
             if let Some(old) = cached.filter(|old| {
                 old.stamp.hash == ready_stamp.hash && old.stamp.checked(&old.path).is_ok()
             }) {
@@ -221,23 +269,9 @@ impl Run<'_> {
                 ready_stamp = old.stamp.clone();
                 self.report.files.push(old.clone());
             } else {
-                let requested = self.job.dir.join(&out.name);
-                path = requested.clone();
-                loop {
-                    self.progress.check()?;
-                    match tmp.persist_noclobber(&path) {
-                        Ok(_) => break,
-                        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                            tmp = e.file;
-                            path = crate::transfer::available_name(&requested, false)
-                                .map_err(|_| WRITE)?;
-                        }
-                        Err(_) => return Err(WRITE),
-                    }
-                }
-                let replace =
-                    (self.job.replace && self.job.plan.steps.len() == 1 && !step.tool.document())
-                        .then_some(inputs[0]);
+                path = publish_new(tmp, &dir.join(&out.name), self.progress, WRITE)?;
+                let replace = (replace && self.job.plan.steps.len() == 1 && !step.tool.document())
+                    .then_some(inputs[0]);
                 self.report.files.push(Published {
                     key: out.key,
                     path: path.clone(),
@@ -248,6 +282,7 @@ impl Run<'_> {
                 });
             }
         } else {
+            path = temp.join(Uuid::new_v4().to_string());
             tmp.persist_noclobber(&path).map_err(|_| WRITE)?;
         }
         self.ready.insert(

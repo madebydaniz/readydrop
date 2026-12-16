@@ -108,7 +108,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             axis: Axis::Long,
-            limit: 1600,
+            limit: 1280,
             upscale: false,
             format: Format::Webp,
             quality: 85,

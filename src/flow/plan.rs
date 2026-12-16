@@ -17,6 +17,7 @@ const MAX_INPUT: u64 = 128 << 20;
 pub(super) struct Stamp {
     pub identity: Identity,
     pub hash: [u8; 32],
+    modified: Option<std::time::SystemTime>,
 }
 
 impl Stamp {
@@ -32,24 +33,57 @@ impl Stamp {
             return Err(LIMIT);
         }
         let f = File::open(path).map_err(|_| READ)?;
-        if Identity::of(&f).map_err(|_| READ)? != id {
+        Self::read_open(path, &f, id, meta)
+    }
+
+    fn read_open(
+        path: &Path,
+        f: &File,
+        id: Identity,
+        meta: std::fs::Metadata,
+    ) -> Result<(Self, Vec<u8>)> {
+        if Identity::of(f).map_err(|_| READ)? != id {
             return Err(CHANGED);
         }
         let mut data = Vec::new();
         f.take(MAX_INPUT + 1)
             .read_to_end(&mut data)
             .map_err(|_| READ)?;
-        if data.len() as u64 != meta.len() || Identity::at(path).map_err(|_| READ)?.0 != id {
+        let (current, status) = Identity::at(path).map_err(|_| READ)?;
+        let modified = meta.modified().ok();
+        if data.len() as u64 != meta.len()
+            || current != id
+            || status.len() != meta.len()
+            || status.modified().ok() != modified
+            || !status.is_file()
+        {
             return Err(CHANGED);
         }
         Ok((
             Self {
                 identity: id,
+                modified,
                 hash: Sha256::digest(&data).into(),
             },
             data,
         ))
     }
+    pub fn verify_locked(&self, path: &Path, file: &File) -> Result<()> {
+        let (id, meta) = Identity::at(path).map_err(|_| READ)?;
+        if id != self.identity
+            || !meta.is_file()
+            || meta.len() > MAX_INPUT
+            || meta.modified().ok() != self.modified
+        {
+            return Err(CHANGED);
+        }
+        let (stamp, _) = Self::read_open(path, file, id, meta)?;
+        if *self != stamp {
+            return Err(CHANGED);
+        }
+        Ok(())
+    }
+
     pub fn checked(&self, path: &Path) -> Result<Vec<u8>> {
         let (now, data) = Self::read(path, Some(&self.identity))?;
         if now != *self {

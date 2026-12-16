@@ -123,3 +123,5 @@ flow-page = page
 flow-outputs = Outputs
 flow-drag = Use the selected results on your shelf to drag them to another app.
 flow-exif = Cannot safely preserve this image’s EXIF data.
+quick-write = Can't save next to this image. Check folder permissions and free space.
+quick-locked = File locked or access denied. Unlock it and retry.

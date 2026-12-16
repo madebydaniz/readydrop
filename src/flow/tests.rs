@@ -118,9 +118,11 @@ pub(super) fn setup(dir: &Path) -> Plan {
 fn job(plan: Plan, dir: &Path) -> Job {
     Job {
         plan,
-        dir: dir.to_owned(),
-        keep: false,
-        replace: false,
+        destination: job::Destination::Flow {
+            dir: dir.to_owned(),
+            keep: false,
+            replace: false,
+        },
     }
 }
 #[test]
@@ -384,4 +386,117 @@ fn resize_preserves_primary_exif_and_normalizes_pixel_orientation() {
     assert!(
         matches!(&metadata.get_field(Tag::Artist,In::PRIMARY).unwrap().value,Value::Ascii(values) if values[0]==b"Studio")
     );
+}
+
+fn quick(paths: &[PathBuf], limit: u32, copy: bool) -> Job {
+    let mut plan = Plan {
+        files: paths.iter().cloned().map(source).collect(),
+        steps: vec![],
+    };
+    plan.add(
+        Resize,
+        Options {
+            limit,
+            ..Default::default()
+        },
+    );
+    Job {
+        plan,
+        destination: job::Destination::QuickResize { copy },
+    }
+}
+
+#[test]
+fn quick_copies_beside_each_input_without_overwriting_or_repeating_successes() {
+    let d = tempfile::tempdir().unwrap();
+    let paths = ["a", "b"].map(|folder| {
+        let dir = d.path().join(folder);
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("pic.png");
+        fs::write(&path, png(10, 6, 30)).unwrap();
+        path
+    });
+    let taken = paths[0].with_file_name("pic - Resized.png");
+    fs::write(&taken, b"untouched").unwrap();
+    let job = quick(&paths, 4, true);
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&paths[1])
+        .unwrap();
+    lock.lock().unwrap();
+    let first = job.run(&Progress::default(), &[]);
+    assert_eq!(first.files.len(), 1);
+    assert_eq!(first.errors.len(), 1);
+    drop(lock);
+    let second = job.run(&Progress::default(), &first.files);
+    assert!(second.errors.is_empty(), "{:?}", second.errors);
+    assert_eq!(second.files.len(), 2);
+    assert_eq!(second.files[0].path, first.files[0].path);
+    for (i, (path, output)) in paths.iter().zip(second.files).enumerate() {
+        assert_eq!(output.path.parent(), path.parent());
+        assert_eq!(fs::read(path).unwrap(), png(10, 6, 30));
+        assert_eq!(
+            inspect(&output.stamp.checked(&output.path).unwrap()),
+            Ok(Kind::Image(Format::Png, 4, 2))
+        );
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 3 - i);
+    }
+    assert_eq!(fs::read(taken).unwrap(), b"untouched");
+}
+
+#[test]
+fn quick_updates_only_on_apply_and_skips_identical_bytes() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("a.png");
+    let paths = std::slice::from_ref(&path);
+    fs::write(&path, png(10, 6, 22)).unwrap();
+    let (initial, bytes) = Stamp::read(&path, None).unwrap();
+    let noop = quick(paths, 1280, false).run(&Progress::default(), &[]);
+    assert_eq!(noop.files[0].stamp, initial);
+    assert_eq!(initial.checked(&path).unwrap(), bytes);
+    let task = quick(paths, 5, false);
+    let p = Progress::default();
+    p.cancel.store(true, Relaxed);
+    assert!(task.run(&p, &[]).cancelled);
+    assert_eq!(initial.checked(&path).unwrap(), bytes);
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    lock.lock().unwrap();
+    assert!(task.run(&Progress::default(), &[]).files.is_empty());
+    drop(lock);
+    assert_eq!(initial.checked(&path).unwrap(), bytes);
+    let changed = task.run(&Progress::default(), &[]);
+    assert!(changed.errors.is_empty(), "{:?}", changed.errors);
+    assert_eq!(changed.files[0].path, path);
+    let modified = changed.files[0].stamp.checked(&path).unwrap();
+    assert_eq!(inspect(&modified), Ok(Kind::Image(Format::Png, 5, 3)));
+    let retry = task.run(&Progress::default(), &changed.files);
+    assert!(retry.errors.is_empty());
+    assert_eq!(retry.files[0].stamp, changed.files[0].stamp);
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn quick_rejects_replaced_or_changed_inputs_and_never_updates_flow_originals() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("a.png");
+    let paths = std::slice::from_ref(&path);
+    let data = png(10, 6, 22);
+    fs::write(&path, &data).unwrap();
+    let mut task = quick(paths, 4, false);
+    fs::rename(&path, d.path().join("old.png")).unwrap();
+    fs::write(&path, &data).unwrap();
+    assert!(task.run(&Progress::default(), &[]).files.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), data);
+    task = quick(paths, 4, false);
+    fs::write(&path, png(10, 6, 40)).unwrap();
+    assert!(task.run(&Progress::default(), &[]).files.is_empty());
+    task = quick(paths, 4, false);
+    task.plan.add(Images, Options::default());
+    assert!(task.run(&Progress::default(), &[]).files.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), png(10, 6, 40));
 }
