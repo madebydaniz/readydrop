@@ -13,12 +13,18 @@ features = {"archive", "flow", "settings", "shelf", "transfer"}
 factories = re.compile(
     r"\bfn\s+(?:quick_header|show_in_picker|loading_apps|pill|picker|"
     r"header|back_button|icon_button|info_button|button|radio|switch|"
-    r"card|shell|input|loading|validation)\s*[(<]"
-    r"|\b(?:enum\s+ButtonStyle|struct\s+(?:Editor|TextForm|Pickers))\b"
+    r"card|shell|input|loading|validation|choice_label)\s*[(<]"
+    r"|\bfn\s+(?:control|row|section|secondary|hint|toggle)\s*[(<].*"
+    r"->\s*(?:Stateful<Div>|Div\b|gpui::AnyElement\b)"
+    r"|\benum\s+(?:ButtonStyle|SwitchStyle)\b"
+    r"|\bstruct\s+(?:Editor|TextForm|Pickers)\b"
 )
 native_picker = re.compile(r"\bchoose_value\b|\bNSPopUpButton\b")
 legacy = re.compile(r"\bui::(?:input|form)\b")
 errors = []
+for name in ("form", "input", "paragraph"):
+    if (src / f"ui/{name}.rs").exists():
+        errors.append(f"ui/{name}.rs belongs in ui/components")
 
 for path in sorted(src.rglob("*.rs")):
     rel = path.relative_to(src)
@@ -39,4 +45,3 @@ for path in sorted(src.rglob("*.rs")):
 
 if errors:
     sys.exit("\n".join(errors))
-
