@@ -1,10 +1,5 @@
 use crate::Shelf;
 
-#[cfg(all(local_model, target_os = "macos"))]
-mod apple;
-#[cfg(all(local_model, windows))]
-mod windows;
-
 #[cfg(local_model)]
 pub fn request(
     shelf: &Shelf,
@@ -45,11 +40,7 @@ fn file_names(shelf: &Shelf) -> String {
 
 #[cfg(local_model)]
 fn suggest(prompt: &str, locale: &str) -> Option<String> {
-    #[cfg(windows)]
-    use self::windows::generate;
-    #[cfg(target_os = "macos")]
-    use apple::generate;
-    let result = generate(prompt, locale)?;
+    let result = crate::platform::generate(prompt, locale, instructions)?;
     short_title(&result)
 }
 

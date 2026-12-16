@@ -21,15 +21,19 @@ mod ai {
     include!(concat!(env!("OUT_DIR"), "/windows_ai.rs"));
 }
 
-pub fn generate(names: &str, locale: &str) -> Option<String> {
+pub fn generate(names: &str, locale: &str, instructions: fn(&str) -> String) -> Option<String> {
     // All WinRT objects must be dropped on the worker before balancing RoInitialize.
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.ok()?;
-    let result = generate_in_apartment(names, locale);
+    let result = generate_in_apartment(names, locale, instructions);
     unsafe { RoUninitialize() };
     result
 }
 
-fn generate_in_apartment(names: &str, locale: &str) -> Option<String> {
+fn generate_in_apartment(
+    names: &str,
+    locale: &str,
+    instructions: fn(&str) -> String,
+) -> Option<String> {
     Package::Current().ok()?;
     if ai::LanguageModel::GetReadyState().ok()? != ai::AIFeatureReadyState::Ready {
         return None;
@@ -46,7 +50,7 @@ fn generate_in_apartment(names: &str, locale: &str) -> Option<String> {
         return None;
     }
     let language = String::from_utf16(&buffer[..len as usize - 1]).ok()?;
-    let prompt = format!("{}\n{names}", super::instructions(&language));
+    let prompt = format!("{}\n{names}", instructions(&language));
     let deadline = Instant::now() + Duration::from_secs(6);
     let load = ai::LanguageModel::CreateAsync().ok()?;
     wait_for(&load, deadline)?;

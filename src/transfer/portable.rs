@@ -1,5 +1,6 @@
-use super::{Transfer, rename::rename_new};
+use super::Transfer;
 use crate::identity::Identity;
+use crate::platform::rename_new;
 use std::{
     fs, io,
     path::{Path, PathBuf},

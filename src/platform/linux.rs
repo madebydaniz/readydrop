@@ -1,3 +1,4 @@
+pub(super) mod properties;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{App, ExternalPaths, FileDragPaths, Window};

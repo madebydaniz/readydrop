@@ -1,0 +1,85 @@
+pub(crate) mod identity;
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
+#[cfg(target_os = "macos")]
+pub(crate) mod macos;
+#[cfg(windows)]
+mod windows;
+#[cfg(target_os = "linux")]
+use linux as native;
+#[cfg(target_os = "macos")]
+use macos as native;
+#[cfg(windows)]
+use windows as native;
+#[cfg(unix)]
+mod unix;
+#[cfg(local_model)]
+pub(crate) use native::naming::generate;
+pub(crate) use native::properties::open as properties;
+#[cfg(unix)]
+pub(crate) use unix::rename_new;
+#[cfg(windows)]
+pub(crate) use windows::rename_new;
+
+use gpui::{App, ClipboardEntry, ExternalPaths, PathPromptOptions, Window};
+use std::path::PathBuf;
+pub(crate) fn clipboard_files(cx: &App) -> Option<ExternalPaths> {
+    #[cfg(target_os = "linux")]
+    if matches!(cx.compositor_name(), "X11" | "Wayland")
+        && let Some(paths) = linux::x11_clipboard()
+    {
+        return Some(paths);
+    }
+    cx.read_from_clipboard()?
+        .into_entries()
+        .find_map(|entry| match entry {
+            ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
+            #[cfg(target_os = "linux")]
+            ClipboardEntry::String(value) => linux::file_uris(value.text.lines()),
+            _ => None,
+        })
+}
+
+pub(crate) fn choose_folder(
+    _window: &Window,
+    cx: &App,
+    prompt: &str,
+) -> gpui::Task<Result<Option<PathBuf>, String>> {
+    let title = crate::i18n::tr(prompt);
+    #[cfg(target_os = "macos")]
+    if let Some(parent) = macos::view(_window).and_then(|view| view.window()) {
+        return cx
+            .foreground_executor()
+            .spawn(macos::transfer::choose_folder(parent, title));
+    }
+
+    let response = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(title.into()),
+    });
+    cx.foreground_executor().spawn(async move {
+        match response.await {
+            Ok(Ok(paths)) => Ok(paths.and_then(|mut paths| paths.pop())),
+            _ => Err(crate::i18n::tr("folder-picker-failed")),
+        }
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn each(
+    paths: &[PathBuf],
+    mut invoke: impl FnMut(&std::path::Path) -> bool,
+) -> Result<(), String> {
+    let failures: Vec<_> = paths
+        .iter()
+        .filter(|p| !invoke(p))
+        .map(|p| p.display().to_string())
+        .collect();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n"))
+    }
+}

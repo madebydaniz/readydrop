@@ -1,4 +1,5 @@
-use super::{destination::Outcome, rename::rename_new};
+use super::destination::Outcome;
+use crate::platform::rename_new;
 use crate::{i18n::tr, identity::Identity, shelf::Source};
 use regex::{NoExpand, Regex, RegexBuilder};
 use std::{

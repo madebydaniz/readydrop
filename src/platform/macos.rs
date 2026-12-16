@@ -6,7 +6,10 @@ mod incoming;
 pub mod interaction;
 mod login;
 pub mod menu;
+#[cfg(local_model)]
+pub(super) mod naming;
 mod preferences;
+pub(super) mod properties;
 pub(crate) use preferences::hint;
 pub mod settings;
 mod shortcuts;

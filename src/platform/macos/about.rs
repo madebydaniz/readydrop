@@ -25,7 +25,7 @@ pub fn open(cx: &mut App) {
 pub(super) fn logo() -> Arc<Image> {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
-        include_bytes!("../../assets/readydrop.png").to_vec(),
+        include_bytes!("../../../assets/readydrop.png").to_vec(),
     ))
 }
 

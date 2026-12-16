@@ -3,11 +3,12 @@ mod archive;
 mod grip;
 mod history;
 mod i18n;
-mod identity;
+mod platform;
 #[cfg(target_os = "linux")]
-mod linux;
+use platform::linux;
 #[cfg(target_os = "macos")]
-mod macos;
+use platform::macos;
+use platform::{clipboard_files, identity};
 #[cfg(any(local_model, test))]
 mod naming;
 mod path_serde;
@@ -22,7 +23,7 @@ mod transfer;
 mod ui;
 
 pub use app::run;
-use app::{clipboard_files, close_panel, open_shelf, open_window};
+use app::{close_panel, open_shelf, open_window};
 use settings::Settings;
 use shelf::{
     Shelf, Sort,

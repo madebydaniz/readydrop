@@ -1,19 +1,6 @@
 use std::{io, path::Path};
 
-#[cfg(unix)]
-pub(super) fn rename_new(source: &Path, dest: &Path) -> io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-    Ok(renameat_with(
-        CWD,
-        source,
-        CWD,
-        dest,
-        RenameFlags::NOREPLACE,
-    )?)
-}
-
-#[cfg(windows)]
-pub(super) fn rename_new(source: &Path, dest: &Path) -> io::Result<()> {
+pub(crate) fn rename_new(source: &Path, dest: &Path) -> io::Result<()> {
     use windows::{
         Win32::Foundation::ERROR_NOT_SAME_DEVICE,
         Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW},

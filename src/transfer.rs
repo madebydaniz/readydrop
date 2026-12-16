@@ -1,9 +1,7 @@
 use crate::{ShelfWindow, preview::preview};
 use gpui::{
-    App, CursorStyle, Div, FileDragPaths, PathPromptOptions, Pixels, Point, Stateful, Window, div,
-    prelude::*, px,
+    App, CursorStyle, Div, FileDragPaths, Pixels, Point, Stateful, Window, div, prelude::*, px,
 };
-use std::path::PathBuf;
 
 pub(crate) mod batch_rename;
 mod conflict;
@@ -12,7 +10,6 @@ mod dialog;
 #[cfg(any(not(target_os = "macos"), test))]
 mod portable;
 pub(crate) mod recycling;
-mod rename;
 pub(crate) mod rename_panel;
 pub(crate) mod trash;
 pub use destination::Transfer;
@@ -30,32 +27,7 @@ fn top_level(sources: &[crate::shelf::Source]) -> impl Iterator<Item = &crate::s
         .filter(move |s| !s.path.ancestors().skip(1).any(|p| roots.contains(p)))
 }
 
-pub fn choose_folder(
-    _window: &Window,
-    cx: &App,
-    prompt: &str,
-) -> gpui::Task<Result<Option<PathBuf>, String>> {
-    let title = crate::i18n::tr(prompt);
-    #[cfg(target_os = "macos")]
-    if let Some(parent) = crate::macos::view(_window).and_then(|view| view.window()) {
-        return cx
-            .foreground_executor()
-            .spawn(crate::macos::transfer::choose_folder(parent, title));
-    }
-
-    let response = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(title.into()),
-    });
-    cx.foreground_executor().spawn(async move {
-        match response.await {
-            Ok(Ok(paths)) => Ok(paths.and_then(|mut paths| paths.pop())),
-            _ => Err(crate::i18n::tr("folder-picker-failed")),
-        }
-    })
-}
+pub(crate) use crate::platform::choose_folder;
 
 #[derive(Clone)]
 pub struct Batch(std::rc::Rc<Vec<crate::shelf::Source>>);

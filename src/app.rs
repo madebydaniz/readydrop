@@ -1,39 +1,20 @@
 pub(crate) mod recovery;
-#[cfg(target_os = "linux")]
-use crate::linux;
 #[cfg(target_os = "macos")]
 use crate::macos;
 use crate::{ShelfWindow, archive, i18n, panel_size};
 use gpui::{
-    App, AppContext, ClipboardEntry, ExternalPaths, WindowBackgroundAppearance, WindowBounds,
-    WindowKind, WindowOptions, prelude::*, px,
+    App, AppContext, ExternalPaths, WindowBackgroundAppearance, WindowBounds, WindowKind,
+    WindowOptions, prelude::*, px,
 };
 #[cfg(not(target_os = "macos"))]
 use gpui::{Bounds, Window};
+#[cfg(target_os = "macos")]
+pub(crate) use macos::close as close_panel;
 use std::{
     fs::{self, File, TryLockError},
     io,
     path::Path,
 };
-pub(crate) fn clipboard_files(cx: &App) -> Option<ExternalPaths> {
-    #[cfg(target_os = "linux")]
-    if matches!(cx.compositor_name(), "X11" | "Wayland")
-        && let Some(paths) = linux::x11_clipboard()
-    {
-        return Some(paths);
-    }
-    cx.read_from_clipboard()?
-        .into_entries()
-        .find_map(|entry| match entry {
-            ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
-            #[cfg(target_os = "linux")]
-            ClipboardEntry::String(value) => linux::file_uris(value.text.lines()),
-            _ => None,
-        })
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) use macos::close as close_panel;
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn close_panel(window: &mut Window, _: &App) {

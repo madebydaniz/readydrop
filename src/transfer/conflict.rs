@@ -1,5 +1,5 @@
-use super::rename::rename_new;
 use crate::ShelfWindow;
+use crate::platform::rename_new;
 use crate::{i18n::tr, identity::Identity};
 use gpui::{AsyncWindowContext, PromptButton, PromptLevel, WeakEntity};
 use std::{

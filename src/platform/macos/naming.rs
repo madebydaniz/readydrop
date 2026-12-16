@@ -11,10 +11,10 @@ unsafe extern "C" {
     ) -> usize;
 }
 
-pub fn generate(prompt: &str, locale: &str) -> Option<String> {
+pub fn generate(prompt: &str, locale: &str, instructions: fn(&str) -> String) -> Option<String> {
     let name = NSLocale::localeWithLocaleIdentifier(&NSString::from_str("en"))
         .localizedStringForLocaleIdentifier(&NSString::from_str(locale));
-    let instructions = CString::new(super::instructions(&name.to_string())).ok()?;
+    let instructions = CString::new(instructions(&name.to_string())).ok()?;
     let language = CString::new(locale).ok()?;
     let input = CString::new(prompt).ok()?;
     let mut output = [0; 128];
