@@ -211,6 +211,9 @@ pub(crate) trait FieldKey: Copy + PartialEq + 'static {
     fn secret(self) -> bool {
         false
     }
+    fn numeric(self) -> bool {
+        false
+    }
     fn left_aligned(self) -> bool {
         false
     }
@@ -651,6 +654,13 @@ where
         cx: &mut Context<Self>,
     ) {
         let Some(field) = self.field else { return };
+        if field.numeric()
+            && !text
+                .chars()
+                .all(|c| matches!(c,'0'..='9'|'۰'..='۹'|'٠'..='٩'))
+        {
+            return;
+        }
         let e = self.editor_mut(field);
         let target = range
             .map(|r| bytes(e, r))

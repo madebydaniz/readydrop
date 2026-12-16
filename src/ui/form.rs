@@ -178,6 +178,34 @@ pub(crate) fn toggle<T: 'static>(
             .on_click(cx.listener(move |s, _, _, cx| f(s, cx))),
     )
 }
+pub(crate) fn back_button<T: 'static>(
+    close: fn(&mut T, &mut Window, &mut Context<T>),
+    dark: bool,
+    cx: &Context<T>,
+) -> Stateful<Div> {
+    let arrow = if rtl() {
+        "M9 5l7 7-7 7"
+    } else {
+        "M15 5l-7 7 7 7"
+    };
+    target("arc-return")
+        .debug_selector(|| "arc-return".into())
+        .aria_label(tr("arc-return"))
+        .size(px(32.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .bg(rgba(0x88888826))
+        .hover(|s| s.bg(rgba(0x88888847)))
+        .child(crate::icon(
+            arrow,
+            16.,
+            if dark { 0xf6f6f7 } else { 0x555558 },
+        ))
+        .on_click(cx.listener(move |s, _, w, cx| close(s, w, cx)))
+}
 pub(crate) fn header<T: 'static>(
     subtitle: String,
     close: fn(&mut T, &mut Window, &mut Context<T>),
@@ -186,34 +214,11 @@ pub(crate) fn header<T: 'static>(
     dark: bool,
     cx: &Context<T>,
 ) -> Div {
-    let arrow = if rtl() {
-        "M9 5l7 7-7 7"
-    } else {
-        "M15 5l-7 7 7 7"
-    };
     row()
         .flex_none()
         .h(px(36.))
         .gap(px(8.))
-        .child(
-            target("arc-return")
-                .debug_selector(|| "arc-return".into())
-                .aria_label(tr("arc-return"))
-                .size(px(32.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .bg(rgba(0x88888826))
-                .hover(|s| s.bg(rgba(0x88888847)))
-                .child(crate::icon(
-                    arrow,
-                    16.,
-                    if dark { 0xf6f6f7 } else { 0x555558 },
-                ))
-                .on_click(cx.listener(move |s, _, w, cx| close(s, w, cx))),
-        )
+        .child(back_button(close, dark, cx))
         .child(
             div()
                 .flex_1()

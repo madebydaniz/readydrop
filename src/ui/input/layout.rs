@@ -181,9 +181,12 @@ impl Editor {
             underline: None,
             strikethrough: None,
         };
-        let line = w
-            .text_system()
-            .shape_line(display.into(), px(13.), &[run], None);
+        let line = w.text_system().shape_line(
+            display.into(),
+            px(if field.numeric() { 15. } else { 13. }),
+            &[run],
+            None,
+        );
         let selection = self.selection();
         let layout = &mut self.layout;
         layout.shape(&self.state.text, &line, masked);
@@ -196,7 +199,7 @@ impl Editor {
             .min(head)
             .max(head - width)
             .min(layout.max_scroll);
-        let align = if crate::i18n::rtl() && !left && line.width < width {
+        let align = if (field.numeric() || (crate::i18n::rtl() && !left)) && line.width < width {
             width - line.width
         } else {
             px(0.)
