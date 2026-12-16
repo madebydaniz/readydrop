@@ -9,6 +9,7 @@ mod linux;
 mod macos;
 #[cfg(any(local_model, test))]
 mod naming;
+mod path_serde;
 mod preview;
 mod properties;
 mod settings;

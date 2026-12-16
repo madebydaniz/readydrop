@@ -235,19 +235,19 @@ impl Overrides {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Retry {
     options: Options,
-    #[serde(with = "crate::history::paths::single")]
+    #[serde(with = "crate::path_serde::single")]
     output: PathBuf,
     // Older path-only requests cannot prove which files were selected.
     #[serde(default)]
     inputs: Vec<RetryInput>,
-    #[serde(with = "crate::history::paths")]
+    #[serde(with = "crate::path_serde")]
     include: HashSet<PathBuf>,
     pub partial: writer::Partial,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct RetryInput {
-    #[serde(with = "crate::history::paths::single")]
+    #[serde(with = "crate::path_serde::single")]
     path: PathBuf,
     identity: crate::identity::Identity,
 }

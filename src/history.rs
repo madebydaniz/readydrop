@@ -15,62 +15,6 @@ use crate::{Settings, ShelfWindow, Sort, settings::COLORS};
 pub const RECENT: usize = 3;
 const LIMIT: usize = 50;
 
-// Keep ordinary paths readable, but preserve native filenames that are not UTF-8.
-pub(crate) mod paths {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use std::{
-        ffi::OsString,
-        path::{Path, PathBuf},
-    };
-
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Stored {
-        Text(String),
-        Native(OsString),
-    }
-    impl Stored {
-        fn path(self) -> PathBuf {
-            match self {
-                Self::Text(text) => text.into(),
-                Self::Native(name) => name.into(),
-            }
-        }
-    }
-
-    pub mod single {
-        use super::*;
-        pub fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
-            match path.to_str() {
-                Some(text) => serializer.serialize_str(text),
-                None => path.as_os_str().serialize(serializer),
-            }
-        }
-        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<PathBuf, D::Error> {
-            Stored::deserialize(d).map(Stored::path)
-        }
-    }
-
-    #[derive(Serialize)]
-    struct NativePath<'a>(#[serde(serialize_with = "single::serialize")] &'a Path);
-
-    pub fn serialize<'a, S: Serializer>(
-        paths: impl IntoIterator<Item = &'a PathBuf>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(paths.into_iter().map(|p| NativePath(p)))
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>, T: FromIterator<PathBuf>>(
-        d: D,
-    ) -> Result<T, D::Error> {
-        Ok(Vec::<Stored>::deserialize(d)?
-            .into_iter()
-            .map(Stored::path)
-            .collect())
-    }
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedShelf {
     #[serde(default = "Uuid::new_v4")]
@@ -80,7 +24,7 @@ pub struct SavedShelf {
     pub title: String,
     #[serde(default)]
     pub counted: bool,
-    #[serde(with = "paths")]
+    #[serde(with = "crate::path_serde")]
     pub paths: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<crate::identity::Reference>,

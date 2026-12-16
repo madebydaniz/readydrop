@@ -772,6 +772,13 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
     panel.run_until_parked();
     let copy = dir.path().join("interrupted.json");
     fs::copy(&db, &copy).unwrap();
+    let rows: serde_json::Value = serde_json::from_slice(&fs::read(&copy).unwrap()).unwrap();
+    let retry = &rows[0]["retry"];
+    assert_eq!(rows[0]["paths"], serde_json::json!([input]));
+    assert_eq!(retry["output"], output.to_str().unwrap());
+    assert_eq!(retry["inputs"][0]["path"], input.to_str().unwrap());
+    assert_eq!(retry["include"], serde_json::json!([input]));
+    assert!(retry["partial"]["path"].is_string());
     for file in [db, prefs] {
         assert!(
             !fs::read_to_string(file)
