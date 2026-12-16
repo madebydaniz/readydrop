@@ -122,3 +122,4 @@ flow-quality-error = Choose quality from 1 to 100
 flow-page = page
 flow-outputs = Outputs
 flow-drag = Use the selected results on your shelf to drag them to another app.
+flow-exif = Cannot safely preserve this image’s EXIF data.

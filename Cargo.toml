@@ -14,6 +14,7 @@ encoding_rs = "0.8"
 jiff = "0.2"
 regex = "1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+kamadak-exif = "0.6.2"
 lopdf = { version = "0.48", default-features = false }
 sha2 = "0.11"
 globset = { version = "0.4.22", default-features = false }

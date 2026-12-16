@@ -324,3 +324,64 @@ fn edited_tool_invalidates_previous_results_and_validates_relevant_fields_only()
     p.steps[0].options.format = Format::Jpeg;
     assert_eq!(p.preview()[0].as_ref().unwrap_err(), &"flow-quality-error");
 }
+#[test]
+fn resize_preserves_primary_exif_and_normalizes_pixel_orientation() {
+    use exif::{Field, In, Reader, Tag, Value, experimental::Writer};
+    use std::io::Cursor;
+    let fields = [
+        (Tag::Orientation, Value::Short(vec![6])),
+        (Tag::ImageWidth, Value::Long(vec![10])),
+        (Tag::PixelYDimension, Value::Long(vec![8])),
+        (Tag::Artist, Value::Ascii(vec![b"Studio".to_vec()])),
+    ]
+    .map(|(tag, value)| Field {
+        tag,
+        value,
+        ifd_num: In::PRIMARY,
+    });
+    let mut writer = Writer::new();
+    for f in &fields {
+        writer.push_field(f);
+    }
+    let mut data = Cursor::new(Vec::new());
+    writer.write(&mut data, true).unwrap();
+    let mut jpg = Vec::new();
+    let mut enc = JpegEncoder::new(&mut jpg);
+    enc.set_exif_metadata(data.into_inner()).unwrap();
+    enc.write_image(&[90; 240], 10, 8, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    assert_eq!(
+        pixels::process(&jpg, Resize, Options::default()).unwrap(),
+        jpg
+    );
+    let resized = pixels::process(
+        &jpg,
+        Resize,
+        Options {
+            limit: 5,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(inspect(&resized), Ok(Kind::Image(Format::Jpeg, 4, 5)));
+    let metadata = Reader::new()
+        .read_from_container(&mut Cursor::new(resized))
+        .unwrap();
+    for (tag, n) in [
+        (Tag::Orientation, 1),
+        (Tag::ImageWidth, 4),
+        (Tag::PixelYDimension, 5),
+    ] {
+        assert_eq!(
+            metadata
+                .get_field(tag, In::PRIMARY)
+                .unwrap()
+                .value
+                .get_uint(0),
+            Some(n)
+        );
+    }
+    assert!(
+        matches!(&metadata.get_field(Tag::Artist,In::PRIMARY).unwrap().value,Value::Ascii(values) if values[0]==b"Studio")
+    );
+}

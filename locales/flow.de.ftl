@@ -122,3 +122,4 @@ flow-quality-error = Qualität von 1 bis 100 wählen
 flow-page = Seite
 flow-outputs = Ergebnisse
 flow-drag = Ziehe die ausgewählten Ergebnisse aus der Ablage in eine andere App.
+flow-exif = Die EXIF-Daten dieses Bildes lassen sich nicht sicher übernehmen.

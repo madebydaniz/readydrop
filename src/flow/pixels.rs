@@ -13,6 +13,7 @@ use std::io::Cursor;
 pub(super) struct Picture {
     pixels: DynamicImage,
     format: Format,
+    exif: Option<Vec<u8>>,
     pub profile: Option<Vec<u8>>,
 }
 
@@ -59,6 +60,7 @@ fn load(mut decoder: impl ImageDecoder, format: Format) -> Result<Picture> {
     if color.bytes_per_pixel() > color.channel_count() {
         return Err("flow-color");
     }
+    let exif = decoder.exif_metadata().map_err(|_| INVALID)?;
     let orientation = decoder.orientation().map_err(|_| INVALID)?;
     let profile = decoder.icc_profile().map_err(|_| INVALID)?;
     if profile
@@ -72,6 +74,7 @@ fn load(mut decoder: impl ImageDecoder, format: Format) -> Result<Picture> {
     Ok(Picture {
         pixels,
         format,
+        exif,
         profile,
     })
 }
@@ -110,13 +113,53 @@ impl Picture {
         })
     }
 }
+// Rebuild the primary EXIF directory after rotating pixels. Thumbnail directories
+// and private offsets cannot safely be transplanted into a newly encoded image.
+fn resized_exif(data: Vec<u8>, w: u32, h: u32) -> Result<Vec<u8>> {
+    use exif::{In, Tag, Value, experimental::Writer};
+    let error = "flow-exif";
+    if data.len() > 1 << 20 {
+        return Err(LIMIT);
+    }
+    let metadata = exif::Reader::new().read_raw(data).map_err(|_| error)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut fields = Vec::new();
+    for field in metadata.fields().filter(|f| f.ifd_num == In::PRIMARY) {
+        if !seen.insert(field.tag) || matches!(field.value, Value::Unknown(..)) {
+            return Err(error);
+        }
+        let mut f = field.clone();
+        match f.tag {
+            Tag::Orientation => f.value = Value::Short(vec![1]),
+            Tag::ImageWidth | Tag::PixelXDimension => f.value = Value::Long(vec![w]),
+            Tag::ImageLength | Tag::PixelYDimension => f.value = Value::Long(vec![h]),
+            Tag::MakerNote | Tag::RelatedImageWidth | Tag::RelatedImageLength => continue,
+            _ => {}
+        }
+        fields.push(f);
+    }
+    let mut writer = Writer::new();
+    for f in &fields {
+        writer.push_field(f);
+    }
+    let mut out = Cursor::new(Vec::new());
+    writer
+        .write(&mut out, metadata.little_endian())
+        .map_err(|_| error)?;
+    Ok(out.into_inner())
+}
+
 fn write(
     mut enc: impl ImageEncoder,
     profile: Option<Vec<u8>>,
+    exif: Option<Vec<u8>>,
     pixels: &DynamicImage,
 ) -> Result<()> {
     if let Some(icc) = profile {
         enc.set_icc_profile(icc).map_err(|_| "flow-color")?;
+    }
+    if let Some(data) = exif {
+        enc.set_exif_metadata(data).map_err(|_| "flow-exif")?;
     }
     enc.write_image(
         pixels.as_bytes(),
@@ -128,11 +171,17 @@ fn write(
 }
 pub(super) fn process(data: &[u8], op: Tool, o: Options) -> Result<Vec<u8>> {
     let mut p = decode(data)?;
+    let mut exif = None;
     if op == Resize {
         let (w, h) = dimensions(p.pixels.width(), p.pixels.height(), o)?;
-        if (w, h) != (p.pixels.width(), p.pixels.height()) {
-            p.pixels = p.pixels.resize_exact(w, h, Sampling::Lanczos3);
+        if (w, h) == (p.pixels.width(), p.pixels.height()) {
+            return Ok(data.to_vec());
         }
+        exif = p.exif.take().map(|b| resized_exif(b, w, h)).transpose()?;
+        if p.format == Format::Jpeg && exif.as_ref().is_some_and(|b| b.len() > 65527) {
+            return Err("flow-exif");
+        }
+        p.pixels = p.pixels.resize_exact(w, h, Sampling::Lanczos3);
     }
     let mut out = Vec::new();
     match if op == Convert { o.format } else { p.format } {
@@ -141,6 +190,7 @@ pub(super) fn process(data: &[u8], op: Tool, o: Options) -> Result<Vec<u8>> {
             write(
                 JpegEncoder::new_with_quality(&mut out, o.quality),
                 p.profile,
+                exif,
                 &rgb,
             )?;
         }
@@ -153,10 +203,16 @@ pub(super) fn process(data: &[u8], op: Tool, o: Options) -> Result<Vec<u8>> {
             write(
                 PngEncoder::new_with_quality(&mut out, level, FilterType::Adaptive),
                 p.profile,
+                exif,
                 &p.pixels,
             )?;
         }
-        Format::Webp => write(WebPEncoder::new_lossless(&mut out), p.profile, &p.pixels)?,
+        Format::Webp => write(
+            WebPEncoder::new_lossless(&mut out),
+            p.profile,
+            exif,
+            &p.pixels,
+        )?,
     }
     Ok(out)
 }
