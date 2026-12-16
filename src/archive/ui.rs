@@ -737,7 +737,10 @@ impl Panel {
                     .ok()
                     .flatten()
                     .ok_or_else(|| tr("history-error"))?;
-                save.await.map_err(|e| e.to_string())?;
+                // A later snapshot need not contain this job's retry data.
+                if save.await.map_err(|e| e.to_string())? != history::SaveOutcome::Committed {
+                    return Err(tr("history-error"));
+                }
                 cx.background_spawn(async move {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task.run(stage)))
                         .unwrap_or_else(|_| Err(tr("arc-failed")))
@@ -814,6 +817,84 @@ impl Panel {
         })
         .detach();
     }
+}
+
+#[cfg(test)]
+#[gpui::test]
+fn writer_waits_for_a_committed_checkpoint(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("notes.txt");
+    let output = dir.path().join("notes.zip");
+    let parent = dir.path().join("state");
+    let db = parent.join("history.json");
+    fs::write(&input, "data").unwrap();
+    cx.update(|cx| history::install(cx, db.clone()));
+    let (owner, window) = cx.add_window_view(ShelfWindow::new);
+    window.update(|w, cx| {
+        owner.update(cx, |s, cx| {
+            s.shelf.add(&[input]);
+            s.perform(crate::ShelfAction::Archive, w, cx);
+        });
+    });
+    window.run_until_parked();
+    let panel = window.update(|_, cx| owner.read(cx).action_panel.clone().unwrap());
+    window.update(|_, cx| {
+        panel.update(cx, |p, _| {
+            p.folder = dir.path().to_owned();
+            p.show_in = ShowIn::Current;
+        });
+    });
+    let attempt = |window: &mut gpui::VisualTestContext| {
+        window.executor().advance_clock(Duration::from_millis(150));
+        window.run_until_parked();
+        let starts = window.update(|w, cx| {
+            panel.update(cx, |p, cx| {
+                p.start(w, cx);
+                assert!(p.busy());
+                assert!(owner.read(cx).running.is_some());
+                p.progress.writer_starts.clone()
+            })
+        });
+        window.run_until_parked();
+        window.update(|_, cx| {
+            let shelf = owner.read(cx);
+            assert!(shelf.running.is_none() && shelf.retry.is_none());
+        });
+        assert!(fs::read_dir(dir.path()).unwrap().all(|e| {
+            e.unwrap()
+                .path()
+                .extension()
+                .is_none_or(|ext| ext != "part")
+        }));
+        starts.load(Ordering::SeqCst)
+    };
+
+    fs::write(&parent, "not a directory").unwrap();
+    for superseded in [false, true] {
+        if superseded {
+            fs::remove_file(&parent).unwrap();
+            window.update(|_, cx| history::supersede_next_snapshot(cx));
+        }
+        assert_eq!(attempt(window), 0);
+        assert!(!output.exists());
+        window.update(|_, cx| {
+            assert_eq!(owner.read(cx).action_panel.as_ref(), Some(&panel));
+            panel.update(cx, |p, cx| {
+                assert!(!p.busy() && matches!(p.phase, Phase::Failed));
+                assert!(p.error.is_some() && p.plan.is_none());
+                if superseded {
+                    assert_eq!(p.error, Some(tr("history-error")));
+                }
+                p.error = None;
+                p.prepare(cx);
+            });
+        });
+    }
+
+    assert_eq!(attempt(window), 1);
+    let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+    assert_eq!(zip.by_name("notes.txt").unwrap().size(), 4);
+    window.update(|_, cx| assert!(owner.read(cx).action_panel.is_none()));
 }
 
 #[cfg(test)]

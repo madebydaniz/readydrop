@@ -169,13 +169,19 @@ pub struct History {
     entries: Vec<Arc<SavedShelf>>,
     open: std::collections::BTreeMap<Uuid, Arc<SavedShelf>>,
     revision: u64,
-    written: Arc<Mutex<u64>>,
+    latest_attempt: Arc<Mutex<u64>>,
     quitting: bool,
     #[cfg(target_os = "macos")]
     pending: std::collections::HashMap<Uuid, Vec<PathBuf>>,
 }
 
 impl Global for History {}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SaveOutcome {
+    Committed,
+    Superseded,
+}
 
 impl History {
     fn load(file: PathBuf) -> io::Result<Self> {
@@ -243,7 +249,7 @@ impl History {
         Ok(history)
     }
 
-    fn save(&self) -> io::Result<()> {
+    fn save(&self) -> io::Result<SaveOutcome> {
         let path = self.file.as_ref().ok_or(io::ErrorKind::NotConnected)?;
         let rows: Vec<_> = self
             .open
@@ -259,22 +265,22 @@ impl History {
                 reference.remember(path);
             }
         }
-        // A slower, older close must never undo a newer save or Clear History.
-        let mut written = self
-            .written
+        // Even a failed Clear fences older snapshots. The same revision can retry.
+        let mut latest = self
+            .latest_attempt
             .lock()
             .map_err(|_| io::Error::other("history lock"))?;
-        if *written > self.revision {
-            return Ok(());
+        if *latest > self.revision {
+            return Ok(SaveOutcome::Superseded);
         }
-        *written = self.revision;
+        *latest = self.revision;
         let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(dir)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir)?;
         temp.write_all(&serde_json::to_vec(&rows)?)?;
         temp.as_file_mut().sync_all()?;
         temp.persist(path)?;
-        Ok(())
+        Ok(SaveOutcome::Committed)
     }
 
     fn finish(&mut self, shelf: SavedShelf) {
@@ -444,7 +450,10 @@ pub fn checkpoint(view: &ShelfWindow, cx: &mut App) {
     }
 }
 
-pub fn snapshot(view: &ShelfWindow, cx: &mut App) -> Option<gpui::Task<io::Result<()>>> {
+pub(crate) fn snapshot(
+    view: &ShelfWindow,
+    cx: &mut App,
+) -> Option<gpui::Task<io::Result<SaveOutcome>>> {
     let history = cx.global_mut::<History>();
     if history.quitting || history.file.is_none() || view.shelf.items.is_empty() {
         return None;
@@ -473,6 +482,14 @@ pub fn clear(cx: &mut App) {
         #[cfg(target_os = "macos")]
         history.pending.clear();
     });
+}
+
+#[cfg(test)]
+pub(crate) fn supersede_next_snapshot(cx: &App) {
+    // Run a newer save without the pending operation's recovery data first.
+    let mut newer = cx.global::<History>().clone();
+    newer.revision += 2;
+    assert_eq!(newer.save().unwrap(), SaveOutcome::Committed);
 }
 
 pub fn reopen(index: usize, cx: &mut App) {
@@ -547,6 +564,52 @@ mod tests {
     use super::*;
     use gpui::TestAppContext;
 
+    #[test]
+    fn failed_newer_save_cannot_acknowledge_an_older_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("blocked");
+        fs::write(&parent, b"not a directory").unwrap();
+        let older = History {
+            file: Some(parent.join("history.json")),
+            revision: 1,
+            ..History::default()
+        };
+        let mut newer = older.clone();
+        newer.revision += 1;
+
+        assert!(newer.save().is_err());
+        assert_eq!(older.save().unwrap(), SaveOutcome::Superseded);
+        assert!(!parent.join("history.json").exists());
+        fs::remove_file(&parent).unwrap();
+        assert_eq!(newer.save().unwrap(), SaveOutcome::Committed);
+        assert_eq!(fs::read(parent.join("history.json")).unwrap(), b"[]");
+    }
+
+    #[gpui::test]
+    fn newer_save_and_failed_clear_both_fence_older_records(cx: &mut TestAppContext) {
+        let (dir, db, paths) = setup(cx);
+        add(cx, &paths[..1]);
+        let older = cx.update(|cx| cx.global::<History>().clone());
+        add(cx, &paths[1..]);
+        let before_clear = cx.update(|cx| cx.global::<History>().clone());
+        assert_eq!(older.save().unwrap(), SaveOutcome::Superseded);
+        assert_eq!(History::load(db.clone()).unwrap().entries.len(), 2);
+
+        // Fail persist, then remove the obstruction before the delayed write runs.
+        fs::rename(&db, dir.path().join("previous.json")).unwrap();
+        fs::create_dir(&db).unwrap();
+        let mut cleared = before_clear.clone();
+        cleared.entries.clear();
+        cleared.revision += 1;
+        assert!(cleared.save().is_err());
+        fs::remove_dir(&db).unwrap();
+        assert_eq!(before_clear.save().unwrap(), SaveOutcome::Superseded);
+        assert!(!db.exists());
+        cleared.revision += 1;
+        assert_eq!(cleared.save().unwrap(), SaveOutcome::Committed);
+        assert_eq!(fs::read(db).unwrap(), b"[]");
+    }
+
     #[gpui::test]
     fn crash_snapshot_restores_one_live_shelf_and_cannot_undo_clear(cx: &mut TestAppContext) {
         let (dir, db, paths) = setup(cx);
@@ -587,7 +650,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(clear);
         cx.run_until_parked();
-        delayed.save().unwrap();
+        assert_eq!(delayed.save().unwrap(), SaveOutcome::Superseded);
         assert!(History::load(db).unwrap().open.is_empty());
         cx.update(|c| {
             install(c, profile.clone());
@@ -1070,8 +1133,8 @@ mod tests {
         let stale = again.clone();
         again.entries.clear();
         again.revision += 1;
-        again.save().unwrap();
-        stale.save().unwrap();
+        assert_eq!(again.save().unwrap(), SaveOutcome::Committed);
+        assert_eq!(stale.save().unwrap(), SaveOutcome::Superseded);
         assert!(History::load(db).unwrap().entries.is_empty());
     }
 

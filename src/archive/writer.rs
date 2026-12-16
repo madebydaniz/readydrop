@@ -167,6 +167,8 @@ impl Entry {
 
 impl Job {
     pub fn run(self, mut staging: Staging) -> Result<u64, String> {
+        #[cfg(test)]
+        self.progress.writer_starts.fetch_add(1, Ordering::SeqCst);
         self.progress.check().map_err(|e| e.to_string())?;
         self.plan.validate(&self.options)?;
         if self.options.protection != Protection::Off

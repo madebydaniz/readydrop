@@ -402,6 +402,8 @@ fn resolve_password(
 
 #[derive(Clone, Default)]
 pub struct Progress {
+    #[cfg(test)]
+    writer_starts: Arc<AtomicU64>,
     cancel: Arc<AtomicBool>,
     bytes: Arc<AtomicU64>,
     files: Arc<AtomicU64>,
