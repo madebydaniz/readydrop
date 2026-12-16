@@ -287,6 +287,12 @@ impl Shelf {
             .collect()
     }
 
+    pub fn available_files(&self) -> impl Iterator<Item = &Item> {
+        self.items
+            .iter()
+            .filter(|item| item.available() && !item.directory)
+    }
+
     pub fn batch_items(&self) -> impl Iterator<Item = &Item> {
         let all = !self.items.iter().any(|item| item.selected);
         self.items

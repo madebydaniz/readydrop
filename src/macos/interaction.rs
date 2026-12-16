@@ -77,6 +77,7 @@ impl Interaction {
                 | "arc-shelf"
                 | "review"
                 | "copy-paths"
+                | "menu-text"
                 | "menu-rename-files"
                 | "menu-info"
                 | "menu-trash"
@@ -495,6 +496,7 @@ mod tests {
         assert!(prefs.interaction.align && prefs.interaction.smart_names);
         assert!(!prefs.interaction.in_submenu("paste"));
         assert!(prefs.interaction.in_submenu("copy-paths"));
+        assert!(prefs.interaction.in_submenu("menu-text"));
         assert!(prefs.interaction.in_submenu("arc-create"));
         assert!(prefs.interaction.in_submenu("menu-rename-files"));
         assert!(prefs.interaction.in_submenu("menu-info"));

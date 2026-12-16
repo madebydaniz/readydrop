@@ -22,6 +22,7 @@ menu-customize = سفارشی‌سازی قفسه
 menu-rename = تغییر نام…
 menu-text-actions = اقدامات متن
 menu-text = کپی محتوای متن
+menu-text-empty = متن خواندنی در این قفسه پیدا نشد. محتوای کلیپ‌بورد تغییری نکرد.
 menu-general = اقدامات عمومی
 menu-info = اطلاعات بیشتر
 menu-rename-files = تغییر نام فایل‌ها…

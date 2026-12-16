@@ -15,6 +15,7 @@ mod settings;
 mod shelf;
 #[cfg(test)]
 mod tests;
+mod text_copy;
 mod transfer;
 
 use std::{
@@ -153,6 +154,7 @@ fn motion(ms: u64) -> Animation {
 #[derive(Clone, Copy)]
 enum ShelfAction {
     Transfer(Transfer),
+    CopyText,
     GetInfo,
     Trash,
     RenameFiles,
@@ -185,6 +187,7 @@ impl ShelfAction {
             Self::AppSettings => SLIDERS,
             Self::Transfer(Transfer::Copy) => "M9 9h12v12H9zM5 15H3V3h12v2",
             Self::Transfer(Transfer::Move) => "M3 12h16m-6-6 6 6-6 6M22 4v16",
+            Self::CopyText => "M5 2h9l5 5v15H5zM14 2v5h5M8 11h8m-8 4h8m-8 4h5",
             Self::GetInfo => INFO,
             Self::Trash => TRASH,
             Self::RenameFiles => "M4 16L16 4l4 4L8 20H4zM13 7l4 4",
@@ -226,6 +229,7 @@ impl ShelfAction {
             if !expanded {
                 actions.push((Self::Clear, "clear"));
             }
+            actions.push((Self::CopyText, "menu-text"));
             actions.push((Self::GetInfo, "menu-info"));
             actions.push((Self::RenameFiles, "menu-rename-files"));
             actions.push((Self::Archive, "arc-create"));
@@ -431,6 +435,7 @@ impl ShelfWindow {
         self.menu_open = false;
         match action {
             ShelfAction::Transfer(action) => action.choose(self, window, cx),
+            ShelfAction::CopyText => text_copy::copy(&self.shelf, window, cx),
             ShelfAction::GetInfo => properties::show(self.available_paths(), window, cx),
             ShelfAction::RenameFiles | ShelfAction::Trash => {
                 if self.can_transfer() {
@@ -512,9 +517,11 @@ impl ShelfWindow {
         let choices = ShelfAction::menu(self.shelf.items.is_empty(), self.expanded);
         let can_transfer = self.can_transfer();
         let available = self.shelf.items.iter().any(Item::available);
+        let has_files = self.shelf.available_files().next().is_some();
         let rows = choices
             .into_iter()
             .filter(move |(action, _)| match action {
+                ShelfAction::CopyText => has_files,
                 ShelfAction::GetInfo => available,
                 ShelfAction::Transfer(_) | ShelfAction::RenameFiles | ShelfAction::Trash => {
                     can_transfer

@@ -22,6 +22,7 @@ menu-customize = Customize Shelf
 menu-rename = Change name…
 menu-text-actions = Text Actions
 menu-text = Copy text contents
+menu-text-empty = No readable text found on this shelf. The clipboard is unchanged.
 menu-general = General Actions
 menu-info = Get Info
 menu-rename-files = Rename files…

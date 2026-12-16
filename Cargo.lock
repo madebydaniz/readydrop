@@ -5303,6 +5303,7 @@ dependencies = [
  "block2 0.6.2",
  "dirs",
  "drag",
+ "encoding_rs",
  "fluent-bundle",
  "global-hotkey",
  "globset",

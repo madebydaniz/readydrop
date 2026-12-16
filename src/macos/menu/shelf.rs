@@ -219,12 +219,22 @@ impl Builder {
         if nonempty && prefs.in_submenu("clear") {
             nested.push((ShelfAction::Clear, "clear"));
         }
-        if available || !nested.is_empty() {
+        let copy_text = Some(Command::Shelf(ShelfAction::CopyText));
+        let has_files = shelf.shelf.available_files().next().is_some();
+        let nested_text = has_files && prefs.in_submenu("menu-text");
+        if has_files && !nested_text {
+            self.item(menu, "menu-text", copy_text);
+        }
+        if nested_text || !nested.is_empty() {
             let all = self.submenu(menu, "menu-all");
-            if available {
+            if nested_text {
                 self.heading(&all, "menu-text-actions");
-                self.item(&all, "menu-text", None);
-                separator(&all);
+                self.item(&all, "menu-text", copy_text);
+            }
+            if !nested.is_empty() && available {
+                if nested_text {
+                    separator(&all);
+                }
                 self.heading(&all, "menu-general");
             }
             for (action, key) in nested {

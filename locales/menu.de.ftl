@@ -22,6 +22,7 @@ menu-customize = Ablage anpassen
 menu-rename = Name ändern …
 menu-text-actions = Textaktionen
 menu-text = Textinhalt kopieren
+menu-text-empty = Diese Ablage enthält keinen lesbaren Text. Die Zwischenablage bleibt unverändert.
 menu-general = Allgemeine Aktionen
 menu-info = Weitere Infos
 menu-rename-files = Dateien umbenennen …
