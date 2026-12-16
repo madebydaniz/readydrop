@@ -231,6 +231,8 @@ pub(crate) trait FieldKey: Copy + PartialEq + 'static {
 }
 
 pub(crate) trait Fields<K>: Sized + 'static {
+    const ESCAPE_BLURS_FIELD: bool = true;
+
     fn editor(&self, field: K) -> &Editor;
     fn editor_mut(&mut self, field: K) -> &mut Editor;
     fn on_edit(&mut self, cx: &mut Context<Self>);
@@ -329,7 +331,7 @@ where
             return;
         }
         if k.key == "escape" {
-            if self.field.take().is_some() {
+            if Self::ESCAPE_BLURS_FIELD && self.field.take().is_some() {
                 cx.notify();
                 cx.stop_propagation();
             } else {

@@ -53,7 +53,7 @@ pub(crate) struct ShelfWindow {
     pub(crate) settings: Settings,
     pub(crate) title: String,
     pub(crate) title_task: Option<gpui::Task<()>>,
-    pub(crate) editor: Option<settings::Editor>,
+    pub(crate) editor: Option<gpui::Entity<settings::ShelfForm>>,
     #[cfg(target_os = "macos")]
     pub(crate) overrides: crate::settings::interaction::Overrides,
     #[cfg(target_os = "macos")]
@@ -96,7 +96,7 @@ impl ShelfWindow {
                 this.toggle(window, cx);
             }
             if !window.is_window_active() && (this.menu_open || this.editor.is_some()) {
-                this.editor = None;
+                this.dismiss_editor(window, cx);
                 this.menu_open = false;
                 cx.notify();
             }
@@ -293,7 +293,7 @@ impl ShelfWindow {
         cx: &mut Context<Self>,
     ) {
         self.menu_open = false;
-        self.editor = None;
+        self.dismiss_editor(window, cx);
         let before = self.shelf.items.len();
         let skipped = self.shelf.add(paths);
         if self.shelf.items.len() != before {
@@ -309,7 +309,7 @@ impl ShelfWindow {
     pub(crate) fn show_settings(
         &mut self,
         _button: Bounds<Pixels>,
-        _window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.menu_open = false;
@@ -320,12 +320,12 @@ impl ShelfWindow {
         #[cfg(target_os = "macos")]
         {
             self.options =
-                macos::settings::show(&displayed, _button, _window, cx, Self::apply_settings);
+                macos::settings::show(&displayed, _button, window, cx, Self::apply_settings);
             if self.options.is_some() {
                 return;
             }
         }
-        self.editor = Some(settings::Editor::new(&displayed));
+        self.editor = Some(cx.new(|cx| settings::ShelfForm::open(displayed, window, cx)));
         cx.notify();
     }
 }

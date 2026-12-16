@@ -20,7 +20,7 @@ fn popup_control(
     label: &'static str,
     path: &str,
     cx: &Context<ShelfWindow>,
-    open: fn(&mut ShelfWindow, Bounds<Pixels>, &Window, &mut Context<ShelfWindow>),
+    open: fn(&mut ShelfWindow, Bounds<Pixels>, &mut Window, &mut Context<ShelfWindow>),
 ) -> Div {
     let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
     let anchor = bounds.clone();
@@ -51,7 +51,7 @@ impl Render for MissingTooltip {
 }
 
 impl ShelfWindow {
-    fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &Window, cx: &mut Context<Self>) {
+    fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         if macos::menu::popup(&self.menu_state(), _button, _window, cx, menu::Command::run) {
             return;
@@ -723,12 +723,10 @@ impl Render for ShelfWindow {
                 }),
             )
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                let key = &event.keystroke;
                 if this.editor.is_some() {
-                    this.edit_settings(key, window, cx);
-                    cx.stop_propagation();
                     return;
                 }
+                let key = &event.keystroke;
                 if key.key == "escape" {
                     if this.menu_open {
                         this.menu_open = false;
@@ -796,8 +794,6 @@ impl Render for ShelfWindow {
                     ),
             )
             .when(self.menu_open, |el| el.child(self.menu(cx)))
-            .when_some(self.editor.as_ref(), |el, editor| {
-                el.child(editor.panel(cx))
-            })
+            .when_some(self.editor.clone(), |el, editor| el.child(editor))
     }
 }
