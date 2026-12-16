@@ -1,13 +1,12 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use gpui::{Bounds, Context, Div, Pixels, Task, div, prelude::*, px};
+use gpui::{Bounds, Context, Div, Pixels, Task, div, prelude::*};
 use objc2::{MainThreadOnly, rc::Retained};
 use objc2_app_kit::{
     NSFont, NSPopover, NSPopoverBehavior, NSTextAlignment, NSTextField, NSView, NSViewController,
 };
 use objc2_foundation::{NSPoint, NSRect, NSRectEdge, NSSize, NSString};
 
-use super::{Preferences, row};
 use crate::{
     i18n::{rtl, tr},
     macos,
@@ -78,13 +77,6 @@ fn show(view: &NSView, bounds: Bounds<Pixels>, anchor: &NSView, interactive: boo
         window.setIgnoresMouseEvents(!interactive);
     }
     Bubble(popup)
-}
-
-pub(super) fn info(control: impl IntoElement, key: &'static str, cx: &Context<Preferences>) -> Div {
-    row()
-        .gap(px(4.))
-        .child(control)
-        .child(button(key, |p| &mut p.hint, |_| None, cx))
 }
 
 pub(crate) fn button<V: 'static>(

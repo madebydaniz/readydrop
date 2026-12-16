@@ -1,5 +1,11 @@
 #[cfg(target_os = "macos")]
+pub(crate) mod about;
+#[cfg(target_os = "macos")]
+pub(crate) mod activation;
+#[cfg(target_os = "macos")]
 pub(crate) mod interaction;
+#[cfg(target_os = "macos")]
+pub(crate) mod preferences;
 use crate::{
     BLUE, INK, MUTED, ShelfWindow,
     i18n::{self, tr},
@@ -37,7 +43,7 @@ impl Settings {
 pub(super) fn smart_names(_cx: &App) -> bool {
     #[cfg(target_os = "macos")]
     return _cx
-        .try_global::<crate::macos::activation::Activation>()
+        .try_global::<activation::Activation>()
         .is_none_or(|p| p.interaction.smart_names);
     #[cfg(not(target_os = "macos"))]
     true

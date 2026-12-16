@@ -1,11 +1,13 @@
 use std::{sync::Arc, time::Duration};
 
+use crate::macos::{
+    self,
+    bundle::{build_number, instance_id},
+};
 use gpui::{
     App, ClipboardItem, Context, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent, Task,
     Window, WindowAppearance, div, img, prelude::*, px, rgb, rgba, size,
 };
-use objc2_foundation::{NSBundle, NSString, NSUserDefaults, ns_string};
-use uuid::Uuid;
 
 use crate::{
     i18n::{rtl, tr},
@@ -17,7 +19,7 @@ pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LINKS: [&str; 5] = ["website", "tips", "terms", "privacy", "acknowledgements"];
 
 pub fn open(cx: &mut App) {
-    super::open_panel(cx, size(px(400.), px(606.)), |window, cx| {
+    macos::open_panel(cx, size(px(400.), px(606.)), |window, cx| {
         About::new(instance_id(), window, cx)
     });
 }
@@ -25,21 +27,8 @@ pub fn open(cx: &mut App) {
 pub(super) fn logo() -> Arc<Image> {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
-        include_bytes!("../../../assets/readydrop.png").to_vec(),
+        include_bytes!("../../assets/readydrop.png").to_vec(),
     ))
-}
-
-fn instance_id() -> String {
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = ns_string!("ReadyDropInstanceID");
-    if let Some(id) = defaults.stringForKey(key) {
-        return id.to_string();
-    }
-
-    let id = Uuid::new_v4().simple().to_string()[..12].to_ascii_uppercase();
-    // NSString is a property list value supported by NSUserDefaults.
-    unsafe { defaults.setObject_forKey(Some(&NSString::from_str(&id)), key) };
-    id
 }
 
 pub(super) struct About {
@@ -66,12 +55,8 @@ impl About {
     }
 
     fn embedded(id: String, logo: Arc<Image>) -> Self {
-        let build =
-            NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleVersion"));
-        let version = build
-            .as_deref()
-            .and_then(|b| b.downcast_ref::<NSString>())
-            .map_or_else(|| VERSION.to_string(), |b| format!("{VERSION} ({b})"));
+        let version =
+            build_number().map_or_else(|| VERSION.to_string(), |b| format!("{VERSION} ({b})"));
         Self {
             focus: None,
             logo,
@@ -223,9 +208,9 @@ impl Render for About {
                         let command =
                             key.modifiers.platform && key.modifiers.number_of_modifiers() == 1;
                         if key.key == "escape" || (command && key.key == "w") {
-                            super::close(window, cx);
+                            macos::close(window, cx);
                         } else if command {
-                            super::menu::dispatch_shortcut(&key.key, cx);
+                            macos::menu::dispatch_shortcut(&key.key, cx);
                         }
                     })
             })

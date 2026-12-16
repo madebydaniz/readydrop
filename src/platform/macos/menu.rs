@@ -13,7 +13,8 @@ use objc2_foundation::{
     NSRect, NSSize, NSString, ns_string,
 };
 
-use crate::{ShelfAction, app::recovery, i18n::tr, open_shelf};
+use crate::ShelfAction;
+use crate::{app::recovery, i18n::tr, open_shelf};
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -123,7 +124,7 @@ fn direction() -> NSUserInterfaceLayoutDirection {
     }
 }
 
-pub(super) fn choice_label(label: &str) -> String {
+pub(crate) fn choice_label(label: &str) -> String {
     match label {
         "quick-look" => "Quick Look".into(),
         name if name.starts_with('@') => name[1..].into(),
@@ -231,8 +232,8 @@ pub fn install(cx: &mut App) {
             cx.update(|cx| match index {
                 0 => open_shelf(cx),
                 1 => crate::app::paste(cx),
-                2 => super::about::open(cx),
-                3 => super::preferences::open(cx),
+                2 => crate::settings::about::open(cx),
+                3 => crate::settings::preferences::open(cx),
                 4 => cx.quit(),
                 _ => {}
             });
@@ -322,8 +323,11 @@ fn history_dates(language: &str) -> Retained<NSDateFormatter> {
     dates
 }
 
-pub(super) fn refresh_language(cx: &mut App) {
-    crate::i18n::set_language(&cx.global::<super::activation::Activation>().language);
+pub(crate) fn refresh_language(cx: &mut App) {
+    crate::i18n::set_language(
+        &cx.global::<crate::settings::activation::Activation>()
+            .language,
+    );
     if let Some(status) = cx.try_global::<StatusMenu>() {
         status.menu.setUserInterfaceLayoutDirection(direction());
         for (item, key) in status.fixed_items.iter().zip(STATUS_LABELS) {
@@ -341,7 +345,10 @@ pub fn refresh_shortcuts(cx: &App) {
     };
     let menu = &status.menu;
     let start = pin_end(menu) + 1;
-    let bindings = cx.global::<super::activation::Activation>().shortcuts.0;
+    let bindings = cx
+        .global::<crate::settings::activation::Activation>()
+        .shortcuts
+        .0;
     for (index, binding) in bindings.iter().take(2).enumerate() {
         let item = menu.itemAtIndex(index as isize).unwrap();
         if binding.enabled {
@@ -379,7 +386,10 @@ pub fn refresh_history(cx: &App) {
         return;
     };
     let menu = &status.menu;
-    let bindings = cx.global::<super::activation::Activation>().shortcuts.0;
+    let bindings = cx
+        .global::<crate::settings::activation::Activation>()
+        .shortcuts
+        .0;
     let mtm = menu.mtm();
     let start = pin_end(menu) as isize + 1;
     for _ in start..menu.indexOfItem(&status.about) {
@@ -533,24 +543,6 @@ pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Windo
     });
 }
 
-pub(super) fn choose<T: Copy + PartialEq + 'static>(
-    choices: &'static [(T, &'static str)],
-    selected: T,
-    apply: impl Fn(&mut super::activation::Activation, T) + Copy + 'static,
-    window: &Window,
-    cx: &App,
-) {
-    choose_value(
-        choices,
-        selected,
-        move |v, cx| {
-            super::activation::Activation::edit(cx, |prefs| apply(prefs, v));
-        },
-        window,
-        cx,
-    );
-}
-
 pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     choices: &'static [(T, &'static str)],
     selected: T,
@@ -613,16 +605,6 @@ fn show_popup(
         .detach();
 }
 
-pub(super) fn file_menu() -> Vec<(ShelfAction, &'static str)> {
-    let mut actions = ShelfAction::menu(false, false);
-    actions.extend([
-        (ShelfAction::Reveal, "reveal"),
-        (ShelfAction::Preview, "quick-look"),
-        (ShelfAction::CopyPaths, "copy-paths"),
-    ]);
-    actions
-}
-
 #[cfg(test)]
 mod tests {
     use super::{NSDate, history_dates, status_key};
@@ -662,7 +644,7 @@ mod tests {
     #[test]
     fn native_menu_actions_have_symbols() {
         if objc2::available!(macos = 11.0) {
-            let actions = super::file_menu()
+            let actions = crate::shelf::window::menu::file_menu()
                 .into_iter()
                 .chain(super::ShelfAction::menu(false, true))
                 .map(|(_, key)| key);

@@ -1,4 +1,7 @@
-pub(crate) mod hint;
+use crate::macos::{
+    self, apps, hint, menu,
+    shortcuts::{self, Binding, Shortcuts},
+};
 mod pages;
 
 use gpui::{
@@ -11,8 +14,6 @@ use std::{sync::Arc, time::Duration};
 use super::{
     about::{self, About},
     activation::{Activation, Destination, Modifier, Position, Sensitivity},
-    apps, menu,
-    shortcuts::{self, Binding, Shortcuts},
 };
 use crate::{
     i18n::{rtl, tr},
@@ -27,11 +28,11 @@ const CLIPBOARD: &str = "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 14h6m-3-3v6";
 const IGNORED: &str = "M3 3l18 18M9 4h11v11M4 9v11h11";
 
 pub fn open(cx: &mut App) {
-    super::open_panel(cx, size(px(700.), px(600.)), Preferences::new);
+    macos::open_panel(cx, size(px(700.), px(600.)), Preferences::new);
 }
 
 // Registered shortcuts reach the system handler before the focused GPUI view.
-pub(super) fn capture(binding: Binding, cx: &mut App) -> bool {
+pub(crate) fn capture(binding: Binding, cx: &mut App) -> bool {
     let Some(handle) = cx.active_window().and_then(|w| w.downcast::<Preferences>()) else {
         return false;
     };
@@ -60,6 +61,7 @@ impl Page {
 }
 
 struct Preferences {
+    _activation: gpui::Subscription,
     page: Page,
     archives: Option<Entity<crate::archive::ui::Panel>>,
     hint: Option<hint::Hint>,
@@ -143,7 +145,7 @@ fn picker<T: Copy + PartialEq + 'static>(
                 .bg(rgba(0x88888828))
                 .child(icon("M7 10l5-5 5 5M7 14l5 5 5-5", 15., 0x85858a)),
         )
-        .on_click(move |_, window, cx| menu::choose(choices, selected, apply, window, cx))
+        .on_click(move |_, window, cx| choose(choices, selected, apply, window, cx))
 }
 
 fn setting(
@@ -208,6 +210,31 @@ fn loading_apps() -> Div {
         )
 }
 
+fn info(control: impl IntoElement, key: &'static str, cx: &Context<Preferences>) -> Div {
+    row()
+        .gap(px(4.))
+        .child(control)
+        .child(hint::button(key, |p| &mut p.hint, |_| None, cx))
+}
+
+fn choose<T: Copy + PartialEq + 'static>(
+    choices: &'static [(T, &'static str)],
+    selected: T,
+    apply: impl Fn(&mut Activation, T) + Copy + 'static,
+    window: &Window,
+    cx: &App,
+) {
+    menu::choose_value(
+        choices,
+        selected,
+        move |v, cx| {
+            Activation::edit(cx, |prefs| apply(prefs, v));
+        },
+        window,
+        cx,
+    );
+}
+
 fn divider() -> Div {
     div().border_t_1().border_color(rgba(0x88888825))
 }
@@ -221,14 +248,14 @@ impl Preferences {
             let _ = handle.update(cx, |this, cx| this.dismiss(window, cx));
             false
         });
-        cx.observe_window_activation(window, |this, window, cx| {
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() && this.page == Page::General {
-                this.login = super::login::enabled();
+                this.login = macos::login::enabled();
                 cx.notify();
             }
-        })
-        .detach();
+        });
         Self {
+            _activation: activation,
             page: Page::Activation,
             archives: None,
             hint: None,
@@ -242,7 +269,7 @@ impl Preferences {
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hint = None;
         if self.sheet.take().is_none() {
-            super::close(window, cx);
+            macos::close(window, cx);
         } else {
             cx.notify();
         }
@@ -525,7 +552,7 @@ impl Preferences {
                         this.hint = None;
                         this.page = page;
                         this.archives=(page==Page::Archives).then(||cx.new(crate::archive::ui::Panel::defaults));
-                        if page == Page::General { this.login = super::login::enabled(); }
+                        if page == Page::General { this.login = macos::login::enabled(); }
                         cx.notify();
                     }))
             })))
@@ -544,9 +571,7 @@ impl Preferences {
                 return;
             }
             let rows = cx
-                .background_spawn(
-                    async move { objc2::rc::autoreleasepool(|_| apps::choices(ignored)) },
-                )
+                .background_spawn(async move { apps::choices(ignored) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.sheet = Some(Sheet::Ignored(rows));

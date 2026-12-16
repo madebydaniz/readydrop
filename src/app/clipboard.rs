@@ -3,10 +3,8 @@ use crate::{
     app::{open_window, recovery},
     clipboard_files,
     i18n::tr,
-    macos::{
-        self,
-        activation::{Activation, Destination, alert},
-    },
+    macos::{self, activation::alert},
+    settings::activation::{Activation, Destination},
 };
 use gpui::App;
 pub fn paste(cx: &mut App) {

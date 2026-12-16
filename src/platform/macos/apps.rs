@@ -31,7 +31,10 @@ fn icon(id: &str) -> Option<Arc<Image>> {
     Some(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
 }
 
-pub fn choices(mut apps: BTreeMap<String, String>) -> Vec<Application> {
+pub fn choices(apps: BTreeMap<String, String>) -> Vec<Application> {
+    objc2::rc::autoreleasepool(|_| running_apps(apps))
+}
+fn running_apps(mut apps: BTreeMap<String, String>) -> Vec<Application> {
     for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
         if app.activationPolicy() == NSApplicationActivationPolicy::Regular
             && let (Some(id), Some(name)) = (app.bundleIdentifier(), app.localizedName())

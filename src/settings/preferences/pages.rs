@@ -3,11 +3,8 @@ use crate::{
     Sort,
     app::recovery,
     i18n::{rtl, tr},
-    macos::{
-        activation,
-        interaction::{BorderClick, FileClick},
-        login,
-    },
+    macos::{activation, login},
+    settings::interaction::{BorderClick, FileClick},
     shelf::file_size,
     ui,
 };
@@ -142,25 +139,25 @@ impl Preferences {
                         "M6 4v16M2 8l4-4 4 4M18 20V4m-4 12 4 4 4-4",
                         "default-sort",
                         None,
-                        super::hint::info(sort, "manual-first", cx),
+                        super::info(sort, "manual-first", cx),
                     ))
                     .child(divider().child(setting(
                         "M11 3q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9M19 3v5m-2-3h5",
                         "smart-names",
                         None,
-                        super::hint::info(smart, "smart-help", cx),
+                        super::info(smart, "smart-help", cx),
                     )))
                     .child(divider().child(setting(
                         "M2 5h8v14H2zM14 5h8v14h-8z",
                         "align",
                         None,
-                        super::hint::info(align, "align-help", cx),
+                        super::info(align, "align-help", cx),
                     )))
                     .child(divider().child(setting(
                         "M3 4h18v16H3zM6 12h10m-4-4 4 4-4 4M18 7v10",
                         "move-aside",
                         None,
-                        super::hint::info(aside, "aside-help", cx),
+                        super::info(aside, "aside-help", cx),
                     ))),
             )
             .child(row().justify_end().child(advanced))
@@ -169,7 +166,10 @@ impl Preferences {
     pub(super) fn actions(dark: bool, cx: &Context<Self>) -> Div {
         let prefs = &cx.global::<Activation>().interaction;
         let mut group = Self::group(dark);
-        for (index, (action, key)) in super::menu::file_menu().into_iter().enumerate() {
+        for (index, (action, key)) in crate::shelf::window::menu::file_menu()
+            .into_iter()
+            .enumerate()
+        {
             let option = picker(
                 key,
                 prefs.in_submenu(key),

@@ -56,7 +56,7 @@ impl Command {
                 &mut shelf.transition,
             ),
             Self::Rename => shelf.show_settings(button, window, cx),
-            Self::Preferences => cx.defer(macos::preferences::open),
+            Self::Preferences => cx.defer(settings::preferences::open),
             Self::Color(_) | Self::Pin | Self::Space => {
                 let mut options = shelf.settings.clone();
                 match self {
@@ -69,4 +69,14 @@ impl Command {
             }
         }
     }
+}
+
+pub(crate) fn file_menu() -> Vec<(ShelfAction, &'static str)> {
+    let mut actions = ShelfAction::menu(false, false);
+    actions.extend([
+        (ShelfAction::Reveal, "reveal"),
+        (ShelfAction::Preview, "quick-look"),
+        (ShelfAction::CopyPaths, "copy-paths"),
+    ]);
+    actions
 }

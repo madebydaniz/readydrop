@@ -7,7 +7,7 @@ use objc2_app_kit::{NSApplication, NSEventModifierFlags as Flags, NSEventType};
 use objc2_foundation::MainThreadMarker;
 use serde::{Deserialize, Serialize};
 
-use super::activation::Activation;
+use crate::settings::activation::Activation;
 use crate::{app::recovery, open_shelf};
 
 pub const COMMANDS: [&str; 3] = ["new-shelf", "clipboard-shelf", "reopen-last"];
@@ -189,7 +189,7 @@ pub fn install(shortcuts: &mut Shortcuts, cx: &mut App) {
                 else {
                     return;
                 };
-                if super::preferences::capture(bindings[index], cx) {
+                if crate::settings::preferences::capture(bindings[index], cx) {
                     return;
                 }
                 match index {

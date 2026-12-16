@@ -10,11 +10,11 @@ use gpui::{App, ClipboardItem, Window, prelude::*};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSWorkspace};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSURL};
 
-#[cfg(test)]
-use super::activation::Activation;
 use super::view;
 #[cfg(test)]
 use crate::ShelfWindow;
+#[cfg(test)]
+use crate::settings::activation::Activation;
 #[cfg(test)]
 use crate::{Sort, settings::Settings};
 

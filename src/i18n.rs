@@ -118,7 +118,7 @@ pub fn system_locale() -> &'static str {
 
 pub fn init() {
     #[cfg(target_os = "macos")]
-    set_language(&crate::macos::activation::Activation::load().language);
+    set_language(&crate::settings::activation::Activation::load().language);
     #[cfg(not(target_os = "macos"))]
     set_language("");
 }

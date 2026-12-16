@@ -1,5 +1,5 @@
 use super::{COLORS, Settings};
-use crate::{ShelfWindow, Sort, macos::activation::Activation};
+use crate::{ShelfWindow, Sort, settings::activation::Activation};
 use gpui::{App, Context, Window};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

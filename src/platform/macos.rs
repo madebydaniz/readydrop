@@ -1,18 +1,18 @@
-mod about;
 pub mod activation;
-mod apps;
+pub(crate) mod apps;
+pub(crate) mod bundle;
 pub mod file_reference;
+pub(crate) mod hint;
 mod incoming;
 pub mod interaction;
-mod login;
+pub(crate) mod login;
 pub mod menu;
 #[cfg(local_model)]
 pub(super) mod naming;
-pub(crate) mod preferences;
 pub(super) mod properties;
-pub(crate) use preferences::hint;
+
 pub mod settings;
-mod shortcuts;
+pub(crate) mod shortcuts;
 pub(crate) mod transfer;
 
 use std::time::Instant;
@@ -35,7 +35,7 @@ pub fn view(window: &Window) -> Option<&NSView> {
     Some(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
 }
 
-fn open_panel<T: Render>(
+pub(crate) fn open_panel<T: Render>(
     cx: &mut App,
     size: Size<Pixels>,
     build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
