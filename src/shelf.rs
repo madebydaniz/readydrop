@@ -70,6 +70,17 @@ pub struct Source {
     pub reference: crate::identity::Reference,
 }
 
+pub(crate) fn source_count(sources: &[Source]) -> String {
+    crate::i18n::counted(
+        if sources.iter().any(|s| s.directory) {
+            "item-count"
+        } else {
+            "file-count"
+        },
+        sources.len(),
+    )
+}
+
 impl Source {
     pub fn checked_metadata(&self) -> Result<fs::Metadata, String> {
         let (id, meta) = crate::identity::Identity::at(&self.path).map_err(|e| e.to_string())?;

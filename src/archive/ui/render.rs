@@ -1,138 +1,10 @@
 use super::*;
-use crate::{i18n::rtl, shelf::file_size, target};
-use gpui::{Div, FontWeight, Stateful, WindowAppearance, div, rgb, rgba};
+use crate::{shelf::file_size, target};
+use gpui::{Div, FontWeight, Stateful, div, rgb, rgba};
 
-pub(super) fn row() -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .when(rtl(), |s| s.flex_row_reverse())
-}
-pub(super) fn card() -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .gap(px(9.))
-        .p(px(12.))
-        .rounded(px(12.))
-        .bg(rgba(0x88889013))
-}
-pub(super) fn label(text: impl Into<String>) -> Div {
-    div()
-        .min_w_0()
-        .flex_1()
-        .when(rtl(), |s| s.text_right())
-        .child(text.into())
-}
-pub(super) fn ltr(text: String) -> String {
-    if rtl() {
-        format!("\u{2066}{text}\u{2069}")
-    } else {
-        text
-    }
-}
-
-pub(super) fn small(text: impl Into<String>) -> Div {
-    div()
-        .text_size(px(11.5))
-        .line_height(px(16.))
-        .opacity(0.75)
-        .when(rtl(), |s| s.text_right())
-        .child(text.into())
-}
-pub(super) fn hint(text: String) -> gpui::AnyElement {
-    if !rtl() {
-        return small(text).into_any_element();
-    }
-    div()
-        .text_size(px(11.5))
-        .line_height(px(16.))
-        .opacity(0.75)
-        .id(gpui::SharedString::from(text.clone()))
-        .aria_label(text.clone())
-        .child(paragraph::Paragraph(text))
-        .into_any_element()
-}
-pub(super) fn button(
-    id: impl Into<gpui::ElementId>,
-    key: &'static str,
-    active: bool,
-) -> Stateful<Div> {
-    let title = if matches!(key, "ZIP" | "7z" | "×" | "+" | "‹" | "›") {
-        key.into()
-    } else {
-        tr(key)
-    };
-    target(id)
-        .debug_selector(move || key.to_owned())
-        .aria_label(title.clone())
-        .cursor_pointer()
-        .flex()
-        .justify_center()
-        .items_center()
-        .rounded_full()
-        .min_h(px(25.))
-        .px(px(10.))
-        .text_size(px(12.))
-        .when(active, |s| {
-            let (base, hover) = match key {
-                "trash-confirm" => (0xd73530, 0xb72d28),
-                _ => (0x087aff, 0x006be2),
-            };
-            s.bg(rgb(base))
-                .text_color(rgb(0xffffff))
-                .hover(|s| s.bg(rgb(hover)))
-        })
-        .when(!active, |s| {
-            s.bg(rgba(0x88888826)).hover(|s| s.bg(rgba(0x88888847)))
-        })
-        .child(title)
-}
-pub(super) fn action(
-    key: &'static str,
-    active: bool,
-    cx: &Context<Panel>,
-    f: impl Fn(&mut Panel, &mut Window, &mut Context<Panel>) + 'static,
-) -> Stateful<Div> {
-    button(key, key, active).on_click(cx.listener(move |s, _, w, cx| f(s, w, cx)))
-}
-pub(super) fn toggle(
-    key: &'static str,
-    checked: bool,
-    cx: &Context<Panel>,
-    f: impl Fn(&mut Panel, &mut Context<Panel>) + 'static,
-) -> Div {
-    row().child(label(tr(key))).child(
-        target(key)
-            .debug_selector(move || key.to_owned())
-            .aria_label(tr(key))
-            .w(px(36.))
-            .h(px(17.))
-            .flex()
-            .items_center()
-            .px(px(2.))
-            .when(checked != rtl(), |s| s.justify_end())
-            .cursor_pointer()
-            .rounded_full()
-            .bg(if checked {
-                rgb(0x087aff)
-            } else {
-                rgba(0x88888855)
-            })
-            .child(
-                div()
-                    .rounded_full()
-                    .h(px(13.))
-                    .w(px(20.))
-                    .bg(rgb(0xffffff))
-                    .shadow_sm(),
-            )
-            .on_click(cx.listener(move |s, _, _, cx| f(s, cx))),
-    )
-}
-
+use crate::ui::form::{
+    self, ButtonStyle, action, button, card, hint, label, ltr, row, small, toggle,
+};
 impl Panel {
     fn group(&self, title: &'static str, group: Group, cx: &Context<Self>) -> Div {
         if self.mode != Mode::Shelf {
@@ -148,16 +20,19 @@ impl Panel {
         let mut header = header.child(small(tr(source)));
         if custom {
             header = header.child(
-                button(("reset", group as usize), "arc-reset-group", false).on_click(cx.listener(
-                    move |s, _, _, cx| {
-                        s.shelf.reset(group);
-                        if matches!(group, Group::Exclusions) {
-                            s.clear_rule_draft();
-                        }
-                        s.save_shelf(cx);
-                        cx.notify();
-                    },
-                )),
+                button(
+                    ("reset", group as usize),
+                    "arc-reset-group",
+                    ButtonStyle::Normal,
+                )
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    s.shelf.reset(group);
+                    if matches!(group, Group::Exclusions) {
+                        s.clear_rule_draft();
+                    }
+                    s.save_shelf(cx);
+                    cx.notify();
+                })),
             );
         } else if matches!(group, Group::Exclusions) {
             header = header.child(action("arc-custom", false, cx, |s, _, cx| {
@@ -600,13 +475,15 @@ impl Panel {
                 if optional {
                     let version = self.version;
                     let path = path.clone();
-                    line = line.child(button(("include", index), "arc-include", false).on_click(
-                        cx.listener(move |s, _, _, cx| {
-                            if s.version == version && s.include.insert(path.clone()) {
-                                s.prepare(cx);
-                            }
-                        }),
-                    ));
+                    line = line.child(
+                        button(("include", index), "arc-include", ButtonStyle::Normal).on_click(
+                            cx.listener(move |s, _, _, cx| {
+                                if s.version == version && s.include.insert(path.clone()) {
+                                    s.prepare(cx);
+                                }
+                            }),
+                        ),
+                    );
                 }
                 pane = pane.child(line);
             }
@@ -879,13 +756,15 @@ impl Panel {
                 s.prepare(cx);
             })
         } else {
-            button("arc-start", "arc-continue", true)
+            button("arc-start", "arc-continue", ButtonStyle::Primary)
                 .when(!enabled, |el| el.opacity(0.45).cursor_default())
                 .when(enabled, |el| {
                     el.on_click(cx.listener(|s, _, w, cx| s.start(w, cx)))
                 })
         };
-        self.action_header(
+        form::header(
+            crate::shelf::source_count(&self.sources),
+            Self::close,
             match opt.format {
                 Format::Zip => "arc-create-zip",
                 Format::SevenZip => "arc-create-7z",
@@ -895,76 +774,11 @@ impl Panel {
             cx,
         )
     }
-
-    pub(super) fn action_header(
-        &self,
-        title: &'static str,
-        submit: Stateful<Div>,
-        dark: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let arrow = if rtl() {
-            "M9 5l7 7-7 7"
-        } else {
-            "M15 5l-7 7 7 7"
-        };
-        row()
-            .flex_none()
-            .h(px(36.))
-            .gap(px(8.))
-            .child(
-                target("arc-return")
-                    .debug_selector(|| "arc-return".into())
-                    .aria_label(tr("arc-return"))
-                    .size(px(32.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .bg(rgba(0x88888826))
-                    .hover(|s| s.bg(rgba(0x88888847)))
-                    .child(crate::icon(
-                        arrow,
-                        16.,
-                        if dark { 0xf6f6f7 } else { 0x555558 },
-                    ))
-                    .on_click(cx.listener(|s, _, w, cx| s.close(w, cx))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(rtl(), |s| s.text_right())
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
-                    .child(small(crate::i18n::counted(
-                        if self.sources.iter().any(|s| s.directory) {
-                            "item-count"
-                        } else {
-                            "file-count"
-                        },
-                        self.sources.len(),
-                    ))),
-            )
-            .child(submit.h(px(29.)).px(px(14.)).text_size(px(13.)))
-    }
 }
-
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .text_size(px(13.))
-            .line_height(px(18.))
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key))
-            .text_color(rgb(if dark { 0xf6f6f7 } else { 0x262628 }));
+        let dark = form::dark(window);
+        let mut content = form::shell(&self.focus, dark).on_key_down(cx.listener(Self::key));
         if self.rename.is_some() || self.files.is_some() {
             content =
                 content

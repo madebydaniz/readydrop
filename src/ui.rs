@@ -1,3 +1,5 @@
+pub(crate) mod form;
+mod paragraph;
 use crate::i18n::tr;
 use gpui::{
     Animation, App, Div, ElementId, MouseButton, PromptLevel, Stateful, Window, div, prelude::*,

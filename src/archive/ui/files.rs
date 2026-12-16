@@ -1,7 +1,5 @@
-use super::{
-    render::{button, card, label, ltr, small},
-    *,
-};
+use super::*;
+use crate::ui::form::{self, ButtonStyle, button, card, label, ltr, small};
 use crate::{ShelfAction, app::recovery, transfer::recycling};
 use gpui::{Div, FontWeight, div, rgb};
 
@@ -94,10 +92,11 @@ impl Sheet {
                 .child(tr("trash-busy"));
         }
         let submit = if matches!(self, Self::ConfirmTrash) {
-            button("confirm-trash", "trash-confirm", true)
+            button("confirm-trash", "trash-confirm", ButtonStyle::Destructive)
                 .on_click(cx.listener(|p, _, w, cx| p.confirm_trash(w, cx)))
         } else {
-            button("files-done", "done", true).on_click(cx.listener(|p, _, w, cx| p.close(w, cx)))
+            button("files-done", "done", ButtonStyle::Primary)
+                .on_click(cx.listener(|p, _, w, cx| p.close(w, cx)))
         };
         let mut list = div()
             .id("batch-items")
@@ -136,7 +135,14 @@ impl Sheet {
             }
         }
         content
-            .child(panel.action_header("menu-trash", submit, dark, cx))
+            .child(form::header(
+                crate::shelf::source_count(&panel.sources),
+                Panel::close,
+                "menu-trash",
+                submit,
+                dark,
+                cx,
+            ))
             .when(matches!(self, Self::ConfirmTrash), |s| {
                 s.child(small(tr("trash-question")).px(px(8.)))
             })

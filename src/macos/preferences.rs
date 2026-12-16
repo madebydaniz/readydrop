@@ -84,13 +84,7 @@ enum Sheet {
     Ignored(Vec<apps::Application>),
 }
 
-fn row() -> Div {
-    div()
-        .flex()
-        .items_center()
-        .when(rtl(), |s| s.flex_row_reverse())
-}
-
+use crate::ui::form::line as row;
 fn pill(id: &'static str, label: &'static str) -> Stateful<Div> {
     target(id)
         .aria_label(tr(label))
@@ -322,18 +316,7 @@ impl Preferences {
     }
 
     fn switch(label: &'static str, checked: bool) -> Stateful<Div> {
-        target(label)
-            .aria_label(tr(label))
-            .w(px(36.))
-            .h(px(17.))
-            .flex()
-            .items_center()
-            .px(px(2.))
-            .cursor_pointer()
-            .bg(rgba(0x88888855))
-            .rounded_full()
-            .when(checked, |s| s.justify_end().bg(rgb(0x087aff)))
-            .child(div().rounded_full().h(px(13.)).w(px(20.)).bg(rgb(0xffffff)))
+        crate::ui::form::switch(label, checked, crate::ui::form::SwitchStyle::Preference)
     }
 
     fn group(dark: bool) -> Div {

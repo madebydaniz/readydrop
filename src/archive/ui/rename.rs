@@ -1,7 +1,5 @@
-use super::{
-    render::{action, button, card, label, ltr, row, small, toggle},
-    *,
-};
+use super::*;
+use crate::ui::form::{self, ButtonStyle, action, button, card, label, ltr, row, small, toggle};
 use crate::{
     i18n::{counted, locale, rtl},
     target,
@@ -316,12 +314,19 @@ impl State {
         cx: &Context<Panel>,
     ) -> Div {
         let enabled = self.ready(&panel.sources);
-        let submit = button("rename-start", "arc-continue", true)
+        let submit = button("rename-start", "arc-continue", ButtonStyle::Primary)
             .when(!enabled, |b| b.opacity(0.45).cursor_default())
             .when(enabled, |b| {
                 b.on_click(cx.listener(|p, _, w, cx| p.start_rename(w, cx)))
             });
-        let content = content.child(panel.action_header("rename-title", submit, dark, cx));
+        let content = content.child(form::header(
+            crate::shelf::source_count(&panel.sources),
+            Panel::close,
+            "rename-title",
+            submit,
+            dark,
+            cx,
+        ));
         if self.busy {
             return content.child(small(tr("rename-busy")));
         }

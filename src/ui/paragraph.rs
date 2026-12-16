@@ -108,7 +108,17 @@ mod tests {
     use super::*;
     #[gpui::test]
     fn wraps_logical_words_before_bidi_layout(cx: &mut gpui::TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, c| super::super::Panel::defaults(c));
+        struct Host;
+        impl gpui::Render for Host {
+            fn render(
+                &mut self,
+                _: &mut Window,
+                _: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                gpui::div()
+            }
+        }
+        let (_, cx) = cx.add_window_view(|_, _| Host);
         cx.update(|w,_| {
             let text = "نام فایل در ZIP و 7z تغییر نمی‌کند. برای پوشه در macOS از / در انتهای node_modules/ استفاده کنید.";
             for width in [180., 410.] {
