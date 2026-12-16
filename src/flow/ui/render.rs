@@ -339,7 +339,7 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.screen == Screen::Edit && self.quick_resize() {
+        if self.quick_resize() && matches!(self.screen, Screen::Scan | Screen::Edit) {
             return self.quick(w, cx);
         }
         let title = match self.screen {
@@ -349,7 +349,7 @@ impl Render for Panel {
             Screen::Save => "flow-save-as",
             Screen::Defaults => "flow-defaults",
             Screen::Done => "flow-result",
-            Screen::Edit if self.mode == Mode::Quick => self.step().tool.label(),
+            Screen::Edit if matches!(self.mode, Mode::Quick(_)) => self.step().tool.label(),
             Screen::Edit => "flow-editor",
             Screen::Change => "flow-change",
             Screen::Tools if !self.plan.steps.is_empty() => "flow-add",
@@ -423,15 +423,7 @@ impl Render for Panel {
         if let Some(n) = self.note {
             root = root.child(small(tr(n)))
         }
-        root = root.child(
-            div()
-                .id("flow-content")
-                .min_h_0()
-                .flex_1()
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll)
-                .child(body),
-        );
+        root = root.child(form::scroll("flow-content", &self.scroll).child(body));
         if self.screen == Screen::Edit {
             root = root.child(self.output(cx))
         }

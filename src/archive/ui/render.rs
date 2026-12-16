@@ -588,7 +588,7 @@ impl Panel {
     }
 
     fn body(&self, opt: &Options, cx: &Context<Self>) -> Div {
-        let mut body = div().flex().flex_col().gap(px(10.)).pb(px(10.));
+        let mut body = form::stack().pb(px(10.));
         if self.mode == Mode::Create {
             body = body
                 .child(self.destination(opt, cx))
@@ -751,15 +751,7 @@ impl Render for Panel {
             content = content.child(self.header(&opt, dark, cx));
         }
         content = content
-            .child(
-                div()
-                    .id("archive-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(self.body(&opt, cx)),
-            )
+            .child(form::scroll("archive-scroll", &self.scroll).child(self.body(&opt, cx)))
             .when(show_note, |s| s.child(note));
         if create {
             return content;

@@ -3,7 +3,7 @@ use crate::{
     ShelfWindow,
     i18n::tr,
     ui::components::{
-        form::{self, ButtonStyle, action, button, card, label, ltr, row, small, toggle},
+        form::{self, ButtonStyle, action, card, label, ltr, row, small, toggle},
         input::{Editor, FieldKey, Fields, TextForm},
     },
 };
@@ -15,11 +15,12 @@ mod controls;
 mod present;
 mod quick;
 mod render;
-use quick::{Menu, Show};
+use quick::Show;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
-    Quick,
+    Tools,
+    Quick(Tool),
     Flow,
 }
 
@@ -60,7 +61,6 @@ type Panel = TextForm<Model, Field>;
 struct Model {
     screen: Screen,
     mode: Mode,
-    menu: Option<Menu>,
     show: Show,
     copy: bool,
     plan: Plan,
@@ -124,8 +124,7 @@ pub(crate) fn open(
         let panel = Panel::new(
             Model {
                 screen: Screen::Scan,
-                mode: Mode::Quick,
-                menu: None,
+                mode: tool.map_or(Mode::Tools, Mode::Quick),
                 show: Show::Current,
                 copy: true,
                 plan: Plan::default(),
@@ -163,7 +162,7 @@ impl Model {
             .unwrap_or_else(|| self.shelf.clone())
     }
     fn quick_resize(&self) -> bool {
-        self.mode == Mode::Quick && self.plan.steps.first().is_some_and(|s| s.tool == Resize)
+        self.mode == Mode::Quick(Resize)
     }
     fn job(&self) -> Job {
         Job {
@@ -237,12 +236,12 @@ impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
         if self.quick_resize() && self.screen != Screen::Tools {
             let height = match self.screen {
-                Screen::Edit => self.quick_height(),
+                Screen::Scan | Screen::Edit => self.quick_height(),
                 Screen::Run => 180.,
                 Screen::Pick => (110. + self.plan.files.len() as f32 * 52.).clamp(210., 430.),
                 _ => 320.,
             };
-            return gpui::size(px(if self.compact { 408. } else { 490. }), px(height));
+            return gpui::size(px(if self.compact { 408. } else { 440. }), px(height));
         }
         gpui::size(
             px(if self.compact { 408. } else { 546. }),
@@ -255,11 +254,13 @@ impl Panel {
         self.scroll.set_offset(Default::default());
         self.note = None;
         self.screen = screen;
-        self.menu = None;
         cx.notify();
     }
     fn edit(&mut self, index: usize, cx: &mut Context<Self>) {
         self.active = index;
+        if self.mode != Mode::Flow {
+            self.mode = Mode::Quick(self.step().tool);
+        }
         let s = self.step();
         let o = s.options;
         let name = s.name.clone();
@@ -281,7 +282,7 @@ impl Panel {
             return;
         }
         let o = self.defaults(cx).get(t);
-        let promote = self.mode == Mode::Quick && !self.plan.steps.is_empty();
+        let promote = matches!(self.mode, Mode::Quick(_)) && !self.plan.steps.is_empty();
         if promote {
             self.mode = Mode::Flow
         }
@@ -293,10 +294,6 @@ impl Panel {
         }
     }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.take().is_some() {
-            cx.notify();
-            return;
-        }
         match self.screen {
             Screen::Run => {
                 self.progress.cancel.store(true, Relaxed);

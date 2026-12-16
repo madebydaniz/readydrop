@@ -119,16 +119,23 @@ fn quick_controls_keep_selection_settings_and_promote_without_replacing(
     assert!(w.debug_bounds("flow-name").is_none());
     assert!(w.debug_bounds("arc-destination").is_none());
     assert!(w.debug_bounds("flow-upscale").is_none());
-    for key in [
-        "quick-axis",
-        "flow-width",
-        "quick-show",
-        "quick-new",
-        "quick-copy",
-        "quick-more",
-        "quick-more",
-        "quick-change",
-    ] {
+    #[cfg(target_os = "macos")]
+    {
+        assert!(w.debug_bounds("quick-axis").is_some() && w.debug_bounds("quick-show").is_some());
+        // AppKit menus require an NSView. Exercise the same selection callbacks here.
+        w.update(|_, cx| {
+            panel.update(cx, |v, cx| {
+                v.set_axis(Axis::Width);
+                v.set_show(Show::New);
+                cx.notify();
+            })
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    for key in ["flow-width", "quick-new"] {
+        form::click(w, key);
+    }
+    for key in ["quick-copy", "quick-more", "quick-more", "quick-change"] {
         form::click(w, key);
     }
     w.update(|_, cx| {
@@ -210,4 +217,59 @@ fn update_original_refreshes_both_shelves_and_drag(cx: &mut gpui::TestAppContext
             assert!(view.action_panel.is_none());
         }
     })
+}
+
+#[gpui::test]
+fn quick_resize_has_its_final_geometry_before_scan_and_ignores_late_completion(
+    cx: &mut gpui::TestAppContext,
+) {
+    let d = tempfile::tempdir().unwrap();
+    let path = super::super::tests::setup(d.path()).files[0].path.clone();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for close in [true, false] {
+        w.update(|window, cx| {
+            owner.update(cx, |v, cx| {
+                if v.shelf.items.is_empty() {
+                    v.shelf.add(std::slice::from_ref(&path));
+                }
+                v.perform(ShelfAction::Flow(Some(Resize)), window, cx);
+            })
+        });
+        // The inline view is installed by defer, before the queued scan can run.
+        let (panel, initial) = w.update(|window, cx| {
+            let panel = owner.read(cx).panel::<Panel>();
+            let p = panel.read(cx);
+            assert!(p.quick_resize() && p.screen == Screen::Scan && !p.valid());
+            assert!(p.plan.steps.is_empty() && p.plan.files.is_empty());
+            let size = p.size(cx);
+            assert_eq!(size, gpui::size(px(440.), px(356.)));
+            assert_eq!(window.bounds().size, size);
+            window.simulate_next_frame(cx);
+            (panel, size)
+        });
+        #[cfg(debug_assertions)]
+        {
+            assert!(w.debug_bounds("quick-apply").is_some());
+            assert!(w.debug_bounds("quick-size").is_none());
+        }
+        let expected = w.update(|window, cx| {
+            if close {
+                panel.update(cx, |v, cx| v.back(window, cx));
+                assert!(owner.read(cx).action_panel.is_none());
+            } else {
+                // A second resize, even to the same target, would undo this user adjustment.
+                window.resize(gpui::size(initial.width + px(1.), initial.height));
+            }
+            window.bounds().size
+        });
+        // Keep the entity alive so even a late notification exercises the detached observer.
+        w.run_until_parked();
+        w.update(|window, cx| {
+            let p = panel.read(cx);
+            assert!(p.quick_resize() && p.screen == Screen::Edit && p.valid());
+            assert_eq!(p.size(cx), initial);
+            assert_eq!(owner.read(cx).action_panel.is_none(), close);
+            assert_eq!(window.bounds().size, expected);
+        });
+    }
 }

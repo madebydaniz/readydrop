@@ -126,7 +126,7 @@ pub(crate) fn toggle<T: 'static>(
             .on_click(cx.listener(move |s, _, _, cx| f(s, cx))),
     )
 }
-pub(crate) fn back_button<T: 'static>(
+fn back_button<T: 'static>(
     close: fn(&mut T, &mut Window, &mut Context<T>),
     dark: bool,
     cx: &Context<T>,
@@ -279,4 +279,47 @@ pub(crate) fn tab(backwards: bool, w: &mut Window, cx: &mut gpui::App) {
         w.focus_next(cx)
     }
     cx.stop_propagation();
+}
+
+pub(crate) fn subtitle_action<T: 'static>(
+    count: String,
+    key: &'static str,
+    cx: &Context<T>,
+    f: impl Fn(&mut T, &mut Context<T>) + 'static,
+) -> Div {
+    row()
+        .text_size(px(11.5))
+        .line_height(px(16.))
+        .child(small(count))
+        .child(small("·"))
+        .child(
+            control(key)
+                .debug_selector(move || key.into())
+                .aria_label(tr(key))
+                .cursor_pointer()
+                .text_color(rgb(0x087aff))
+                .hover(|s| s.opacity(0.75))
+                .child(tr(key))
+                .on_click(cx.listener(move |v, _, _, cx| f(v, cx))),
+        )
+}
+
+pub(crate) fn stack() -> Div {
+    div().flex().flex_col().gap(px(10.))
+}
+pub(crate) fn scroll(id: &'static str, handle: &gpui::ScrollHandle) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(handle)
+}
+pub(crate) fn toggle_row<T: 'static>(
+    key: &'static str,
+    checked: bool,
+    cx: &Context<T>,
+    f: impl Fn(&mut T, &mut Context<T>) + 'static,
+) -> Div {
+    toggle(key, checked, cx, f).min_h(px(40.))
 }
