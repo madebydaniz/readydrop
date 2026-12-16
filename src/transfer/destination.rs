@@ -325,7 +325,8 @@ mod tests {
                     owner.update(cx, |v, cx| {
                         v.shelf = shelf(&[file.path().to_owned()]);
                         v.expanded = expanded;
-                        v.menu_open = true;
+                        v.popup =
+                            Some((crate::shelf::window::ShelfMenu::Actions, Default::default()));
                         cx.notify();
                     })
                 });
@@ -339,7 +340,7 @@ mod tests {
                 assert!(!window.did_prompt_for_paths());
                 window.update(|_, cx| {
                     let v = owner.read(cx);
-                    assert!(!v.menu_open && !v.transferring);
+                    assert!(v.popup.is_none() && !v.transferring);
                 });
             }
         }

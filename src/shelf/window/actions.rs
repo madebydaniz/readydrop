@@ -58,15 +58,19 @@ impl ShelfAction {
         }
     }
 
+    pub(super) fn checked(self, current: Sort) -> bool {
+        matches!(self, Self::Sort(sort) if sort == current)
+    }
+
+    pub(crate) fn sort_options() -> impl Iterator<Item = (Self, &'static str)> {
+        Sort::OPTIONS
+            .into_iter()
+            .map(|(sort, label)| (Self::Sort(sort), label))
+    }
+
     pub(crate) fn menu(empty: bool, expanded: bool) -> Vec<(Self, &'static str)> {
         let mut actions = Vec::new();
-        if expanded {
-            actions.extend(
-                Sort::OPTIONS
-                    .into_iter()
-                    .map(|(sort, label)| (Self::Sort(sort), label)),
-            );
-        } else {
+        if !expanded {
             if !empty {
                 actions.push((Self::Review, "review"));
             }
@@ -114,7 +118,7 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu_open = false;
+        self.popup = None;
         match action {
             ShelfAction::Transfer(action) => action.choose(self, window, cx),
             ShelfAction::CopyText => text_copy::copy(&self.shelf, window, cx),

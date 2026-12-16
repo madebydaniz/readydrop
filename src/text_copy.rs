@@ -140,7 +140,7 @@ mod tests {
                 view.shelf.add(&paths);
                 view.shelf.apply_scan(view.shelf.scan()());
                 view.expanded = expanded;
-                view.menu_open = true;
+                view.popup = Some((crate::shelf::window::ShelfMenu::Actions, Default::default()));
                 cx.notify();
             });
             w.run_until_parked();
@@ -154,7 +154,7 @@ mod tests {
             w.simulate_click(button.center(), Default::default());
             w.run_until_parked();
             w.update(|_, cx| {
-                assert!(!owner.read(cx).menu_open);
+                assert!(owner.read(cx).popup.is_none());
                 assert_eq!(
                     cx.read_from_clipboard().unwrap().text().unwrap(),
                     "One\n\nTwo"

@@ -1,8 +1,9 @@
 use super::*;
 use crate::{i18n, open_shelf, preview, shelf};
-use gpui::{Animation, ElementId};
+use gpui::{Anchor, Animation, ElementId, anchored};
 fn control(label: &'static str, path: &str) -> Stateful<Div> {
     target(label)
+        .debug_selector(move || label.to_owned())
         .aria_label(tr(label))
         .size(px(32.))
         .rounded_full()
@@ -51,18 +52,60 @@ impl Render for MissingTooltip {
 }
 
 impl ShelfWindow {
-    fn show_menu(&mut self, _button: Bounds<Pixels>, _window: &mut Window, cx: &mut Context<Self>) {
+    fn show_actions(
+        &mut self,
+        button: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_popup(ShelfMenu::Actions, button, window, cx);
+    }
+
+    fn show_sort(&mut self, button: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_popup(ShelfMenu::Sort, button, window, cx);
+    }
+
+    fn open_popup(
+        &mut self,
+        kind: ShelfMenu,
+        button: Bounds<Pixels>,
+        _window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         #[cfg(target_os = "macos")]
-        if macos::menu::popup(&self.menu_state(), _button, _window, cx, menu::Command::run) {
+        if let Some(dismissal) = macos::menu::popup(
+            kind,
+            &self.menu_state(),
+            button,
+            _window,
+            cx,
+            menu::Command::run,
+        ) {
+            self.menu_dismissal = Some(dismissal);
             return;
         }
         self.all_shelves = false;
-        self.menu_open = !self.menu_open;
+        self.popup = self.popup.is_none().then_some((kind, button));
         cx.notify();
     }
 
-    fn menu(&self, cx: &Context<Self>) -> impl IntoElement {
-        let choices = ShelfAction::menu(self.shelf.items.is_empty(), self.expanded);
+    #[cfg(target_os = "macos")]
+    fn consumed_by_menu(&mut self) -> bool {
+        self.menu_dismissal
+            .take()
+            .is_some_and(macos::menu::Dismissal::consumed)
+    }
+
+    fn menu(
+        &self,
+        (kind, button): (ShelfMenu, Bounds<Pixels>),
+        viewport: Size<Pixels>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let choices = match kind {
+            ShelfMenu::Sort => ShelfAction::sort_options().collect(),
+            ShelfMenu::Actions => ShelfAction::menu(self.shelf.items.is_empty(), self.expanded),
+        };
         let can_transfer = self.can_transfer();
         let available = self.shelf.items.iter().any(Item::available);
         let has_files = self.shelf.available_files().next().is_some();
@@ -77,7 +120,7 @@ impl ShelfWindow {
                 _ => true,
             })
             .map(|(action, label)| {
-                let checked = matches!(action, ShelfAction::Sort(sort) if sort == self.shelf.sort);
+                let checked = action.checked(self.shelf.sort);
                 target(label)
                     .debug_selector(move || label.to_owned())
                     .cursor_pointer()
@@ -91,43 +134,59 @@ impl ShelfWindow {
                     .gap_2()
                     .child(icon(action.icon_path(), 15., MUTED))
                     .child(div().min_w_0().flex_1().truncate().child(tr(label)))
-                    .when(checked, |s| s.child(icon("M5 12l5 5L20 6", 14., BLUE)))
+                    .when(checked, |s| {
+                        s.child(div().debug_selector(|| "sort-check".to_owned()).child(icon(
+                            "M5 12l5 5L20 6",
+                            14.,
+                            BLUE,
+                        )))
+                    })
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.perform(action, window, cx)),
                     )
             });
+        let width = px(if self.expanded { 250. } else { 184. });
+        let height = px(if self.expanded { 254. } else { 150. });
         let menu = target("actions")
-            .absolute()
-            .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
-            .when(!self.expanded || !i18n::rtl(), |s| s.right(px(7.)))
-            .w(px(if self.expanded { 250. } else { 184. }))
+            .w(width.min(viewport.width - px(14.)))
             .p_1()
             .rounded(px(13.))
             .bg(rgb(0xffffff))
             .shadow_lg()
             .border_1()
             .border_color(rgba(0x00000014))
-            .when(self.expanded, |el| {
-                el.child(
-                    div()
-                        .px(px(28.))
-                        .when(i18n::rtl(), |s| s.text_right())
-                        .py_1()
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(MUTED))
-                        .child(tr("sort-by")),
-                )
-            })
-            .max_h(px(if self.expanded { 254. } else { 150. }))
+            .max_h(height.min(viewport.height - px(14.)))
             .overflow_y_scroll()
             .children(rows)
-            .when(!self.expanded, |el| {
+            .when(kind == ShelfMenu::Actions && !self.expanded, |el| {
                 el.children(self.pinned_shelves(cx))
                     .when(!recovery::entries(cx).is_empty(), |s| {
                         s.child(self.history_menu(cx))
                     })
             });
+        let menu = match kind {
+            ShelfMenu::Sort => {
+                let (corner, anchor) = if i18n::rtl() {
+                    (Anchor::BottomLeft, Anchor::TopLeft)
+                } else {
+                    (Anchor::BottomRight, Anchor::TopRight)
+                };
+                anchored()
+                    .anchor(anchor)
+                    .attach(button, corner)
+                    .snap_to_window_with_margin(px(7.))
+                    .child(menu)
+                    .into_any_element()
+            }
+            ShelfMenu::Actions => menu
+                .absolute()
+                .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
+                .when(!self.expanded || !i18n::rtl(), |s| s.right(px(7.)))
+                .with_animation("menu", motion(120), |el, t| {
+                    el.opacity(t).top(px(37. + 4. * t))
+                })
+                .into_any_element(),
+        };
         div()
             .absolute()
             .inset_0()
@@ -135,14 +194,12 @@ impl ShelfWindow {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    this.menu_open = false;
+                    this.popup = None;
                     cx.stop_propagation();
                     cx.notify();
                 }),
             )
-            .child(menu.with_animation("menu", motion(120), |el, t| {
-                el.opacity(t).top(px(37. + 4. * t))
-            }))
+            .child(menu)
     }
 
     fn history_menu(&self, cx: &Context<Self>) -> Div {
@@ -189,7 +246,7 @@ impl ShelfWindow {
                     .map(|(index, entry)| {
                         row(("history", index).into(), entry.title.clone(), HISTORY).on_click(
                             cx.listener(move |this, _, _, cx| {
-                                this.menu_open = false;
+                                this.popup = None;
                                 cx.defer(move |cx| recovery::reopen(index, cx));
                                 cx.notify();
                             }),
@@ -209,7 +266,7 @@ impl ShelfWindow {
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.all_shelves {
                         recovery::clear(cx);
-                        this.menu_open = false;
+                        this.popup = None;
                     } else {
                         this.all_shelves = true;
                     }
@@ -264,7 +321,7 @@ impl ShelfWindow {
                     )
                 })
                 .child(
-                    popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
+                    popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_actions)
                         .absolute()
                         .right(px(7.))
                         .top(px(7.)),
@@ -307,7 +364,7 @@ impl ShelfWindow {
         } else {
             #[cfg(not(target_os = "macos"))]
             let panel = panel.child(
-                popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_menu)
+                popup_control("shelf-actions", "m6 9 6 6 6-6", cx, Self::show_actions)
                     .absolute()
                     .right(px(7.))
                     .top(px(7.)),
@@ -515,7 +572,7 @@ impl ShelfWindow {
                 "sort-by",
                 "M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
                 cx,
-                Self::show_menu,
+                Self::show_sort,
             ))
             .child(modes);
         let entries = div()
@@ -687,6 +744,12 @@ impl Render for ShelfWindow {
                 .on_key_down(cx.listener(transfer::Dialog::key))
                 .child(dialog.render(cx));
         }
+        #[cfg(target_os = "macos")]
+        let surface = surface.capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+            if this.consumed_by_menu() {
+                cx.stop_propagation();
+            }
+        }));
         surface
             .id("shelf")
             .track_focus(&self.focus)
@@ -718,7 +781,7 @@ impl Render for ShelfWindow {
                 MouseButton::Right,
                 cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                     if !this.expanded {
-                        this.show_menu(Bounds::new(event.position, Size::default()), window, cx);
+                        this.show_actions(Bounds::new(event.position, Size::default()), window, cx);
                     }
                 }),
             )
@@ -728,8 +791,13 @@ impl Render for ShelfWindow {
                 }
                 let key = &event.keystroke;
                 if key.key == "escape" {
-                    if this.menu_open {
-                        this.menu_open = false;
+                    #[cfg(target_os = "macos")]
+                    if this.consumed_by_menu() {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if this.popup.take().is_some() {
+                        cx.stop_propagation();
                         cx.notify();
                     } else if this.expanded {
                         this.toggle(window, cx);
@@ -793,7 +861,9 @@ impl Render for ShelfWindow {
                         |el, t| el.opacity(0.68 * ((1. - t) * 3.).min(1.)),
                     ),
             )
-            .when(self.menu_open, |el| el.child(self.menu(cx)))
+            .when_some(self.popup, |el, popup| {
+                el.child(self.menu(popup, _window.viewport_size(), cx))
+            })
             .when_some(self.editor.clone(), |el, editor| el.child(editor))
     }
 }

@@ -74,7 +74,7 @@ impl ShelfWindow {
                     .child(icon(crate::PIN, 14., MUTED))
                     .child(div().min_w_0().truncate().child(title))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.menu_open = false;
+                        this.popup = None;
                         let _ = handle.update(cx, |_, window, _| window.activate_window());
                         cx.notify();
                     }))

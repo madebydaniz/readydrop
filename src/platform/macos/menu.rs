@@ -12,6 +12,7 @@ use objc2_foundation::{
     MainThreadMarker, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSObject, NSPoint,
     NSRect, NSSize, NSString, ns_string,
 };
+use std::{cell::Cell, rc::Rc};
 
 use crate::ShelfAction;
 use crate::i18n::tr;
@@ -582,6 +583,22 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     show_popup(view, menu, target, window.mouse_position(), current, cx);
 }
 
+pub(crate) struct Dismissal(Rc<Cell<f64>>);
+
+fn event_time() -> f64 {
+    MainThreadMarker::new()
+        .and_then(|mtm| objc2_app_kit::NSApplication::sharedApplication(mtm).currentEvent())
+        .map_or(0., |event| event.timestamp())
+}
+
+impl Dismissal {
+    // AppKit can forward the dismissing key or click after menu tracking has returned.
+    pub(crate) fn consumed(self) -> bool {
+        let time = event_time();
+        time > 0. && time <= self.0.get()
+    }
+}
+
 fn show_popup(
     view: Retained<NSView>,
     menu: Retained<NSMenu>,
@@ -589,7 +606,9 @@ fn show_popup(
     anchor: gpui::Point<Pixels>,
     current: Option<Retained<NSMenuItem>>,
     cx: &App,
-) {
+) -> Dismissal {
+    let closed = Rc::new(Cell::new(0.));
+    let dismissal = Dismissal(closed.clone());
     // NSMenu runs a nested event loop. Open it after the current GPUI update ends.
     cx.foreground_executor()
         .spawn(async move {
@@ -605,9 +624,11 @@ fn show_popup(
                 NSPoint::new(x, y),
                 Some(&view),
             );
+            closed.set(event_time());
             drop(target);
         })
         .detach();
+    dismissal
 }
 
 #[cfg(test)]
@@ -651,7 +672,7 @@ mod tests {
         if objc2::available!(macos = 11.0) {
             let actions = crate::shelf::window::menu::file_menu()
                 .into_iter()
-                .chain(super::ShelfAction::menu(false, true))
+                .chain(super::ShelfAction::sort_options())
                 .map(|(_, key)| key);
             for key in actions.chain([
                 "new-shelf",

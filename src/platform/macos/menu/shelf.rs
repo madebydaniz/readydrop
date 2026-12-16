@@ -11,7 +11,10 @@ use crate::{
     i18n::counted,
     macos::settings,
     settings::interaction::Interaction,
-    shelf::window::menu::{Command, MenuState},
+    shelf::window::{
+        ShelfMenu,
+        menu::{Command, MenuState},
+    },
 };
 
 pub(crate) fn copy_files(paths: &[std::path::PathBuf]) {
@@ -117,6 +120,13 @@ impl Builder {
             .setState(shelf.settings.own_space.into());
     }
 
+    fn sort_menu(&self, menu: &NSMenu, current: Sort) {
+        for (command, label, checked) in Command::sort_items(current) {
+            self.item(menu, label, Some(command))
+                .setState(checked.into());
+        }
+    }
+
     fn populate(&self, menu: &NSMenu, shelf: &MenuState<'_>, prefs: &Interaction) {
         let count = shelf.count;
         let available = count > 0;
@@ -194,11 +204,7 @@ impl Builder {
             }
         }
         separator(menu);
-        let sort = self.submenu(menu, "sort-by");
-        for (value, label) in Sort::OPTIONS {
-            self.item(&sort, label, Some(Command::Shelf(ShelfAction::Sort(value))))
-                .setState((value == shelf.sort).into());
-        }
+        self.sort_menu(&self.submenu(menu, "sort-by"), shelf.sort);
         if nonempty && !prefs.in_submenu("clear") {
             self.item(menu, "clear", Some(Command::Shelf(ShelfAction::Clear)));
         }
@@ -215,15 +221,14 @@ fn separator(menu: &NSMenu) {
 }
 
 pub(crate) fn popup<V: 'static>(
+    kind: ShelfMenu,
     shelf: &MenuState<'_>,
     button: Bounds<Pixels>,
     window: &Window,
     cx: &mut Context<V>,
     run: fn(Command, &mut V, Bounds<Pixels>, &mut Window, &mut Context<V>),
-) -> bool {
-    let Some(view) = crate::macos::view(window) else {
-        return false;
-    };
+) -> Option<Dismissal> {
+    let view = crate::macos::view(window)?;
     let menu = new_menu(view.mtm());
     let root = menu.clone();
     let app = window.to_async(cx);
@@ -246,15 +251,25 @@ pub(crate) fn popup<V: 'static>(
         .detach();
     });
     let builder = Builder { target, commands };
-    builder.populate(
-        &menu,
-        shelf,
-        Interaction::get(cx).unwrap_or(&Interaction::default()),
-    );
+    match kind {
+        ShelfMenu::Actions => builder.populate(
+            &menu,
+            shelf,
+            Interaction::get(cx).unwrap_or(&Interaction::default()),
+        ),
+        ShelfMenu::Sort => builder.sort_menu(&menu, shelf.sort),
+    }
+    let offset = px(menu.size().width as f32 / 2. - 16.);
     let anchor = point(
-        button.center().x + px(menu.size().width as f32 / 2. - 16.),
+        button.center().x + if crate::i18n::rtl() { -offset } else { offset },
         button.bottom() - px(4.),
     );
-    show_popup(view.retain(), menu, builder.target, anchor, None, cx);
-    true
+    Some(show_popup(
+        view.retain(),
+        menu,
+        builder.target,
+        anchor,
+        None,
+        cx,
+    ))
 }

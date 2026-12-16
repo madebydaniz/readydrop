@@ -38,6 +38,12 @@ pub(crate) struct InlinePanel {
     _resize: gpui::Subscription,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShelfMenu {
+    Actions,
+    Sort,
+}
+
 pub(crate) struct ShelfWindow {
     _subscriptions: [gpui::Subscription; 3],
     pub(crate) shelf: Shelf,
@@ -62,7 +68,9 @@ pub(crate) struct ShelfWindow {
     pub(crate) pin: Option<macos::menu::Pin>,
     pub(crate) expanded: bool,
     pub(crate) grid: bool,
-    pub(crate) menu_open: bool,
+    pub(crate) popup: Option<(ShelfMenu, Bounds<Pixels>)>,
+    #[cfg(target_os = "macos")]
+    menu_dismissal: Option<macos::menu::Dismissal>,
     all_shelves: bool,
     pub(crate) outgoing: Option<Batch>,
     pub(crate) drag_release: Option<gpui::Subscription>,
@@ -95,9 +103,9 @@ impl ShelfWindow {
             {
                 this.toggle(window, cx);
             }
-            if !window.is_window_active() && (this.menu_open || this.editor.is_some()) {
+            if !window.is_window_active() && (this.popup.is_some() || this.editor.is_some()) {
                 this.dismiss_editor(window, cx);
-                this.menu_open = false;
+                this.popup = None;
                 cx.notify();
             }
         });
@@ -125,7 +133,9 @@ impl ShelfWindow {
             pin: None,
             expanded: false,
             grid: false,
-            menu_open: false,
+            popup: None,
+            #[cfg(target_os = "macos")]
+            menu_dismissal: None,
             all_shelves: false,
             outgoing: None,
             drag_release: None,
@@ -260,7 +270,7 @@ impl ShelfWindow {
     }
 
     pub(crate) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu_open = false;
+        self.popup = None;
         self.expanded = !self.expanded;
         for item in &mut self.shelf.items {
             item.selected = false;
@@ -292,7 +302,7 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu_open = false;
+        self.popup = None;
         self.dismiss_editor(window, cx);
         let before = self.shelf.items.len();
         let skipped = self.shelf.add(paths);
@@ -312,7 +322,7 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu_open = false;
+        self.popup = None;
         // Keep the title stable while the name field is being edited.
         self.title_task = None;
         let mut displayed = self.settings.clone();

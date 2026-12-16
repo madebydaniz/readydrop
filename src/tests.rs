@@ -77,14 +77,14 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |view, _| view.expanded));
     cx.simulate_resize(panel_size(true));
     cx.simulate_click(point(px(298.), px(26.)), Default::default());
-    assert!(view.read_with(cx, |view, _| view.menu_open));
-    cx.simulate_click(point(px(295.), px(145.)), Default::default());
+    assert!(view.read_with(cx, |view, _| view.popup.is_some()));
+    cx.simulate_click(point(px(295.), px(127.)), Default::default());
     assert!(
         view.read_with(cx, |view, _| view.shelf.sort == Sort::NameDescending
-            && !view.menu_open)
+            && view.popup.is_none())
     );
     cx.simulate_click(point(px(298.), px(26.)), Default::default());
-    cx.simulate_click(point(px(295.), px(84.)), Default::default());
+    cx.simulate_click(point(px(295.), px(67.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.shelf.sort == Sort::Added));
     cx.simulate_click(point(px(78.), px(70.)), Default::default());
     cx.simulate_click(point(px(340.), px(27.)), Default::default());
@@ -114,13 +114,89 @@ fn shelf_actions_clear_only_references(cx: &mut TestAppContext) {
     });
     let menu = point(px(175.), px(23.));
     cx.simulate_click(menu, Default::default());
-    assert!(view.read_with(cx, |v, _| v.menu_open));
+    assert!(view.read_with(cx, |v, _| v.popup.is_some()));
     cx.simulate_keystrokes("escape");
-    assert!(!view.read_with(cx, |v, _| v.menu_open));
+    assert!(view.read_with(cx, |v, _| v.popup.is_none()));
     cx.simulate_click(menu, Default::default());
     cx.simulate_click(point(px(90.), px(180.)), Default::default());
-    assert!(view.read_with(cx, |v, _| v.shelf.items.is_empty() && !v.menu_open));
+    assert!(view.read_with(cx, |v, _| v.shelf.items.is_empty() && v.popup.is_none()));
     assert!(path.exists());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn expanded_sort_button_only_offers_sorting(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["z.txt", "a.txt"].map(|name| dir.path().join(name));
+    for path in &paths {
+        std::fs::write(path, "fixture").unwrap();
+    }
+    let (other, _) = cx.add_window_view(ShelfWindow::new);
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.simulate_resize(panel_size(true));
+    owner.update(w, |view, cx| {
+        view.shelf.add(&paths);
+        view.shelf.apply_scan(view.shelf.scan()());
+        view.expanded = true;
+        cx.notify();
+    });
+    w.run_until_parked();
+    w.simulate_click(point(px(78.), px(70.)), Default::default());
+    let sort_button = w.debug_bounds("sort-by").unwrap().center();
+    for (grid, current, next) in [
+        (false, Sort::Added, Sort::Name),
+        (true, Sort::Name, Sort::NameDescending),
+    ] {
+        if grid {
+            w.simulate_click(point(px(340.), px(27.)), Default::default());
+        }
+        w.simulate_click(sort_button, Default::default());
+        for (_, key) in ShelfAction::menu(false, false) {
+            assert!(w.debug_bounds(key).is_none(), "unexpected action {key}");
+        }
+        let check = w.debug_bounds("sort-check").unwrap().center();
+        for (sort, key) in Sort::OPTIONS {
+            let row = w.debug_bounds(key).unwrap();
+            assert_eq!(row.contains(&check), sort == current);
+            assert!(row.top() > sort_button.y && row.bottom() < panel_size(true).height);
+            assert!(row.left() < sort_button.x && row.right() > sort_button.x);
+        }
+        w.simulate_keystrokes("escape");
+        assert!(w.debug_bounds("name-az").is_none());
+        assert!(owner.read_with(w, |v, _| v.expanded
+            && v.grid == grid
+            && v.shelf.sort == current));
+        w.simulate_click(sort_button, Default::default());
+        w.simulate_click(point(px(25.), px(75.)), Default::default());
+        assert!(w.debug_bounds("name-az").is_none());
+        w.simulate_click(sort_button, Default::default());
+        let (_, key) = Sort::OPTIONS.into_iter().find(|(s, _)| *s == next).unwrap();
+        let pos = w.debug_bounds(key).unwrap().center();
+        w.simulate_click(pos, Default::default());
+        assert!(w.debug_bounds(key).is_none());
+        owner.read_with(w, |v, _| {
+            assert_eq!(v.shelf.sort, next);
+            assert_eq!(
+                v.shelf.items[0].path,
+                paths[usize::from(next == Sort::Name)]
+            );
+            assert_eq!(v.shelf.batch_paths(), [(paths[0].clone(), false)]);
+            #[cfg(target_os = "macos")]
+            assert!(v.overrides.sort);
+        });
+        assert_eq!(other.read_with(w, |v, _| v.shelf.sort), Sort::Added);
+    }
+    owner.update(w, |v, _| {
+        let added = dir.path().join("m.txt");
+        v.shelf.add(std::slice::from_ref(&added));
+        assert_eq!(v.shelf.items[1].path, added);
+    });
+    w.simulate_keystrokes("escape");
+    w.simulate_resize(panel_size(false));
+    let actions = w.debug_bounds("shelf-actions").unwrap().center();
+    w.simulate_click(actions, Default::default());
+    assert!(w.debug_bounds("menu-copy-to").is_some());
+    assert!(w.debug_bounds("arc-create").is_some());
 }
 
 #[cfg(not(windows))]
