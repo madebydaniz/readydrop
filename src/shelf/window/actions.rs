@@ -125,7 +125,7 @@ impl ShelfWindow {
                     if matches!(action, ShelfAction::Trash) {
                         transfer::trash::open(sources, window, cx);
                     } else {
-                        archive::ui::open_rename(sources, window, cx);
+                        crate::transfer::rename_panel::open(sources, window, cx);
                     }
                 }
             }

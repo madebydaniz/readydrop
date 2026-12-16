@@ -779,18 +779,6 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = form::dark(window);
         let mut content = form::shell(&self.focus, dark).on_key_down(cx.listener(Self::key));
-        if let Some(rename) = &mut self.model.rename {
-            rename.sync_language(&self.model.sources);
-        }
-        if let Some(rename) = &self.rename {
-            return rename.render(
-                self,
-                form::inline(&self.focus, dark).on_key_down(cx.listener(Self::key)),
-                dark,
-                window,
-                cx,
-            );
-        }
         let opt = self.options(cx);
         let error = self.error.clone().or_else(|| {
             if self.mode == Mode::Create {

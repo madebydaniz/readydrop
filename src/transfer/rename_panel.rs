@@ -1,5 +1,11 @@
-use super::*;
 use crate::ui::form::{self, ButtonStyle, action, button, card, label, ltr, row, small, toggle};
+use crate::{
+    ShelfWindow,
+    app::recovery,
+    i18n::tr,
+    shelf::Source,
+    ui::input::{Editor, FieldKey, Fields, TextForm},
+};
 use crate::{
     i18n::{counted, locale, rtl},
     target,
@@ -8,10 +14,15 @@ use crate::{
         choose_folder,
     },
 };
+use gpui::{App, Context, Window, WindowHandle, prelude::*, px, size};
 use gpui::{Div, EntityInputHandler, FontWeight, Stateful, div, rgb, rgba};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Input {
+enum Input {
     Format,
     Start,
     Find,
@@ -24,8 +35,8 @@ enum Detail {
     Preview,
 }
 
-pub(super) struct State {
-    pub fields: [Editor; 4],
+struct State {
+    fields: [Editor; 4],
     replace: bool,
     close: bool,
     date: String,
@@ -36,11 +47,22 @@ pub(super) struct State {
     preview: Result<Vec<PathBuf>, String>,
     duplicate: bool,
     blocked: Vec<PathBuf>,
-    pub busy: bool,
+    busy: bool,
 }
 
-impl Panel {
-    pub(super) fn begin_rename(&mut self, cx: &mut Context<Self>) {
+type Panel = TextForm<RenameForm, Input>;
+struct RenameForm {
+    owner: WindowHandle<ShelfWindow>,
+    sources: Vec<Source>,
+    error: Option<String>,
+    rename: State,
+    task: Option<gpui::Task<()>>,
+}
+pub(crate) fn open(sources: Vec<Source>, window: &Window, cx: &mut Context<ShelfWindow>) {
+    let Some(owner) = window.window_handle().downcast::<ShelfWindow>() else {
+        return;
+    };
+    ShelfWindow::inline(window, cx, Panel::size, move |w, cx| {
         let mut state = State {
             fields: [
                 tr("rename-default").into(),
@@ -62,30 +84,99 @@ impl Panel {
             blocked: vec![],
             busy: false,
         };
-        state.refresh(&self.sources);
-        self.rename = Some(Box::new(state));
-        self.check_access(cx);
-    }
 
-    fn check_access(&self, cx: &mut Context<Self>) {
+        state.refresh(&sources);
+        let mut panel = Panel::new(
+            RenameForm {
+                owner,
+                sources,
+                error: None,
+                rename: state,
+                task: None,
+            },
+            cx,
+        );
+        panel.check_access(cx);
+        w.focus(&panel.focus, cx);
+        panel
+    });
+}
+impl Render for Panel {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.model.rename.sync_language(&self.model.sources);
+        let dark = form::dark(w);
+        let content = form::inline(&self.focus, dark).on_key_down(cx.listener(Self::key));
+        self.rename.render(self, content, dark, w, cx)
+    }
+}
+impl FieldKey for Input {
+    fn left_aligned(self) -> bool {
+        true
+    }
+    fn tokens(self, text: &str) -> Vec<std::ops::Range<usize>> {
+        if self == Input::Format {
+            batch_rename::variables(text)
+                .map(|(range, _)| range)
+                .collect()
+        } else {
+            Vec::new()
+        }
+    }
+}
+impl Fields<Input> for Panel {
+    fn editor(&self, field: Input) -> &Editor {
+        &self.rename.fields[field as usize]
+    }
+    fn editor_mut(&mut self, field: Input) -> &mut Editor {
+        &mut self.rename.fields[field as usize]
+    }
+    fn on_edit(&mut self, _: &mut Context<Self>) {
+        self.error = None;
+        self.model.rename.refresh(&self.model.sources);
+    }
+    fn focus_order(&self, _: &App) -> Vec<Input> {
+        self.rename.inputs().to_vec()
+    }
+    fn escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.close(w, cx);
+    }
+    fn submit(&mut self, _: Input, _: &mut Window, cx: &mut Context<Self>) {
+        self.field = None;
+        cx.notify();
+    }
+    fn editing_disabled(&self) -> bool {
+        self.rename.busy
+    }
+}
+impl Panel {
+    fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
+        self.rename.size(self.error.is_some())
+    }
+    fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing_disabled()
+            && let Some(shelf) = w.root::<ShelfWindow>().flatten()
+        {
+            shelf.update(cx, |v, cx| v.restore_shelf(w, cx));
+        }
+    }
+    fn check_access(&mut self, cx: &mut Context<Self>) {
         let sources = self.sources.clone();
         let check = cx.background_spawn(async move { batch_rename::inaccessible(&sources) });
-        cx.spawn(async move |this, cx| {
+        self.task = Some(cx.spawn(async move |this, cx| {
             let blocked = check.await;
             let _ = this.update(cx, |panel, cx| {
-                panel.model.rename.as_mut().unwrap().blocked = blocked;
+                panel.model.rename.blocked = blocked;
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn authorize(&mut self, w: &Window, cx: &mut Context<Self>) {
-        let Some(folder) = self.rename.as_ref().unwrap().blocked.first().cloned() else {
+        let Some(folder) = self.rename.blocked.first().cloned() else {
             return;
         };
         let choice = choose_folder(w, cx, "rename-access");
-        cx.spawn(async move |this, cx| {
+        self.task = Some(cx.spawn(async move |this, cx| {
             let result = choice.await;
             let _ = this.update(cx, |panel, cx| {
                 panel.error = match result {
@@ -96,13 +187,12 @@ impl Panel {
                 panel.check_access(cx);
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(owner) = self.owner else { return };
-        let state = self.model.rename.as_mut().unwrap();
+        let owner = self.owner;
+        let state = &mut self.model.rename;
         if !state.ready(&self.model.sources) {
             return;
         }
@@ -116,7 +206,7 @@ impl Panel {
         self.error = None;
         let sources = self.sources.clone();
         let task = cx.background_spawn(async move { batch_rename::run(&sources, &targets) });
-        cx.spawn_in(window, async move |this, cx| {
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = owner.update(cx, |view, w, cx| {
                 result.apply(view, w, cx);
@@ -133,20 +223,19 @@ impl Panel {
             });
             if !result.errors.is_empty() {
                 let _ = this.update(cx, |p, cx| {
-                    p.model.rename.as_mut().unwrap().busy = false;
+                    p.model.rename.busy = false;
                     p.error = Some(result.errors.join("\n"));
                     p.check_access(cx);
                     cx.notify();
                 });
             }
-        })
-        .detach();
+        }));
         cx.notify();
     }
 }
 
 impl State {
-    pub fn sync_language(&mut self, sources: &[Source]) {
+    fn sync_language(&mut self, sources: &[Source]) {
         let next = locale();
         if self.language != next
             && self.fields[Input::Format as usize].rewrite_tokens(|text| {
@@ -161,7 +250,7 @@ impl State {
         }
     }
 
-    pub fn inputs(&self) -> [Input; 2] {
+    fn inputs(&self) -> [Input; 2] {
         if self.replace {
             [Input::Find, Input::With]
         } else {
@@ -169,7 +258,7 @@ impl State {
         }
     }
 
-    pub fn refresh(&mut self, sources: &[Source]) {
+    fn refresh(&mut self, sources: &[Source]) {
         #[cfg(target_os = "macos")]
         {
             self.hint = None;
@@ -204,7 +293,7 @@ impl State {
                 .is_ok_and(|targets| sources.iter().zip(targets).any(|(s, t)| s.path != *t))
     }
 
-    pub fn size(&self, error: bool) -> gpui::Size<gpui::Pixels> {
+    fn size(&self, error: bool) -> gpui::Size<gpui::Pixels> {
         let mut height = if self.replace { 336. } else { 320. };
         if error {
             height += 48.;
@@ -243,12 +332,12 @@ impl State {
             )
             .child(tr(key))
             .on_click(cx.listener(move |panel, _, w, cx| {
-                let state = panel.model.rename.as_mut().unwrap();
+                let state = &mut panel.model.rename;
                 state.replace = replace;
                 state.refresh(&panel.model.sources);
                 panel.error = None;
                 if replace {
-                    panel.focus_field(Field::Rename(Input::Find), w, cx);
+                    panel.focus_field(Input::Find, w, cx);
                 } else {
                     panel.unmark_text(w, cx);
                     panel.cancel_drag();
@@ -281,7 +370,7 @@ impl State {
                     .active(|s| s.bg(rgba(0x087aff50)))
                     .child(token)
                     .on_click(cx.listener(move |panel, _, w, cx| {
-                        panel.insert_at_caret(Field::Rename(Input::Format), token, w, cx)
+                        panel.insert_at_caret(Input::Format, token, w, cx)
                     }))
             }))
     }
@@ -296,7 +385,7 @@ impl State {
         if crate::macos::view(_window).is_some() {
             return crate::macos::hint::button(
                 key,
-                |p| &mut p.model.rename.as_mut().unwrap().hint,
+                |p| &mut p.model.rename.hint,
                 move |p| detail.rows(p),
                 cx,
             );
@@ -312,7 +401,7 @@ impl State {
         )
     }
 
-    pub fn render(
+    fn render(
         &self,
         panel: &Panel,
         content: Div,
@@ -366,7 +455,7 @@ impl State {
         );
         let field = |key, input| {
             panel
-                .input(key, Field::Rename(input), cx)
+                .input(key, input, cx)
                 .bg(if dark {
                     rgba(0x00000020)
                 } else {
@@ -386,7 +475,7 @@ impl State {
                 .child(
                     line().child(
                         toggle("rename-case", self.case_sensitive, cx, |p, cx| {
-                            let state = p.model.rename.as_mut().unwrap();
+                            let state = &mut p.model.rename;
                             state.case_sensitive = !state.case_sensitive;
                             state.refresh(&p.model.sources);
                             p.error = None;
@@ -453,7 +542,7 @@ impl State {
             )
             .child(
                 card().child(toggle("rename-close", self.close, cx, |panel, cx| {
-                    let state = panel.model.rename.as_mut().unwrap();
+                    let state = &mut panel.model.rename;
                     state.close = !state.close;
                     cx.notify();
                 })),
@@ -466,7 +555,7 @@ impl Detail {
         if self == Detail::Counter {
             return None;
         }
-        let targets = panel.rename.as_ref()?.preview.as_ref().ok()?;
+        let targets = panel.rename.preview.as_ref().ok()?;
         Some(
             panel
                 .sources
@@ -545,6 +634,7 @@ fn filename(path: &Path) -> String {
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+    use crate::ui::form::click;
     use std::fs;
 
     fn hover(w: &mut gpui::VisualTestContext, key: &'static str) {
@@ -582,7 +672,7 @@ mod tests {
         let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let current = |w: &mut gpui::VisualTestContext| {
             panel.read_with(w, |p, _| {
-                let state = p.rename.as_ref().unwrap();
+                let state = &p.rename;
                 (
                     state.fields[Input::Format as usize].to_string(),
                     state.preview.clone().unwrap(),
@@ -624,13 +714,13 @@ mod tests {
         w.simulate_keystrokes("tab");
         w.simulate_input("neu_");
         w.run_until_parked();
-        assert!(panel.read_with(w, |p, _| p.rename.as_ref().unwrap().duplicate));
+        assert!(panel.read_with(w, |p, _| p.rename.duplicate));
         assert!(w.debug_bounds("rename-variables").is_some());
         w.simulate_input("#datum");
         w.run_until_parked();
         assert!(w.debug_bounds("rename-variables").is_some());
         let targets = panel.read_with(w, |p, _| {
-            let state = p.rename.as_ref().unwrap();
+            let state = &p.rename;
             assert!(state.ready(&p.sources));
             state.preview.clone().unwrap()
         });
@@ -648,8 +738,8 @@ mod tests {
         let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let format = |w: &mut gpui::VisualTestContext| {
             panel.read_with(w, |p, _| {
-                assert!(p.field == Some(Field::Rename(Input::Format)));
-                p.rename.as_ref().unwrap().fields[Input::Format as usize].to_string()
+                assert!(p.field == Some(Input::Format));
+                p.rename.fields[Input::Format as usize].to_string()
             })
         };
         let date = Variable::Date.localized(locale());
@@ -684,15 +774,15 @@ mod tests {
         let field = |w: &mut gpui::VisualTestContext| panel.read_with(w, |p, _| p.field);
         assert!(field(w).is_none());
         click(w, "rename-replace");
-        assert!(field(w) == Some(Field::Rename(Input::Find)));
+        assert!(field(w) == Some(Input::Find));
         click(w, "rename-custom");
         assert!(field(w).is_none());
         w.simulate_keystrokes("tab");
-        assert!(field(w) == Some(Field::Rename(Input::Format)));
+        assert!(field(w) == Some(Input::Format));
         click(w, "rename-custom");
         assert!(field(w).is_none());
         click(w, "rename-format");
-        assert!(field(w) == Some(Field::Rename(Input::Format)));
+        assert!(field(w) == Some(Input::Format));
     }
 
     #[gpui::test]
@@ -701,9 +791,7 @@ mod tests {
         let (owner, w) = open(&[file.path().to_owned()], cx);
         let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let text = |w: &mut gpui::VisualTestContext, input: Input| {
-            panel.read_with(w, |p, _| {
-                p.rename.as_ref().unwrap().fields[input as usize].to_string()
-            })
+            panel.read_with(w, |p, _| p.rename.fields[input as usize].to_string())
         };
         let primary = if cfg!(target_os = "macos") {
             "cmd"
@@ -741,9 +829,7 @@ mod tests {
         let (owner, w) = open(&paths, cx);
         let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let names = |w: &mut gpui::VisualTestContext| {
-            panel.read_with(w, |p, _| {
-                p.rename.as_ref().unwrap().preview.clone().unwrap()
-            })
+            panel.read_with(w, |p, _| p.rename.preview.clone().unwrap())
         };
         click(w, "rename-replace");
         w.simulate_resize(size(px(410.), px(336.)));
@@ -786,13 +872,11 @@ mod tests {
             size(px(410.), px(320.))
         );
         assert!(w.debug_bounds("rename-table").is_some());
-        let targets = panel.read_with(w, |p, _| {
-            p.rename.as_ref().unwrap().preview.clone().unwrap()
-        });
+        let targets = panel.read_with(w, |p, _| p.rename.preview.clone().unwrap());
         assert!(targets[0].ends_with("new_5.jpg") || targets[0].ends_with("neu_5.jpg"));
         assert!(targets[1].ends_with("new_6.txt") || targets[1].ends_with("neu_6.txt"));
         click(w, "rename-close");
-        assert!(!panel.read_with(w, |p, _| p.rename.as_ref().unwrap().close));
+        assert!(!panel.read_with(w, |p, _| p.rename.close));
         click(w, "arc-continue");
         owner.read_with(w, |v, _| {
             assert!(v.action_panel.is_none());
@@ -820,14 +904,7 @@ mod tests {
         w.simulate_keystrokes(&format!("{primary}-a x"));
         click(w, "arc-continue");
         assert!(paths.iter().all(|p| p.exists()));
-        assert!(owner.read_with(w, |v, cx| {
-            v.panel::<Panel>()
-                .read(cx)
-                .rename
-                .as_ref()
-                .unwrap()
-                .duplicate
-        }));
+        assert!(owner.read_with(w, |v, cx| { v.panel::<Panel>().read(cx).rename.duplicate }));
         click(w, "rename-replace");
         w.simulate_keystrokes("o n e tab n e w");
         click(w, "arc-continue");
@@ -849,18 +926,11 @@ mod tests {
         click(w, "rename-replace");
         w.simulate_keystrokes("a p p l e tab p e a r");
         assert_eq!(
-            panel.read_with(w, |p, _| p
-                .rename
-                .as_ref()
-                .unwrap()
-                .preview
-                .as_ref()
-                .unwrap()[0]
-                .clone()),
+            panel.read_with(w, |p, _| p.rename.preview.as_ref().unwrap()[0].clone()),
             dir.path().join("pear.txt")
         );
         click(w, "arc-continue");
-        assert!(panel.read_with(w, |p, _| p.error.is_some() && !p.busy()));
+        assert!(panel.read_with(w, |p, _| p.error.is_some() && !p.editing_disabled()));
         click(w, "arc-return");
         assert!(owner.read_with(w, |s, _| s.action_panel.is_none()));
         assert!(paths.iter().all(|p| p.exists()));
