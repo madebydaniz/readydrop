@@ -678,7 +678,7 @@ impl Render for ShelfWindow {
             .border_color(rgba(0x0000002a))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
         if let Some(panel) = &self.action_panel {
-            return surface.id("action-shelf").child(panel.clone());
+            return surface.id("action-shelf").child(panel.view.clone());
         }
         if let Some(dialog) = &self.transfer_dialog {
             return surface

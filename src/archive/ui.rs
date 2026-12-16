@@ -1,4 +1,5 @@
-mod files;
+#[cfg(all(test, debug_assertions))]
+use crate::ui::form::click;
 mod input;
 mod rename;
 mod render;
@@ -8,7 +9,7 @@ use super::{
     *,
 };
 use crate::{ShelfWindow, app::recovery, shelf::Source};
-pub(crate) use files::open_batch;
+
 use gpui::{
     Bounds, Context, FocusHandle, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*,
     px, size,
@@ -108,7 +109,6 @@ pub struct Panel {
     name: Editor,
     folder: PathBuf,
     sources: Vec<Source>,
-    files: Option<files::Sheet>,
     rename: Option<Box<rename::State>>,
     include: HashSet<PathBuf>,
     form: Form,
@@ -129,6 +129,19 @@ pub struct Panel {
     vault_busy: bool,
 }
 
+pub(crate) fn open_rename(sources: Vec<Source>, window: &Window, cx: &mut Context<ShelfWindow>) {
+    let Some(owner) = window.window_handle().downcast::<ShelfWindow>() else {
+        return;
+    };
+    ShelfWindow::inline(window, cx, Panel::size, move |w, cx| {
+        let mut panel = Panel::defaults(cx);
+        panel.owner = Some(owner);
+        panel.sources = sources;
+        panel.begin_rename(cx);
+        w.focus(&panel.focus, cx);
+        panel
+    });
+}
 pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<ShelfWindow>) {
     let Some(owner) = window.window_handle().downcast::<ShelfWindow>() else {
         return;
@@ -137,36 +150,8 @@ pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<Shelf
         open_panel(Mode::Shelf, Some(owner), cx);
         return;
     }
-    inline(window, cx, move |w, cx| {
+    ShelfWindow::inline(window, cx, Panel::size, move |w, cx| {
         Panel::for_shelf(owner, Mode::Create, retry, w, cx)
-    });
-}
-
-fn inline(
-    window: &Window,
-    cx: &mut Context<ShelfWindow>,
-    build: impl FnOnce(&mut Window, &mut Context<Panel>) -> Panel + 'static,
-) {
-    let shelf = cx.entity();
-    window.defer(cx, move |w, cx| {
-        if shelf.read(cx).action_panel.is_some() || shelf.read(cx).running.is_some() {
-            return;
-        }
-        let panel = cx.new(|cx| build(w, cx));
-        shelf.update(cx, |view, cx| {
-            let mut size = panel.read(cx).size(cx);
-            view.resize_panel(size, w, cx);
-            cx.observe_in(&panel, w, move |view, panel, w, cx| {
-                let next = panel.read(cx).size(cx);
-                if size != next && view.action_panel.as_ref() == Some(&panel) {
-                    size = next;
-                    view.resize_panel(next, w, cx);
-                }
-            })
-            .detach();
-            view.action_panel = Some(panel);
-            cx.notify();
-        });
     });
 }
 
@@ -245,7 +230,6 @@ impl Panel {
             name: Editor::default(),
             folder: PathBuf::new(),
             sources: vec![],
-            files: None,
             rename: None,
             include: HashSet::new(),
             form: Form::default(),
@@ -361,14 +345,9 @@ impl Panel {
     }
 
     fn busy(&self) -> bool {
-        matches!(self.phase, Phase::Writing(_))
-            || self.rename.as_ref().is_some_and(|r| r.busy)
-            || matches!(self.files, Some(files::Sheet::Trashing))
+        matches!(self.phase, Phase::Writing(_)) || self.rename.as_ref().is_some_and(|r| r.busy)
     }
     fn size(&self, cx: &App) -> gpui::Size<gpui::Pixels> {
-        if let Some(sheet) = &self.files {
-            return sheet.size(self.sources.len());
-        }
         if let Some(state) = &self.rename {
             return state.size(self.error.is_some());
         }
@@ -752,7 +731,7 @@ impl Panel {
                 view.running = None;
                 view.retry = None;
                 if result.is_ok() {
-                    Self::restore_shelf(view, w, cx);
+                    view.restore_shelf(w, cx);
                     show_in.present(output, view, w, cx);
                 }
                 recovery::checkpoint(view, cx);
@@ -776,19 +755,13 @@ impl Panel {
         cx.notify();
     }
 
-    fn restore_shelf(view: &mut ShelfWindow, w: &mut Window, cx: &mut Context<ShelfWindow>) {
-        view.action_panel = None;
-        w.focus(&view.focus, cx);
-        view.resize_panel(crate::panel_size(view.expanded), w, cx);
-    }
-
     fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.drag = None;
         self.progress.cancel();
         if self.busy() {
             cx.notify();
         } else if let Some(shelf) = w.root::<ShelfWindow>().flatten() {
-            shelf.update(cx, |view, cx| Self::restore_shelf(view, w, cx));
+            shelf.update(cx, |view, cx| view.restore_shelf(w, cx));
         } else {
             crate::close_panel(w, cx);
         }
@@ -837,7 +810,7 @@ fn writer_waits_for_a_committed_checkpoint(cx: &mut gpui::TestAppContext) {
         });
     });
     window.run_until_parked();
-    let panel = window.update(|_, cx| owner.read(cx).action_panel.clone().unwrap());
+    let panel = window.update(|_, cx| owner.read(cx).panel::<Panel>());
     window.update(|_, cx| {
         panel.update(cx, |p, _| {
             p.folder = dir.path().to_owned();
@@ -878,7 +851,7 @@ fn writer_waits_for_a_committed_checkpoint(cx: &mut gpui::TestAppContext) {
         assert_eq!(attempt(window), 0);
         assert!(!output.exists());
         window.update(|_, cx| {
-            assert_eq!(owner.read(cx).action_panel.as_ref(), Some(&panel));
+            assert_eq!(owner.read(cx).panel::<Panel>(), panel);
             panel.update(cx, |p, cx| {
                 assert!(!p.busy() && matches!(p.phase, Phase::Failed));
                 assert!(p.error.is_some() && p.plan.is_none());
@@ -917,7 +890,7 @@ fn archive_requires_a_folder_and_returns_to_the_same_shelf(cx: &mut gpui::TestAp
     window.run_until_parked();
     window.update(|w, cx| {
         assert_eq!(cx.windows().len(), 1);
-        let panel = owner.read(cx).action_panel.clone().unwrap();
+        let panel = owner.read(cx).panel::<Panel>();
         panel.update(cx, |p, cx| {
             assert!(p.plan.is_some());
             assert!(p.output(&p.options(cx)).is_none());
@@ -945,15 +918,6 @@ fn archive_requires_a_folder_and_returns_to_the_same_shelf(cx: &mut gpui::TestAp
         assert!(view.action_panel.is_none());
         assert!(view.expanded && view.shelf.items[0].selected);
     });
-}
-
-#[cfg(all(test, debug_assertions))]
-fn click(w: &mut gpui::VisualTestContext, key: &'static str) {
-    let bounds = w
-        .debug_bounds(key)
-        .unwrap_or_else(|| panic!("missing {key}"));
-    w.simulate_click(bounds.center(), Default::default());
-    w.run_until_parked();
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -1016,7 +980,7 @@ fn password_eye_toggles_both_fields_without_moving_the_shelf(cx: &mut gpui::Test
         window.simulate_click(eye.center(), Default::default());
         window.update(|_, cx| {
             let shelf = owner.read(cx);
-            let panel = shelf.action_panel.as_ref().unwrap().read(cx);
+            let panel = shelf.panel::<Panel>().read(cx);
             assert_eq!(shelf.move_requests, 0);
             assert_eq!(panel.form.visible, visible);
             assert!(panel.field == Some(Field::Confirm));
@@ -1080,7 +1044,7 @@ fn inline_manual_password_and_result_shelves(cx: &mut gpui::TestAppContext) {
     assert!(window.debug_bounds("arc-use-default").is_some());
     let manual = window.debug_bounds("arc-manual").unwrap();
     window.simulate_click(manual.center(), Default::default());
-    let panel = window.update(|_, cx| owner.read(cx).action_panel.clone().unwrap());
+    let panel = window.update(|_, cx| owner.read(cx).panel::<Panel>());
     window.update(|_, cx| {
         panel.update(cx, |p, cx| {
             assert_eq!(p.options(cx).protection, Protection::Ask);

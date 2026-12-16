@@ -779,21 +779,17 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = form::dark(window);
         let mut content = form::shell(&self.focus, dark).on_key_down(cx.listener(Self::key));
-        if self.rename.is_some() || self.files.is_some() {
-            content =
-                content
-                    .size_full()
-                    .p(px(12.))
-                    .bg(rgb(if dark { 0x29292c } else { 0xfafafa }));
-        }
-        if let Some(sheet) = &self.files {
-            return sheet.render(self, content, dark, cx);
-        }
         if let Some(rename) = &mut self.rename {
             rename.sync_language(&self.sources);
         }
         if let Some(rename) = &self.rename {
-            return rename.render(self, content, dark, window, cx);
+            return rename.render(
+                self,
+                form::inline(&self.focus, dark).on_key_down(cx.listener(Self::key)),
+                dark,
+                window,
+                cx,
+            );
         }
         let opt = self.options(cx);
         let error = self.error.clone().or_else(|| {

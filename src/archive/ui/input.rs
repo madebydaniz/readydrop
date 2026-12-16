@@ -300,7 +300,7 @@ impl Panel {
             }
             return;
         }
-        if self.busy() || self.files.is_some() {
+        if self.busy() {
             return;
         }
         if k.key == "tab" {

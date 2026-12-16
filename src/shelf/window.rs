@@ -33,11 +33,16 @@ pub(crate) fn panel_size(expanded: bool) -> Size<Pixels> {
     }
 }
 
+pub(crate) struct InlinePanel {
+    view: gpui::AnyView,
+    _resize: gpui::Subscription,
+}
+
 pub(crate) struct ShelfWindow {
     pub(crate) shelf: Shelf,
     pub(crate) history_id: uuid::Uuid,
     pub(crate) archive: archive::Overrides,
-    pub(crate) action_panel: Option<gpui::Entity<archive::ui::Panel>>,
+    pub(crate) action_panel: Option<InlinePanel>,
     #[cfg(test)]
     pub(crate) move_requests: usize,
     pub(crate) retry: Option<archive::Retry>,
@@ -197,6 +202,56 @@ impl ShelfWindow {
                 scan = next;
             }
         }));
+    }
+
+    pub(crate) fn inline<T: Render>(
+        window: &Window,
+        cx: &mut Context<Self>,
+        measure: fn(&T, &gpui::App) -> Size<Pixels>,
+        build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
+    ) {
+        let shelf = cx.weak_entity();
+        window.defer(cx, move |w, cx| {
+            let Some(shelf) = shelf.upgrade() else { return };
+            if shelf.read(cx).action_panel.is_some() || shelf.read(cx).running.is_some() {
+                return;
+            }
+            let panel = cx.new(|cx| build(w, cx));
+            shelf.update(cx, |view, cx| {
+                let mut size = measure(panel.read(cx), cx);
+                view.resize_panel(size, w, cx);
+                let resize = cx.observe_in(&panel, w, move |view, panel, w, cx| {
+                    let next = measure(panel.read(cx), cx);
+                    if size != next {
+                        size = next;
+                        view.resize_panel(next, w, cx);
+                    }
+                });
+                view.action_panel = Some(InlinePanel {
+                    view: panel.into(),
+                    _resize: resize,
+                });
+                cx.notify();
+            })
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn panel<T: Render>(&self) -> gpui::Entity<T> {
+        self.action_panel
+            .as_ref()
+            .unwrap()
+            .view
+            .clone()
+            .downcast::<T>()
+            .ok()
+            .unwrap()
+    }
+
+    pub(crate) fn restore_shelf(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.action_panel = None;
+        w.focus(&self.focus, cx);
+        self.resize_panel(panel_size(self.expanded), w, cx);
     }
 
     pub(crate) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {

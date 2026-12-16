@@ -13,6 +13,7 @@ mod dialog;
 mod portable;
 pub(crate) mod recycling;
 mod rename;
+pub(crate) mod trash;
 pub use destination::Transfer;
 pub(crate) use dialog::Dialog;
 

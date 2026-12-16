@@ -125,7 +125,7 @@ impl Panel {
                     if close {
                         crate::close_panel(w, cx);
                     } else {
-                        Self::restore_shelf(view, w, cx);
+                        view.restore_shelf(w, cx);
                     }
                 }
                 recovery::checkpoint(view, cx);
@@ -572,7 +572,7 @@ mod tests {
         crate::i18n::set_language("de");
         let file = tempfile::NamedTempFile::new().unwrap();
         let (owner, w) = open(&[file.path().to_owned()], cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let current = |w: &mut gpui::VisualTestContext| {
             panel.read_with(w, |p, _| {
                 let state = p.rename.as_ref().unwrap();
@@ -613,7 +613,7 @@ mod tests {
             fs::write(file, "test").unwrap();
         }
         let (owner, w) = open(&paths, cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         w.simulate_keystrokes("tab");
         w.simulate_input("neu_");
         w.run_until_parked();
@@ -638,7 +638,7 @@ mod tests {
     fn rename_variable_click_uses_format_caret_and_selection(cx: &mut gpui::TestAppContext) {
         let file = tempfile::NamedTempFile::new().unwrap();
         let (owner, w) = open(&[file.path().to_owned()], cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let format = |w: &mut gpui::VisualTestContext| {
             panel.read_with(w, |p, _| {
                 assert!(p.field == Some(Field::Rename(Input::Format)));
@@ -673,7 +673,7 @@ mod tests {
     fn rename_format_only_focuses_by_click_or_tab(cx: &mut gpui::TestAppContext) {
         let file = tempfile::NamedTempFile::new().unwrap();
         let (owner, w) = open(&[file.path().to_owned()], cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let field = |w: &mut gpui::VisualTestContext| panel.read_with(w, |p, _| p.field);
         assert!(field(w).is_none());
         click(w, "rename-replace");
@@ -692,7 +692,7 @@ mod tests {
     fn rename_token_deletes_as_one_edit_only_in_format(cx: &mut gpui::TestAppContext) {
         let file = tempfile::NamedTempFile::new().unwrap();
         let (owner, w) = open(&[file.path().to_owned()], cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let text = |w: &mut gpui::VisualTestContext, input: Input| {
             panel.read_with(w, |p, _| {
                 p.rename.as_ref().unwrap().fields[input as usize].to_string()
@@ -732,7 +732,7 @@ mod tests {
             fs::write(path, "test").unwrap();
         }
         let (owner, w) = open(&paths, cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         let names = |w: &mut gpui::VisualTestContext| {
             panel.read_with(w, |p, _| {
                 p.rename.as_ref().unwrap().preview.clone().unwrap()
@@ -763,7 +763,7 @@ mod tests {
             fs::write(file, "data").unwrap();
         }
         let (owner, w) = open(&paths, cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         hover(w, "rename-example");
         assert!(w.debug_bounds("counter-hint").is_some());
         click(w, "rename-number");
@@ -814,9 +814,7 @@ mod tests {
         click(w, "arc-continue");
         assert!(paths.iter().all(|p| p.exists()));
         assert!(owner.read_with(w, |v, cx| {
-            v.action_panel
-                .as_ref()
-                .unwrap()
+            v.panel::<Panel>()
                 .read(cx)
                 .rename
                 .as_ref()
@@ -840,7 +838,7 @@ mod tests {
         }
         fs::write(dir.path().join("pear.txt"), "keep").unwrap();
         let (owner, w) = open(&paths, cx);
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
         click(w, "rename-replace");
         w.simulate_keystrokes("a p p l e tab p e a r");
         assert_eq!(

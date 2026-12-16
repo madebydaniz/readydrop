@@ -224,3 +224,19 @@ pub(crate) fn header<T: 'static>(
         )
         .child(submit.h(px(29.)).px(px(14.)).text_size(px(13.)))
 }
+
+#[cfg(all(test, debug_assertions))]
+pub(crate) fn click(w: &mut gpui::VisualTestContext, key: &'static str) {
+    let bounds = w
+        .debug_bounds(key)
+        .unwrap_or_else(|| panic!("missing {key}"));
+    w.simulate_click(bounds.center(), Default::default());
+    w.run_until_parked();
+}
+
+pub(crate) fn inline(focus: &FocusHandle, dark: bool) -> Div {
+    shell(focus, dark)
+        .size_full()
+        .p(px(12.))
+        .bg(rgb(if dark { 0x29292c } else { 0xfafafa }))
+}

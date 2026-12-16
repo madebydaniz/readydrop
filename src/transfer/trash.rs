@@ -1,41 +1,69 @@
-use super::*;
 use crate::ui::form::{self, ButtonStyle, button, card, label, ltr, small};
-use crate::{ShelfAction, app::recovery, transfer::recycling};
+use crate::{ShelfWindow, i18n::tr, shelf::Source};
+use crate::{app::recovery, transfer::recycling};
+use gpui::{App, Context, FocusHandle, Window, WindowHandle, prelude::*, px, size};
 use gpui::{Div, FontWeight, div, rgb};
 
-pub(super) enum Sheet {
+enum Sheet {
     ConfirmTrash,
     Trashing,
     Failed(Vec<String>),
 }
 
-pub(crate) fn open_batch(
-    action: ShelfAction,
+struct Panel {
+    owner: WindowHandle<ShelfWindow>,
+    focus: FocusHandle,
     sources: Vec<Source>,
-    window: &Window,
-    cx: &mut Context<ShelfWindow>,
-) {
+    phase: Sheet,
+    scroll: gpui::ScrollHandle,
+    task: Option<gpui::Task<()>>,
+}
+
+pub(crate) fn open(sources: Vec<Source>, window: &Window, cx: &mut Context<ShelfWindow>) {
     let Some(owner) = window.window_handle().downcast::<ShelfWindow>() else {
         return;
     };
-    inline(window, cx, move |w, cx| {
-        let mut panel = Panel::defaults(cx);
-        panel.owner = Some(owner);
-        panel.sources = sources;
-        match action {
-            ShelfAction::RenameFiles => panel.begin_rename(cx),
-            ShelfAction::Trash => panel.files = Some(Sheet::ConfirmTrash),
-            _ => unreachable!(),
+    ShelfWindow::inline(window, cx, Panel::size, move |w, cx| {
+        let focus = cx.focus_handle();
+        w.focus(&focus, cx);
+        Panel {
+            owner,
+            focus,
+            sources,
+            phase: Sheet::ConfirmTrash,
+            scroll: Default::default(),
+            task: None,
         }
-        w.focus(&panel.focus, cx);
-        panel
-    });
+    })
 }
 
+impl Render for Panel {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = form::dark(w);
+        let content = form::inline(&self.focus, dark).on_key_down(cx.listener(
+            |p, event: &gpui::KeyDownEvent, w, cx| {
+                if event.keystroke.key == "escape" {
+                    p.close(w, cx);
+                }
+            },
+        ));
+        self.phase.render(self, content, dark, cx)
+    }
+}
 impl Panel {
+    fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
+        self.phase.size(self.sources.len())
+    }
+    fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.phase, Sheet::Trashing)
+            && let Some(shelf) = w.root::<ShelfWindow>().flatten()
+        {
+            shelf.update(cx, |v, cx| v.restore_shelf(w, cx));
+        }
+    }
     fn confirm_trash(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(owner) = self.owner else { return };
-        if !matches!(self.files, Some(Sheet::ConfirmTrash)) {
+        let owner = self.owner;
+        if !matches!(self.phase, Sheet::ConfirmTrash) {
             return;
         }
         // Don't let a bookmark scan rebind a moved item to its Trash path mid-operation.
@@ -43,10 +71,10 @@ impl Panel {
             return;
         };
         shelf.update(cx, |view, _| view.scan_task = None);
-        self.files = Some(Sheet::Trashing);
+        self.phase = Sheet::Trashing;
         let sources = self.sources.clone();
         let task = cx.background_spawn(async move { recycling::run(&sources) });
-        cx.spawn_in(w, async move |this, cx| {
+        self.task = Some(cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
             let _ = owner.update(cx, |view, window, cx| {
                 result.apply(&mut view.shelf);
@@ -58,19 +86,18 @@ impl Panel {
                 view.refresh_title(window, cx);
                 recovery::checkpoint(view, cx);
                 if result.errors.is_empty() {
-                    Self::restore_shelf(view, window, cx);
+                    view.restore_shelf(window, cx);
                 }
                 cx.notify();
             });
             if !result.errors.is_empty() {
                 let _ = this.update(cx, |panel, cx| {
-                    panel.files = Some(Sheet::Failed(result.errors));
+                    panel.phase = Sheet::Failed(result.errors);
                     panel.scroll.set_offset(Default::default());
                     cx.notify();
                 });
             }
-        })
-        .detach();
+        }));
         cx.notify();
     }
 }
@@ -153,6 +180,7 @@ impl Sheet {
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+    use crate::{ShelfAction, ui::form::click};
     use std::fs;
 
     fn show(
@@ -161,10 +189,8 @@ mod tests {
     ) -> gpui::Entity<Panel> {
         w.update(|window, cx| owner.update(cx, |s, cx| s.perform(ShelfAction::Trash, window, cx)));
         w.run_until_parked();
-        let panel = owner.read_with(w, |v, _| v.action_panel.clone().unwrap());
-        w.simulate_resize(
-            panel.read_with(w, |p, _| p.files.as_ref().unwrap().size(p.sources.len())),
-        );
+        let panel = owner.read_with(w, |v, _| v.panel::<Panel>());
+        w.simulate_resize(panel.read_with(w, |p, _| p.phase.size(p.sources.len())));
         panel
     }
 
@@ -181,7 +207,7 @@ mod tests {
         let panel = show(&owner, w);
         panel.read_with(w, |p, _| {
             assert_eq!(p.sources.len(), 2);
-            assert!(matches!(p.files, Some(Sheet::ConfirmTrash)));
+            assert!(matches!(p.phase, Sheet::ConfirmTrash));
         });
         assert!(w.debug_bounds("trash-confirm").is_some());
         w.simulate_keystrokes("escape");
@@ -205,7 +231,7 @@ mod tests {
         file.close().unwrap();
         click(w, "trash-confirm");
         panel.read_with(w, |p, _| {
-            assert!(matches!(&p.files, Some(Sheet::Failed(errors)) if errors.len() == 1));
+            assert!(matches!(&p.phase, Sheet::Failed(errors) if errors.len() == 1));
         });
         click(w, "done");
         owner.read_with(w, |s, _| {
@@ -237,7 +263,7 @@ mod tests {
         });
         click(w, "trash-confirm");
         panel.read_with(w, |p, _| {
-            if let Some(Sheet::Failed(errors)) = &p.files {
+            if let Sheet::Failed(errors) = &p.phase {
                 panic!("Recycle failed: {errors:?}");
             }
         });

@@ -830,7 +830,7 @@ fn interrupted_encrypted_job_recovers_without_resuming_or_saving_secrets(
     cx.run_until_parked();
     cx.update(|c| {
         let owner = c.windows()[0].downcast::<ShelfWindow>().unwrap();
-        let panel = owner.read(c).unwrap().action_panel.as_ref().unwrap();
+        let panel = owner.read(c).unwrap().panel::<ui::Panel>();
         panel.read(c).check_retry(&moved, &output, c);
     });
     assert!(!output.exists());

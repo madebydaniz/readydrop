@@ -121,7 +121,12 @@ impl ShelfWindow {
             ShelfAction::GetInfo => properties::show(self.available_paths(), window, cx),
             ShelfAction::RenameFiles | ShelfAction::Trash => {
                 if self.can_transfer() {
-                    archive::ui::open_batch(action, self.shelf.batch(), window, cx);
+                    let sources = self.shelf.batch();
+                    if matches!(action, ShelfAction::Trash) {
+                        transfer::trash::open(sources, window, cx);
+                    } else {
+                        archive::ui::open_rename(sources, window, cx);
+                    }
                 }
             }
             ShelfAction::Sort(sort) => {
