@@ -97,7 +97,7 @@ impl Render for Grip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // AppKit can consume mouse-up when it takes over a native window move.
         #[cfg(target_os = "macos")]
-        if self.held() && objc2_app_kit::NSEvent::pressedMouseButtons() & 1 == 0 {
+        if self.held() && !crate::macos::primary_button_down() {
             self.release(cx);
         }
         let now = Instant::now();

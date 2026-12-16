@@ -1,0 +1,341 @@
+#[cfg(target_os = "macos")]
+pub(crate) mod menu;
+mod render;
+pub(crate) use render::MissingTooltip;
+mod actions;
+#[cfg(target_os = "macos")]
+use crate::macos;
+use crate::{
+    Shelf, Sort,
+    app::recovery,
+    archive, clipboard_files, close_panel,
+    grip::Grip,
+    i18n::{counted, tr},
+    preview::{blurred, stack},
+    properties, settings,
+    settings::Settings,
+    shelf::{Item, file_size},
+    text_copy, transfer,
+    transfer::{Batch, Transfer, draggable},
+    ui::*,
+};
+pub(crate) use actions::ShelfAction;
+use gpui::{
+    AnimationExt, Bounds, Context, Div, ExternalPaths, FocusHandle, FontWeight, MouseButton,
+    Pixels, Size, Stateful, Window, div, prelude::*, px, rgb, rgba, size,
+};
+use std::{path::PathBuf, time::Duration};
+pub(crate) fn panel_size(expanded: bool) -> Size<Pixels> {
+    if expanded {
+        size(px(400.), px(304.))
+    } else {
+        size(px(198.), px(207.))
+    }
+}
+
+pub(crate) struct InlinePanel {
+    view: gpui::AnyView,
+    _resize: gpui::Subscription,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShelfMenu {
+    Actions,
+    Sort,
+}
+
+pub(crate) struct ShelfWindow {
+    _subscriptions: [gpui::Subscription; 3],
+    pub(crate) shelf: Shelf,
+    pub(crate) history_id: uuid::Uuid,
+    pub(crate) archive: archive::Overrides,
+    pub(crate) action_panel: Option<InlinePanel>,
+    #[cfg(test)]
+    pub(crate) move_requests: usize,
+    pub(crate) retry: Option<archive::Retry>,
+    pub(crate) running: Option<archive::Progress>,
+    pub(crate) autosave: Option<gpui::Task<()>>,
+    pub(crate) scan_task: Option<gpui::Task<()>>,
+    pub(crate) settings: Settings,
+    pub(crate) title: String,
+    pub(crate) title_task: Option<gpui::Task<()>>,
+    pub(crate) editor: Option<gpui::Entity<settings::ShelfForm>>,
+    #[cfg(target_os = "macos")]
+    pub(crate) overrides: crate::settings::interaction::Overrides,
+    #[cfg(target_os = "macos")]
+    options: Option<macos::settings::Popover>,
+    #[cfg(target_os = "macos")]
+    pub(crate) pin: Option<macos::menu::Pin>,
+    pub(crate) expanded: bool,
+    pub(crate) grid: bool,
+    pub(crate) popup: Option<(ShelfMenu, Bounds<Pixels>)>,
+    #[cfg(target_os = "macos")]
+    menu_dismissal: Option<macos::menu::Dismissal>,
+    all_shelves: bool,
+    pub(crate) outgoing: Option<Batch>,
+    pub(crate) drag_release: Option<gpui::Subscription>,
+    pub(crate) transferring: bool,
+    pub(crate) transfer_dialog: Option<transfer::Dialog>,
+    grip: gpui::Entity<Grip>,
+    pub(crate) focus: FocusHandle,
+    #[cfg(target_os = "macos")]
+    pub(crate) transition: Option<macos::Transition>,
+}
+
+impl ShelfWindow {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let release = cx.on_release(recovery::closed);
+        let changes = cx.observe_self(recovery::changed);
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            #[cfg(target_os = "macos")]
+            if !window.is_window_active()
+                && this.action_panel.is_none()
+                && !this.transferring
+                && this.expanded
+                && this.outgoing.is_none()
+                && !this
+                    .options
+                    .as_ref()
+                    .is_some_and(macos::settings::Popover::is_shown)
+                && crate::settings::interaction::Interaction::get(cx).is_some_and(|p| p.collapse)
+            {
+                this.toggle(window, cx);
+            }
+            if !window.is_window_active() && (this.popup.is_some() || this.editor.is_some()) {
+                this.dismiss_editor(window, cx);
+                this.popup = None;
+                cx.notify();
+            }
+        });
+        Self {
+            _subscriptions: [release, changes, activation],
+            shelf: Shelf::default(),
+            history_id: uuid::Uuid::new_v4(),
+            archive: Default::default(),
+            action_panel: None,
+            #[cfg(test)]
+            move_requests: 0,
+            retry: None,
+            running: None,
+            autosave: None,
+            scan_task: None,
+            settings: Settings::default(),
+            title: "ReadyDrop".into(),
+            title_task: None,
+            editor: None,
+            #[cfg(target_os = "macos")]
+            overrides: Default::default(),
+            #[cfg(target_os = "macos")]
+            options: None,
+            #[cfg(target_os = "macos")]
+            pin: None,
+            expanded: false,
+            grid: false,
+            popup: None,
+            #[cfg(target_os = "macos")]
+            menu_dismissal: None,
+            all_shelves: false,
+            outgoing: None,
+            drag_release: None,
+            transferring: false,
+            transfer_dialog: None,
+            grip: cx.new(|cx| Grip::new(window, cx)),
+            focus,
+            #[cfg(target_os = "macos")]
+            transition: macos::Transition::new(window, panel_size(false), true),
+        }
+    }
+
+    pub(crate) fn restore(
+        &mut self,
+        saved: crate::history::SavedShelf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.history_id = saved.id;
+        self.archive = saved.archive;
+        self.retry = saved.retry;
+        self.grid = saved.grid;
+        self.shelf.add(&saved.paths);
+        for (item, reference) in self.shelf.items.iter_mut().zip(saved.references) {
+            item.reference = reference;
+        }
+        for index in saved.folders {
+            if let Some(item) = self.shelf.items.get_mut(index) {
+                item.directory = true;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.overrides = saved
+                .overrides
+                .unwrap_or(crate::settings::interaction::Overrides {
+                    color: saved.settings.color != 0,
+                    space: saved.settings.own_space,
+                    sort: saved.sort != Sort::Added,
+                });
+        }
+        self.shelf.sort_by(saved.sort);
+        self.title = saved.title;
+        self.set_settings(saved.settings, window, cx);
+        #[cfg(target_os = "macos")]
+        let use_count = !settings::smart_names(cx) && self.settings.name.is_empty();
+        #[cfg(not(target_os = "macos"))]
+        let use_count = false;
+        if saved.counted || use_count {
+            self.refresh_title(window, cx);
+        } else {
+            self.sync_title(window, cx);
+        }
+        self.watch_files(window, cx);
+    }
+
+    pub(crate) fn watch_files(&mut self, window: &Window, cx: &Context<Self>) {
+        let mut scan = self.shelf.scan();
+        self.scan_task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let results = cx.background_spawn(async move { scan() }).await;
+                let Ok(true) = this.update_in(cx, |view, window, cx| {
+                    let old_count = view.shelf.default_name();
+                    if view.shelf.apply_scan(results) {
+                        if view.settings.name.is_empty() && view.title == old_count {
+                            view.title = view.shelf.default_name();
+                            view.sync_title(window, cx);
+                        }
+                        cx.notify();
+                    }
+                    !view.shelf.items.is_empty()
+                }) else {
+                    break;
+                };
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let Ok(next) = this.read_with(cx, |v, _| v.shelf.scan()) else {
+                    break;
+                };
+                scan = next;
+            }
+        }));
+    }
+
+    pub(crate) fn inline<T: Render>(
+        window: &Window,
+        cx: &mut Context<Self>,
+        measure: fn(&T, &gpui::App) -> Size<Pixels>,
+        build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
+    ) {
+        let shelf = cx.weak_entity();
+        window.defer(cx, move |w, cx| {
+            let Some(shelf) = shelf.upgrade() else { return };
+            if shelf.read(cx).action_panel.is_some() || shelf.read(cx).running.is_some() {
+                return;
+            }
+            let panel = cx.new(|cx| build(w, cx));
+            shelf.update(cx, |view, cx| {
+                let mut size = measure(panel.read(cx), cx);
+                view.resize_panel(size, w, cx);
+                let resize = cx.observe_in(&panel, w, move |view, panel, w, cx| {
+                    let next = measure(panel.read(cx), cx);
+                    if size != next {
+                        size = next;
+                        view.resize_panel(next, w, cx);
+                    }
+                });
+                view.action_panel = Some(InlinePanel {
+                    view: panel.into(),
+                    _resize: resize,
+                });
+                cx.notify();
+            })
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn panel<T: Render>(&self) -> gpui::Entity<T> {
+        self.action_panel
+            .as_ref()
+            .unwrap()
+            .view
+            .clone()
+            .downcast::<T>()
+            .ok()
+            .unwrap()
+    }
+
+    pub(crate) fn restore_shelf(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.action_panel = None;
+        w.focus(&self.focus, cx);
+        self.resize_panel(panel_size(self.expanded), w, cx);
+    }
+
+    pub(crate) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.popup = None;
+        self.expanded = !self.expanded;
+        for item in &mut self.shelf.items {
+            item.selected = false;
+        }
+        self.resize_panel(panel_size(self.expanded), window, cx);
+    }
+
+    pub(crate) fn resize_panel(
+        &mut self,
+        size: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            self.transition = macos::Transition::new(window, size, false);
+            if self.transition.is_some() {
+                cx.notify();
+                return;
+            }
+        }
+        window.resize(size);
+        cx.notify();
+    }
+
+    pub(crate) fn collect(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.popup = None;
+        self.dismiss_editor(window, cx);
+        let before = self.shelf.items.len();
+        let skipped = self.shelf.add(paths);
+        if self.shelf.items.len() != before {
+            self.refresh_title(window, cx);
+            self.watch_files(window, cx);
+        }
+        if skipped > 0 {
+            warn(window, cx, "add-failed", &counted("skipped", skipped));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn show_settings(
+        &mut self,
+        _button: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.popup = None;
+        // Keep the title stable while the name field is being edited.
+        self.title_task = None;
+        let mut displayed = self.settings.clone();
+        displayed.name = self.title.clone();
+        #[cfg(target_os = "macos")]
+        {
+            self.options =
+                macos::settings::show(&displayed, _button, window, cx, Self::apply_settings);
+            if self.options.is_some() {
+                return;
+            }
+        }
+        self.editor = Some(cx.new(|cx| settings::ShelfForm::open(displayed, window, cx)));
+        cx.notify();
+    }
+}

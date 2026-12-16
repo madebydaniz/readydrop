@@ -15,7 +15,7 @@ fn main() {
 fn apple_model() {
     use std::{env, path::PathBuf, process::Command};
 
-    println!("cargo::rerun-if-changed=src/naming/Apple.swift");
+    println!("cargo::rerun-if-changed=src/platform/macos/Apple.swift");
     println!("cargo::rerun-if-env-changed=DEVELOPER_DIR");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let swift = Command::new("xcrun")
@@ -42,7 +42,7 @@ fn apple_model() {
             "-module-cache-path",
         ])
         .arg(out.join("swift-cache"))
-        .args(["src/naming/Apple.swift", "-o"])
+        .args(["src/platform/macos/Apple.swift", "-o"])
         .arg(&object)
         .status()
         .unwrap();

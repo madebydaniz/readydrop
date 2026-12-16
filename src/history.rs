@@ -3,106 +3,109 @@ use std::{
     io::{self, Write},
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
-use gpui::{App, AppContext, Global};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Settings, ShelfWindow, Sort, settings::COLORS};
+use crate::{Settings, Sort, settings::COLORS};
 
-pub const RECENT: usize = 3;
 const LIMIT: usize = 50;
-
-// Keep ordinary paths readable, but preserve native filenames that are not UTF-8.
-mod paths {
-    use serde::{Deserialize, Deserializer, Serializer, ser::SerializeSeq};
-    use std::{ffi::OsString, path::PathBuf};
-
-    pub fn serialize<S: Serializer>(paths: &[PathBuf], serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(paths.len()))?;
-        for path in paths {
-            if let Some(text) = path.to_str() {
-                seq.serialize_element(text)?;
-            } else {
-                seq.serialize_element(path.as_os_str())?;
-            }
-        }
-        seq.end()
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<PathBuf>, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Stored {
-            Text(String),
-            Native(OsString),
-        }
-        Ok(Vec::<Stored>::deserialize(d)?
-            .into_iter()
-            .map(|value| match value {
-                Stored::Text(text) => PathBuf::from(text),
-                Stored::Native(name) => PathBuf::from(name),
-            })
-            .collect())
-    }
-}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedShelf {
     #[serde(default = "Uuid::new_v4")]
     pub id: Uuid,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) open: bool,
     pub title: String,
     #[serde(default)]
     pub counted: bool,
-    #[serde(with = "paths")]
+    #[serde(with = "crate::path_serde")]
     pub paths: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<crate::identity::Reference>,
     #[serde(default)]
     pub folders: Vec<usize>,
+    #[cfg(target_os = "macos")]
+    #[serde(default)]
+    pub overrides: Option<crate::settings::interaction::Overrides>,
     pub settings: Settings,
+    #[serde(default)]
+    pub archive: crate::archive::Overrides,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<crate::archive::Retry>,
     pub sort: Sort,
     pub grid: bool,
     pub closed_at: u64,
 }
 
 impl SavedShelf {
-    fn capture(view: &ShelfWindow) -> Self {
-        let items = view.shelf.in_added_order();
-        Self {
-            id: view.history_id,
-            title: view.title.clone(),
-            counted: view.settings.name.is_empty() && view.title == view.shelf.default_name(),
-            folders: items
-                .iter()
-                .enumerate()
-                .filter_map(|(i, item)| item.directory.then_some(i))
-                .collect(),
-            paths: items.into_iter().map(|item| item.path.clone()).collect(),
-            settings: view.settings.clone(),
-            sort: view.shelf.sort,
-            grid: view.grid,
-            closed_at: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
+    pub(crate) fn localize_count(&mut self) {
+        if self.counted && self.settings.name.is_empty() {
+            let key = if self.folders.is_empty() {
+                "file-count"
+            } else {
+                "item-count"
+            };
+            self.title = crate::i18n::counted(key, self.paths.len());
         }
     }
-}
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn locate_files(mut self) -> Self {
+        let paths = std::mem::take(&mut self.paths);
+        let folders: std::collections::HashSet<_> =
+            std::mem::take(&mut self.folders).into_iter().collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut references = std::mem::take(&mut self.references).into_iter();
+        for (index, path) in paths.into_iter().enumerate() {
+            let reference = references.next().unwrap_or_default();
+            if let Some(path) = reference.locate(path).filter(|p| seen.insert(p.clone())) {
+                if folders.contains(&index) {
+                    self.folders.push(self.paths.len());
+                }
+                self.paths.push(path);
+                self.references.push(reference.for_scan());
+            } else if self.settings.name.is_empty() {
+                self.counted = true;
+            }
+        }
+        self.localize_count();
+        self
+    }
+}
 #[derive(Clone, Default)]
 pub struct History {
-    file: Option<PathBuf>,
-    entries: Vec<Arc<SavedShelf>>,
+    pub(crate) file: Option<PathBuf>,
+    pub(crate) entries: Vec<Arc<SavedShelf>>,
+    pub(crate) open: std::collections::BTreeMap<Uuid, Arc<SavedShelf>>,
     revision: u64,
-    written: Arc<Mutex<u64>>,
-    quitting: bool,
+    latest_attempt: Arc<Mutex<u64>>,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SaveOutcome {
+    Committed,
+    Superseded,
 }
 
-impl Global for History {}
-
 impl History {
-    fn load(file: PathBuf) -> io::Result<Self> {
+    pub(crate) fn has_changes(&self) -> bool {
+        self.revision != 0
+    }
+
+    pub(crate) fn next_snapshot(&mut self) -> Self {
+        self.revision += 1;
+        self.clone()
+    }
+
+    pub(crate) fn checkpoint(&mut self, mut shelf: SavedShelf) -> Self {
+        shelf.open = true;
+        self.open.insert(shelf.id, Arc::new(shelf));
+        self.next_snapshot()
+    }
+
+    pub(crate) fn load(file: PathBuf) -> io::Result<Self> {
         let mut history = Self {
             file: Some(file.clone()),
             ..Self::default()
@@ -118,10 +121,6 @@ impl History {
             Vec::new()
         });
         for row in rows {
-            if history.entries.len() == LIMIT {
-                migrate = true;
-                break;
-            }
             migrate |= row.get("folders").is_none() || row.get("id").is_none();
             let Ok(mut entry) = serde_json::from_value::<SavedShelf>(row) else {
                 migrate = true;
@@ -146,17 +145,19 @@ impl History {
                 {
                     entry.counted = true;
                 }
-                if entry.counted {
-                    let key = if entry.folders.is_empty() {
-                        "file-count"
-                    } else {
-                        "item-count"
-                    };
-                    entry.title = crate::i18n::counted(key, entry.paths.len());
-                }
+                entry.localize_count();
             }
-            history.entries.push(Arc::new(entry));
+            if entry.open {
+                history.open.insert(entry.id, Arc::new(entry));
+            } else if history.entries.len() < LIMIT {
+                history.entries.push(Arc::new(entry));
+            } else {
+                migrate = true;
+            }
         }
+        history
+            .entries
+            .retain(|entry| !history.open.contains_key(&entry.id));
         if migrate {
             let backup = file.with_file_name(format!("history-{}.backup.json", Uuid::new_v4()));
             let mut temp =
@@ -169,456 +170,79 @@ impl History {
         Ok(history)
     }
 
-    fn save(&self) -> io::Result<()> {
+    pub(crate) fn save(&self) -> io::Result<SaveOutcome> {
         let path = self.file.as_ref().ok_or(io::ErrorKind::NotConnected)?;
-        // A slower, older close must never undo a newer save or Clear History.
-        let mut written = self
-            .written
+        let rows: Vec<_> = self
+            .open
+            .values()
+            .chain(
+                self.entries
+                    .iter()
+                    .filter(|e| !self.open.contains_key(&e.id)),
+            )
+            .collect();
+        for entry in &rows {
+            for (reference, path) in entry.references.iter().zip(&entry.paths) {
+                reference.remember(path);
+            }
+        }
+        // Even a failed Clear fences older snapshots. The same revision can retry.
+        let mut latest = self
+            .latest_attempt
             .lock()
             .map_err(|_| io::Error::other("history lock"))?;
-        if *written > self.revision {
-            return Ok(());
+        if *latest > self.revision {
+            return Ok(SaveOutcome::Superseded);
         }
-        *written = self.revision;
+        *latest = self.revision;
         let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(dir)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(&serde_json::to_vec(&self.entries)?)?;
+        temp.write_all(&serde_json::to_vec(&rows)?)?;
         temp.as_file_mut().sync_all()?;
         temp.persist(path)?;
-        Ok(())
+        Ok(SaveOutcome::Committed)
+    }
+
+    pub(crate) fn finish(&mut self, shelf: SavedShelf) {
+        if shelf.paths.is_empty() {
+            self.open.remove(&shelf.id);
+            self.entries.retain(|old| old.id != shelf.id);
+        } else {
+            self.remember(shelf);
+        }
     }
 
     fn remember(&mut self, shelf: SavedShelf) {
+        self.open.remove(&shelf.id);
         self.entries.retain(|old| old.id != shelf.id);
         self.entries.insert(0, Arc::new(shelf));
         self.entries.truncate(LIMIT);
     }
 }
 
-fn report(cx: &mut App, error: io::Error) {
-    eprintln!("Shelf history: {error}");
-    #[cfg(target_os = "macos")]
-    crate::macos::activation::alert(cx, "history-error", error.to_string());
-    #[cfg(not(target_os = "macos"))]
-    cx.defer(move |cx| {
-        if let Some(handle) = cx.windows().first() {
-            let _ = handle.update(cx, |_, window, cx| {
-                crate::warn(window, cx, "history-error", &error.to_string());
-            });
-        }
-    });
-}
-
-pub fn install(cx: &mut App, file: PathBuf) {
-    let history = History::load(file).unwrap_or_else(|err| {
-        report(cx, err);
-        History::default()
-    });
-    cx.set_global(history);
-    cx.on_app_quit(|cx| {
-        let open: Vec<_> = cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| {
-                let view = w.downcast::<ShelfWindow>()?.read(cx).ok()?;
-                (!view.shelf.items.is_empty()).then(|| SavedShelf::capture(view))
-            })
-            .collect();
-        let history = cx.global_mut::<History>();
-        history.quitting = true;
-        if history.file.is_some() && (!open.is_empty() || history.revision > 0) {
-            for shelf in open {
-                history.remember(shelf);
-            }
-            history.revision += 1;
-            if let Err(err) = history.save() {
-                eprintln!("Cannot save shelf history: {err}");
-            }
-        }
-        async {}
-    })
-    .detach();
-}
-
-pub fn entries(cx: &App) -> &[Arc<SavedShelf>] {
-    cx.try_global::<History>()
-        .map_or(&[], |history| &history.entries)
-}
-
-fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
-    let history = cx.global_mut::<History>();
-    if history.quitting {
-        return;
-    }
-    change(history);
-    if history.file.is_some() {
-        history.revision += 1;
-        let snapshot = history.clone();
-        let write = cx.background_spawn(async move { snapshot.save() });
-        cx.spawn(async move |cx| {
-            if let Err(err) = write.await {
-                cx.update(|cx| report(cx, err));
-            }
-        })
-        .detach();
-    }
-    #[cfg(target_os = "macos")]
-    crate::macos::menu::refresh_history(cx);
-}
-
-pub fn closed(view: &mut ShelfWindow, cx: &mut App) {
-    if !view.shelf.items.is_empty() && cx.has_global::<History>() {
-        update(cx, |history| history.remember(SavedShelf::capture(view)));
-    }
-}
-
-pub fn clear(cx: &mut App) {
-    update(cx, |history| history.entries.clear());
-}
-
-pub fn reopen(index: usize, cx: &mut App) {
-    let Some(saved) = entries(cx).get(index) else {
-        return;
-    };
-    present(saved.clone(), None, cx);
-}
-
-pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &mut App) {
-    for window in cx.windows() {
-        if let Some(handle) = window.downcast::<ShelfWindow>()
-            && handle
-                .read(cx)
-                .is_ok_and(|view| view.history_id == saved.id)
-        {
-            let _ = handle.update(cx, |view, window, cx| {
-                if let Some(files) = files {
-                    view.collect(files.paths(), window, cx);
-                }
-                window.activate_window();
-            });
-            return;
-        }
-    }
-    crate::open_window(cx, Some((*saved).clone()), files, false);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::TestAppContext;
-
-    #[gpui::test]
-    fn closing_and_reloading_preserves_all_paths_and_shelf_options(cx: &mut TestAppContext) {
+    #[test]
+    fn failed_newer_save_cannot_acknowledge_an_older_checkpoint() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("state/history.json");
-        let paths = ["z.txt", "a.txt"].map(|name| dir.path().join(name));
-        for path in &paths {
-            fs::write(path, "original content").unwrap();
-        }
-        cx.set_global(History::load(file.clone()).unwrap());
-        let (view, window_cx) = cx.add_window_view(ShelfWindow::new);
-        window_cx.update(|window, cx| {
-            view.update(cx, |view, cx| {
-                view.collect(&paths, window, cx);
-                view.shelf.sort_by(Sort::Name);
-                view.shelf.items[0].selected = true;
-                view.grid = true;
-                view.apply_settings(
-                    Settings {
-                        name: "Inbox".to_owned(),
-                        color: 2,
-                        pinned: true,
-                        #[cfg(target_os = "macos")]
-                        own_space: false,
-                    },
-                    window,
-                    cx,
-                );
-            });
-        });
-        drop(view);
-        window_cx.update(|window, _| window.remove_window());
-        cx.run_until_parked();
-        let mut history = History::load(file.clone()).unwrap();
-        assert_eq!(history.entries.len(), 1);
-        assert!(
-            !fs::read_to_string(&file)
-                .unwrap()
-                .contains("original content")
-        );
-        let saved = history.entries.remove(0);
-        assert_eq!(saved.paths, paths);
-        assert_eq!(saved.title, "Inbox");
-        fs::remove_file(&paths[0]).unwrap();
-        let (view, window_cx) = cx.add_window_view(ShelfWindow::new);
-        window_cx.update(|window, cx| {
-            view.update(cx, |view, cx| view.restore((*saved).clone(), window, cx));
-            clear(cx);
-        });
-        window_cx.run_until_parked();
-        view.read_with(window_cx, |view, _| {
-            assert_eq!(view.shelf.items.len(), 2);
-            assert_eq!(view.shelf.batch(), [(paths[1].clone(), false)]);
-            assert_eq!(view.shelf.items[0].path, paths[1]);
-            assert_eq!(view.settings.color, 2);
-            assert!(view.settings.pinned && view.grid);
-            assert_eq!(view.shelf.sort, Sort::Name);
-            assert_eq!(view.title, "Inbox");
-        });
-        assert!(History::load(file).unwrap().entries.is_empty());
-        assert_eq!(fs::read_to_string(&paths[1]).unwrap(), "original content");
-    }
+        let parent = dir.path().join("blocked");
+        fs::write(&parent, b"not a directory").unwrap();
+        let older = History {
+            file: Some(parent.join("history.json")),
+            revision: 1,
+            ..History::default()
+        };
+        let mut newer = older.clone();
+        newer.revision += 1;
 
-    #[gpui::test]
-    fn independent_shelves_with_identical_files_keep_distinct_ids(cx: &mut TestAppContext) {
-        cx.set_global(History::default());
-        let dir = tempfile::tempdir().unwrap();
-        for name in ["one", "two", "three", "four", "two", ""] {
-            let (view, window_cx) = cx.add_window_view(ShelfWindow::new);
-            if !name.is_empty() {
-                let path = dir.path().join(name);
-                fs::write(&path, name).unwrap();
-                window_cx.update(|window, cx| {
-                    view.update(cx, |view, cx| view.collect(&[path], window, cx));
-                });
-            }
-            drop(view);
-            window_cx.update(|window, _| window.remove_window());
-        }
-        cx.read_global::<History, _>(|history, _| {
-            assert_ne!(history.entries[0].id, history.entries[3].id);
-            let paths: Vec<_> = history.entries.iter().map(|s| s.paths[0].clone()).collect();
-            assert_eq!(
-                paths,
-                ["two", "four", "three", "two", "one"].map(|name| dir.path().join(name))
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn editing_a_legacy_shelf_updates_only_its_own_history_row(cx: &mut TestAppContext) {
-        let dir = tempfile::tempdir().unwrap();
-        let desktop = dir.path().join("Desktop");
-        fs::create_dir(&desktop).unwrap();
-        let [first, second, extra] =
-            ["first.png", "second.png", "extra.pdf"].map(|f| desktop.join(f));
-        for path in [&first, &second, &extra] {
-            fs::write(path, []).unwrap();
-        }
-        let file = dir.path().join("history.json");
-        let legacy = [&first, &second].map(|path| {
-            serde_json::json!({
-                "title": path.file_name().unwrap().to_str().unwrap(), "paths": [path],
-                "settings": {}, "sort": "Added", "grid": false, "closed_at": 1
-            })
-        });
-        fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
-        let history = History::load(file.clone()).unwrap();
-        let id = history.entries[1].id;
-        assert!(history.entries.iter().all(|e| e.title == "1 file"));
-        cx.set_global(history);
-        cx.update(|cx| {
-            reopen(1, cx);
-        });
-        cx.run_until_parked();
-        cx.update(|cx| reopen(1, cx));
-        cx.run_until_parked();
-        cx.update(|cx| {
-            assert_eq!(cx.windows().len(), 1);
-            let handle = cx.windows()[0].downcast::<ShelfWindow>().unwrap();
-            handle
-                .update(cx, |view, window, cx| {
-                    view.collect(std::slice::from_ref(&extra), window, cx);
-                    assert_eq!(view.title, "2 files");
-                    window.remove_window();
-                })
-                .unwrap();
-        });
-        cx.run_until_parked();
-
-        let history = History::load(file).unwrap();
-        assert_eq!(history.entries.len(), 2);
-        assert_eq!(history.entries[0].id, id);
-        assert_eq!(history.entries[0].title, "2 files");
-        assert_eq!(history.entries[0].paths, [second, extra]);
-        assert_eq!(history.entries[1].paths, [first]);
-    }
-
-    fn add(cx: &mut TestAppContext, paths: &[PathBuf]) {
-        let (v, panel) = cx.add_window_view(ShelfWindow::new);
-        panel.update(|w, c| v.update(c, |s, c| s.collect(paths, w, c)));
-        drop(v);
-        panel.update(|w, _| w.remove_window());
-        cx.run_until_parked();
-    }
-    fn close_first(cx: &mut TestAppContext) {
-        cx.update(|c| {
-            c.windows()[0]
-                .downcast::<ShelfWindow>()
-                .unwrap()
-                .update(c, |_, w, _| w.remove_window())
-                .unwrap()
-        });
-        cx.run_until_parked();
-    }
-    fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, PathBuf, [PathBuf; 2]) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("history.json");
-        let files = ["local.txt", "removable.txt"].map(|s| dir.path().join(s));
-        for file in &files {
-            fs::write(file, b"ok").unwrap();
-        }
-        cx.update(|c| install(c, db.clone()));
-        (dir, db, files)
-    }
-    #[gpui::test]
-    fn partial_reopen_without_editing_retains_offline_reference(cx: &mut TestAppContext) {
-        let (dir, db, files) = setup(cx);
-        add(cx, &files);
-        let temp = dir.path().join("detached");
-        fs::rename(&files[1], &temp).unwrap();
-        cx.update(|c| reopen(0, c));
-        cx.run_until_parked();
-        close_first(cx);
-        fs::rename(&temp, &files[1]).unwrap();
-        let h = History::load(db).unwrap();
-        assert_eq!(
-            h.entries[0].paths.len(),
-            2,
-            "reconnected, both originals exist"
-        );
-    }
-    #[gpui::test]
-    fn repeated_missing_reopen_does_not_spawn_duplicate_windows(cx: &mut TestAppContext) {
-        let (dir, _db, files) = setup(cx);
-        add(cx, &files[..1]);
-        fs::rename(&files[0], dir.path().join("detached")).unwrap();
-        for _ in 0..2 {
-            cx.update(|c| reopen(0, c));
-            cx.run_until_parked();
-        }
-        cx.update(|c| {
-            assert!(
-                c.windows().len() == 1,
-                "{} windows after two attempts",
-                c.windows().len()
-            )
-        });
-    }
-    #[gpui::test]
-    fn duplicate_collection_does_not_overwrite_reopened_shelf(cx: &mut TestAppContext) {
-        let (_dir, db, files) = setup(cx);
-        add(cx, &files[..1]);
-        cx.update(|c| reopen(0, c));
-        cx.run_until_parked();
-        cx.update(|c| {
-            c.windows()[0]
-                .downcast::<ShelfWindow>()
-                .unwrap()
-                .update(c, |s, w, c| s.collect(&files[1..], w, c))
-                .unwrap()
-        });
-        let (v, panel) = cx.add_window_view(ShelfWindow::new);
-        panel.update(|w, c| {
-            v.update(c, |s, c| {
-                s.collect(&files[..1], w, c);
-                s.apply_settings(
-                    Settings {
-                        color: 3,
-                        ..Settings::default()
-                    },
-                    w,
-                    c,
-                );
-            })
-        });
-        drop(v);
-        panel.update(|w, _| w.remove_window());
-        cx.run_until_parked();
-        let other = History::load(db.clone()).unwrap();
-        assert_eq!(other.entries[0].settings.color, 3);
-        close_first(cx);
-        let h = History::load(db).unwrap();
-        assert_eq!(
-            h.entries.len(),
-            2,
-            "the two shelves have different contents and colors"
-        );
-        assert_eq!(h.entries[1].settings.color, 3);
-    }
-    #[gpui::test]
-    fn quit_with_open_shelves_saves(cx: &mut TestAppContext) {
-        let (_dir, db, files) = setup(cx);
-        for f in files {
-            cx.update(|c| {
-                crate::open_window(
-                    c,
-                    None,
-                    Some(gpui::ExternalPaths([f].into_iter().collect())),
-                    false,
-                )
-            });
-        }
-        cx.run_until_parked();
-        cx.update(|c| c.shutdown());
-        assert_eq!(History::load(db).unwrap().entries.len(), 2);
-    }
-
-    #[cfg(unix)]
-    #[gpui::test]
-    fn a_non_unicode_file_does_not_prevent_later_saves(cx: &mut TestAppContext) {
-        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-        let (dir, db, files) = setup(cx);
-        add(cx, &files[..1]);
-        let name = OsString::from_vec(vec![b'f', 0xfe, b'x']);
-        let path = dir.path().join(name);
-        add(cx, std::slice::from_ref(&path));
-        add(cx, &files[1..]);
-        let h = History::load(db).unwrap();
-        assert_eq!(h.entries[1].paths[0], path);
-        assert_eq!(
-            h.entries[0].paths[0], files[1],
-            "an unrelated subsequent shelf was not persisted"
-        );
-    }
-
-    #[gpui::test]
-    fn automatic_count_matches_current_app_language(cx: &mut TestAppContext) {
-        let (_dir, db, files) = setup(cx);
-        add(cx, &files);
-        let mut h = History::load(db.clone()).unwrap();
-        assert!(h.entries[0].counted);
-        Arc::make_mut(&mut h.entries[0]).title = "2 Dateien".into();
-        h.save().unwrap();
-        let reread = History::load(db).unwrap();
-        assert_eq!(
-            reread.entries[0].title,
-            crate::i18n::counted("file-count", 2)
-        );
-    }
-
-    #[gpui::test]
-    fn last_closed_clipboard_cannot_forget_unavailable_files(cx: &mut TestAppContext) {
-        let (dir, db, files) = setup(cx);
-        add(cx, &files);
-        let backup = dir.path().join("offline");
-        fs::rename(&files[1], &backup).unwrap();
-        let third = dir.path().join("third.txt");
-        fs::write(&third, b"third").unwrap();
-        cx.update(|c| {
-            let item = entries(c)[0].clone();
-            present(
-                item,
-                Some(gpui::ExternalPaths([third].into_iter().collect())),
-                c,
-            );
-        });
-        cx.run_until_parked();
-        close_first(cx);
-        fs::rename(&backup, &files[1]).unwrap();
-        let h = History::load(db).unwrap();
-        assert_eq!(h.entries[0].paths.len(), 3);
+        assert!(newer.save().is_err());
+        assert_eq!(older.save().unwrap(), SaveOutcome::Superseded);
+        assert!(!parent.join("history.json").exists());
+        fs::remove_file(&parent).unwrap();
+        assert_eq!(newer.save().unwrap(), SaveOutcome::Committed);
+        assert_eq!(fs::read(parent.join("history.json")).unwrap(), b"[]");
     }
 
     #[test]
@@ -657,23 +281,8 @@ mod tests {
         let stale = again.clone();
         again.entries.clear();
         again.revision += 1;
-        again.save().unwrap();
-        stale.save().unwrap();
+        assert_eq!(again.save().unwrap(), SaveOutcome::Committed);
+        assert_eq!(stale.save().unwrap(), SaveOutcome::Superseded);
         assert!(History::load(db).unwrap().entries.is_empty());
-    }
-
-    #[gpui::test]
-    fn corrupt_history_is_preserved_and_subsequent_saves_work(cx: &mut TestAppContext) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("history.json");
-        fs::write(&db, b"[{").unwrap();
-        cx.update(|c| install(c, db.clone()));
-        add(cx, &[dir.path().join("new")]);
-        assert_eq!(History::load(db).unwrap().entries.len(), 1);
-        assert!(
-            fs::read_dir(dir.path())
-                .unwrap()
-                .any(|e| fs::read(e.unwrap().path()).unwrap() == b"[{")
-        );
     }
 }

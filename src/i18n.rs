@@ -1,4 +1,4 @@
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, RwLock};
 
 use fluent_bundle::{FluentArgs, FluentResource, concurrent::FluentBundle};
 use unic_langid::LanguageIdentifier;
@@ -18,7 +18,34 @@ const CATALOGS: &[Catalog] = catalogs![
     "vi", "zh", "zh-TW"
 ];
 static ENGLISH: LazyLock<Bundle> = LazyLock::new(|| bundle(CATALOGS[0]));
-static LOCAL: OnceLock<(&'static str, Bundle)> = OnceLock::new();
+static LOCAL: RwLock<Language> = RwLock::new(Language {
+    tag: "en",
+    translations: None,
+});
+
+struct Language {
+    tag: &'static str,
+    translations: Option<Bundle>,
+}
+
+impl Language {
+    fn new(preference: &str) -> Self {
+        let catalog =
+            resolve(std::iter::once(preference.to_owned()).chain(sys_locale::get_locales()));
+        Self {
+            tag: catalog.0,
+            translations: (catalog.0 != "en").then(|| bundle(catalog)),
+        }
+    }
+
+    fn translate(&self, key: &str, args: Option<&FluentArgs>) -> String {
+        self.translations
+            .as_ref()
+            .and_then(|bundle| lookup(bundle, key, args))
+            .or_else(|| lookup(&ENGLISH, key, args))
+            .unwrap_or_else(|| key.to_owned())
+    }
+}
 
 fn resolve(preferences: impl IntoIterator<Item = impl AsRef<str>>) -> Catalog {
     for preference in preferences {
@@ -58,6 +85,29 @@ fn bundle((tag, source): Catalog) -> Bundle {
     bundle.set_use_isolating(is_rtl(tag));
     let resource = FluentResource::try_new(source.to_owned()).expect("invalid translation");
     bundle.add_resource(resource).expect("duplicate message");
+    let archive = match tag {
+        "en" => concat!(
+            include_str!("../locales/archives.en.ftl"),
+            "\n",
+            include_str!("../locales/menu.en.ftl")
+        ),
+        "de" => concat!(
+            include_str!("../locales/archives.de.ftl"),
+            "\n",
+            include_str!("../locales/menu.de.ftl")
+        ),
+        "fa" => concat!(
+            include_str!("../locales/archives.fa.ftl"),
+            "\n",
+            include_str!("../locales/menu.fa.ftl")
+        ),
+        _ => return bundle,
+    };
+    bundle
+        .add_resource(
+            FluentResource::try_new(archive.to_owned()).expect("invalid archive translations"),
+        )
+        .expect("duplicate archive message");
     bundle
 }
 
@@ -67,14 +117,19 @@ pub fn system_locale() -> &'static str {
 }
 
 pub fn init() {
-    let catalog = resolve(sys_locale::get_locales());
-    if catalog.0 != "en" {
-        LOCAL.get_or_init(|| (catalog.0, bundle(catalog)));
-    }
+    #[cfg(target_os = "macos")]
+    set_language(&crate::settings::activation::Activation::load().language);
+    #[cfg(not(target_os = "macos"))]
+    set_language("");
+}
+
+pub fn set_language(preference: &str) {
+    let next = Language::new(preference);
+    *LOCAL.write().unwrap() = next;
 }
 
 pub fn locale() -> &'static str {
-    LOCAL.get().map_or("en", |(tag, _)| tag)
+    LOCAL.read().unwrap().tag
 }
 
 pub fn rtl() -> bool {
@@ -89,11 +144,7 @@ fn lookup(bundle: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<Strin
 }
 
 fn translate(key: &str, args: Option<&FluentArgs>) -> String {
-    LOCAL
-        .get()
-        .and_then(|(_, bundle)| lookup(bundle, key, args))
-        .or_else(|| lookup(&ENGLISH, key, args))
-        .unwrap_or_else(|| key.to_owned())
+    LOCAL.read().unwrap().translate(key, args)
 }
 
 pub fn tr(key: &str) -> String {
@@ -132,13 +183,37 @@ mod tests {
     }
 
     #[test]
+    fn language_changes_rebuild_labels_layout_and_system_default() {
+        let current = RwLock::new(Language::new("de"));
+        assert_eq!(
+            current.read().unwrap().translate("general", None),
+            "Allgemein"
+        );
+        *current.write().unwrap() = Language::new("ar");
+        assert!(is_rtl(current.read().unwrap().tag));
+        assert_eq!(current.read().unwrap().translate("general", None), "عام");
+        *current.write().unwrap() = Language::new("en");
+        assert_eq!(
+            current.read().unwrap().translate("general", None),
+            "General"
+        );
+        *current.write().unwrap() = Language::new("");
+        assert_eq!(
+            current.read().unwrap().tag,
+            resolve(sys_locale::get_locales()).0
+        );
+    }
+
+    fn keys(source: &str) -> std::collections::BTreeSet<&str> {
+        source
+            .lines()
+            .filter(|line| !line.starts_with(char::is_whitespace))
+            .filter_map(|line| line.split_once(" =").map(|(key, _)| key))
+            .collect()
+    }
+
+    #[test]
     fn all_catalogs_format_the_same_messages_without_fallback() {
-        fn keys(source: &str) -> std::collections::BTreeSet<&str> {
-            source
-                .lines()
-                .filter_map(|line| line.split_once(" =").map(|(key, _)| key))
-                .collect()
-        }
         let expected = keys(CATALOGS[0].1);
         for &(tag, source) in CATALOGS {
             assert_eq!(resolve([tag]).0, tag);
@@ -155,6 +230,31 @@ mod tests {
                 let value =
                     lookup(&bundle, key, Some(&args)).unwrap_or_else(|| panic!("{tag}: {key}"));
                 assert!(!value.trim().is_empty(), "{tag}: {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn archive_messages_format_including_rtl_and_fallback() {
+        for language in ["en", "fa", "de", "fr"] {
+            let strings = Language::new(language);
+            for key in keys(concat!(
+                include_str!("../locales/archives.en.ftl"),
+                "\n",
+                include_str!("../locales/menu.en.ftl")
+            )) {
+                let mut args = FluentArgs::new();
+                args.set("count", 3);
+                let value = strings.translate(key, Some(&args));
+                assert_ne!(value, key);
+                if key == "rename-example" {
+                    assert!(value.contains("\n\n"), "{language}: {value}");
+                }
+                if matches!(language, "fa" | "de") {
+                    assert!(
+                        lookup(strings.translations.as_ref().unwrap(), key, Some(&args)).is_some()
+                    );
+                }
             }
         }
     }

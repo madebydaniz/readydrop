@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::{
-    MissingTooltip, motion,
+    MissingTooltip, icon, motion,
     shelf::Availability,
     shelf::Item,
     target,
@@ -27,6 +27,16 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
             )
         ))
         .child(item_preview(item, 86.));
+    #[cfg(target_os = "macos")]
+    let card = card.on_click(|event, window, cx| {
+        if event.click_count() == 2
+            && let Some(owner) = window.root::<crate::ShelfWindow>().flatten()
+        {
+            owner.update(cx, |shelf, cx| {
+                shelf.perform(crate::ShelfAction::Reveal, window, cx);
+            });
+        }
+    });
     div().absolute().top(px(50.)).flex().justify_center().child(
         draggable(card, batch).with_animation(("arrive", count), motion(210), |el, t| {
             el.opacity(t).top(px(9. * (1. - t)))
@@ -64,16 +74,6 @@ pub fn blurred(item: &Item, side: f32) -> AnyElement {
             })
         }))
         .into_any_element()
-}
-
-pub fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
-    let source = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
-    );
-    svg()
-        .size(px(size))
-        .text_color(rgb(color))
-        .data(source.as_bytes())
 }
 
 pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {

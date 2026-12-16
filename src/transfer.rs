@@ -3,36 +3,68 @@ use gpui::{
     App, CursorStyle, Div, FileDragPaths, Pixels, Point, Stateful, Window, div, prelude::*, px,
 };
 
+pub(crate) mod batch_rename;
+mod conflict;
+mod destination;
+mod dialog;
+#[cfg(any(not(target_os = "macos"), test))]
+mod portable;
+pub(crate) mod recycling;
+pub(crate) mod rename_panel;
+pub(crate) mod trash;
+pub use destination::Transfer;
+pub(crate) use dialog::Dialog;
+
+// A selected directory carries its descendants, regardless of shelf sort order.
+fn top_level(sources: &[crate::shelf::Source]) -> impl Iterator<Item = &crate::shelf::Source> {
+    let roots: std::collections::HashSet<_> = sources
+        .iter()
+        .filter(|s| s.directory && !s.path.is_symlink())
+        .map(|s| s.path.as_path())
+        .collect();
+    sources
+        .iter()
+        .filter(move |s| !s.path.ancestors().skip(1).any(|p| roots.contains(p)))
+}
+
+pub(crate) use crate::platform::choose_folder;
+
 #[derive(Clone)]
-pub struct Batch(std::rc::Rc<FileDragPaths>);
+pub struct Batch(std::rc::Rc<Vec<crate::shelf::Source>>);
 
 impl Batch {
-    pub fn new(paths: impl IntoIterator<Item = (std::path::PathBuf, bool)>) -> Self {
-        Self(std::rc::Rc::new(FileDragPaths::new(paths)))
+    pub fn new(paths: Vec<crate::shelf::Source>) -> Self {
+        Self(std::rc::Rc::new(paths))
     }
-
     pub fn len(&self) -> usize {
-        self.0.entries().len()
+        self.0.len()
     }
-
     pub fn contains(&self, path: &std::path::Path) -> bool {
-        self.0.entries().iter().any(|(entry, _)| entry == path)
+        self.0.iter().any(|entry| entry.path == path)
     }
 
-    fn available(&self, window: &mut Window, cx: &mut App) -> bool {
-        if let Some((path, _)) = self.0.entries().iter().find(|(path, directory)| {
-            !std::fs::metadata(path)
-                .is_ok_and(|m| if *directory { m.is_dir() } else { m.is_file() })
-        }) {
-            super::warn(window, cx, "missing", &path.to_string_lossy());
-            return false;
-        }
-        true
+    fn resolve(&self) -> Result<FileDragPaths, &std::path::Path> {
+        let paths = self
+            .0
+            .iter()
+            .map(|item| {
+                item.resolve()
+                    .map(|p| (p, item.directory))
+                    .ok_or(item.path.as_path())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(FileDragPaths::new(paths))
+    }
+
+    fn payload(&self, window: &mut Window, cx: &mut App) -> Option<FileDragPaths> {
+        self.resolve()
+            .map_err(|path| super::warn(window, cx, "missing", &path.to_string_lossy()))
+            .ok()
     }
 }
 
 struct DragPreview {
-    paths: std::rc::Rc<FileDragPaths>,
+    paths: Batch,
     offset: Point<Pixels>,
 }
 
@@ -47,8 +79,8 @@ impl Render for DragPreview {
             .flex()
             .items_center()
             .justify_center()
-            .when_some(self.paths.entries().last(), |el, (path, directory)| {
-                el.child(preview(path, *directory, side))
+            .when_some(self.paths.0.last(), |el, item| {
+                el.child(preview(&item.path, item.directory, side))
             })
     }
 }
@@ -61,45 +93,26 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
         element
             .cursor(CursorStyle::OpenHand)
             .on_drag(batch, |batch, offset, window, cx| {
-                #[cfg(target_os = "linux")]
-                if cx.compositor_name() == "X11" {
-                    let paths = batch.clone();
-                    window.defer(cx, move |window, cx| {
-                        cx.stop_active_drag(window);
-                        if paths.available(window, cx)
-                            && let Err(error) = crate::linux::start_drag(&paths.0, window, cx)
-                        {
-                            super::warn(window, cx, "drag-failed", &error.to_string());
-                        }
-                    });
-                }
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux"))]
                 {
-                    let paths = batch.clone();
-                    window.defer(cx, move |window, cx| {
-                        cx.stop_active_drag(window);
-                        if !paths.available(window, cx) {
-                            return;
-                        }
-                        let files = paths
-                            .0
-                            .entries()
-                            .iter()
-                            .map(|(path, _)| path.clone())
-                            .collect();
-                        if let Err(err) = drag::start_drag(
-                            window,
-                            drag::DragItem::Files(files),
-                            drag::Image::Raw(Vec::new()),
-                            |_, _| {},
-                            drag::Options::default(),
-                        ) {
-                            super::warn(window, cx, "drag-failed", &err.to_string());
-                        }
-                    });
+                    #[cfg(windows)]
+                    let native = true;
+                    #[cfg(target_os = "linux")]
+                    let native = crate::platform::x11_drag(cx);
+                    if native {
+                        let paths = batch.clone();
+                        window.defer(cx, move |window, cx| {
+                            cx.stop_active_drag(window);
+                            if let Some(paths) = paths.payload(window, cx)
+                                && let Err(error) = crate::platform::start_drag(&paths, window, cx)
+                            {
+                                super::warn(window, cx, "drag-failed", &error.to_string());
+                            }
+                        });
+                    }
                 }
                 let preview = cx.new(|_| DragPreview {
-                    paths: batch.0.clone(),
+                    paths: batch.clone(),
                     offset,
                 });
                 // The platform retains the preview when it takes over the drag, even
@@ -107,11 +120,10 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                 if let Some(owner) = window.root::<ShelfWindow>().flatten() {
                     owner.update(cx, |shelf, cx| {
                         shelf.outgoing = Some(batch.clone());
-                        cx.observe_release(&preview, |shelf, _, cx| {
+                        shelf.drag_release = Some(cx.observe_release(&preview, |shelf, _, cx| {
                             shelf.outgoing = None;
                             cx.notify();
-                        })
-                        .detach();
+                        }));
                         cx.notify();
                     });
                 }
@@ -124,11 +136,36 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
     #[cfg(not(windows))]
     source.external_drag_payload(|batch: &Batch, window, cx| {
         #[cfg(target_os = "linux")]
-        if cx.compositor_name() == "X11" {
+        if crate::platform::x11_drag(cx) {
             return None;
         }
         batch
-            .available(window, cx)
-            .then(|| gpui::ExternalDragPayload::Files((*batch.0).clone()))
+            .payload(window, cx)
+            .map(gpui::ExternalDragPayload::Files)
     })
+}
+
+#[test]
+fn replacing_a_drag_source_between_scan_and_payload_never_transfers_the_replacement() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("A.txt");
+    let b = dir.path().join("B.txt");
+    fs::write(&a, "original").unwrap();
+    let mut shelf = crate::Shelf::default();
+    shelf.add(std::slice::from_ref(&a));
+    shelf.apply_scan(shelf.scan()());
+    let batch = Batch::new(shelf.batch());
+    assert_eq!(batch.len(), 1);
+    fs::rename(&a, &b).unwrap();
+    fs::write(&a, "replacement").unwrap();
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        fs::read_to_string(&batch.resolve().unwrap().entries()[0].0).unwrap(),
+        "original"
+    );
+    #[cfg(not(target_os = "macos"))]
+    assert!(batch.resolve().is_err());
+    fs::remove_file(b).unwrap();
+    assert!(batch.resolve().is_err());
 }
