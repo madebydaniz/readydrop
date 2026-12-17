@@ -314,7 +314,7 @@ impl Conflict {
     }
 }
 
-pub(super) fn available_name(dest: &Path, directory: bool) -> io::Result<PathBuf> {
+pub(crate) fn available_name(dest: &Path, directory: bool) -> io::Result<PathBuf> {
     let stem = if directory {
         dest.file_name()
     } else {

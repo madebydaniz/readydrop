@@ -1,0 +1,507 @@
+use super::*;
+use crate::{
+    i18n::counted,
+    ui::components::form::{divider, field_row, section},
+};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::flow) enum Show {
+    Current,
+    New,
+    Manager,
+}
+
+use form::TAG_LABELS;
+
+const AXES: [(Axis, &str); 3] = [
+    (Axis::Long, "quick-long"),
+    (Axis::Width, "flow-width"),
+    (Axis::Height, "flow-height"),
+];
+pub(in crate::flow) const PLACES: [(Show, &str); 3] = [
+    (Show::Current, "quick-current"),
+    (Show::New, "quick-new"),
+    (
+        Show::Manager,
+        if cfg!(target_os = "macos") {
+            "quick-finder"
+        } else if cfg!(windows) {
+            "quick-explorer"
+        } else {
+            "quick-manager"
+        },
+    ),
+];
+
+impl Show {
+    pub(in crate::flow) fn save_row(self, in_place: bool) -> bool {
+        self == Show::Manager && !in_place
+    }
+    pub(in crate::flow) fn delivery(
+        self,
+        folder: Option<&Path>,
+        in_place: bool,
+        results: Option<&Path>,
+        alternate: bool,
+    ) -> job::Delivery {
+        use job::Delivery;
+        if in_place {
+            Delivery::InPlace
+        } else if let Some(dir) = folder.filter(|_| self.save_row(false) || alternate) {
+            Delivery::Folder(dir.to_owned())
+        } else if let Some(results) = results {
+            Delivery::Results(results.to_owned())
+        } else {
+            Delivery::Beside
+        }
+    }
+}
+pub(in crate::flow) fn save_in<T: 'static>(
+    folder: Option<&Path>,
+    document: bool,
+    cx: &Context<T>,
+    reset: fn(&mut T, &mut Window, &mut Context<T>),
+    choose: fn(&mut T, &mut Window, &mut Context<T>),
+) -> Div {
+    let name = folder
+        .map(|p| {
+            ltr(p
+                .file_name()
+                .unwrap_or(p.as_os_str())
+                .to_string_lossy()
+                .into_owned())
+        })
+        .unwrap_or_else(|| {
+            if document {
+                String::new()
+            } else {
+                tr("quick-beside")
+            }
+        });
+    field_row("quick-save-in")
+        .child(
+            small(name)
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_ellipsis_middle(),
+        )
+        .when(folder.is_some() && !document, |r| {
+            r.child(action("quick-reset", false, cx, reset))
+        })
+        .child(action("arc-destination", false, cx, choose))
+}
+
+const FORMATS: [(Format, &str); 3] = [
+    (Format::Jpeg, "flow-jpeg"),
+    (Format::Png, "flow-png"),
+    (Format::Webp, "flow-webp"),
+];
+const PAGES: [(Page, &str); 3] = [
+    (Page::Auto, "flow-auto"),
+    (Page::A4, "flow-a4"),
+    (Page::Letter, "flow-letter"),
+];
+const FITS: [(Fit, &str); 2] = [(Fit::Contain, "flow-contain"), (Fit::Cover, "flow-cover")];
+const COLORS: [(bool, &str); 2] = [(false, "flow-white"), (true, "flow-black")];
+const PNG: [(bool, &str); 2] = [(false, "flow-fast"), (true, "flow-best")];
+
+impl Panel {
+    fn issue(&self) -> Option<&'static str> {
+        self.note.or_else(|| {
+            self.plan
+                .preview()
+                .first()
+                .and_then(|r| r.as_ref().err())
+                .copied()
+        })
+    }
+
+    pub(super) fn loading_height(
+        tool: Tool,
+        sources: &[crate::shelf::Source],
+        options: Options,
+    ) -> f32 {
+        // Only reserve space while scanning. The actual controls use decoded file types.
+        let formats = || {
+            sources.iter().filter(|f| !f.directory).filter_map(|file| {
+                let ext = file.path.extension()?.to_str()?;
+                match ext.to_ascii_lowercase().as_str() {
+                    "jpg" | "jpeg" => Some(Format::Jpeg),
+                    "png" => Some(Format::Png),
+                    "webp" => Some(Format::Webp),
+                    _ => None,
+                }
+            })
+        };
+        let rows = |count: usize| 3. + 41. * count as f32;
+        let delivery = rows(1 + usize::from(tool.can_update()));
+        let more = 35.;
+        let settings = match tool {
+            Resize => rows(2) + 26. + more,
+            // PNG and WebP may need the JPEG background control once alpha is decoded.
+            Convert if options.format == Format::Jpeg && formats().any(|f| f != Format::Jpeg) => {
+                rows(2) + more
+            }
+            Convert => rows(2),
+            Compress => {
+                let mut present = [false; FORMATS.len()];
+                for format in formats() {
+                    present[format as usize] = true;
+                }
+                rows(present.into_iter().filter(|v| *v).count().max(1))
+            }
+            Strip => 3. + 34. * TAG_LABELS.len() as f32,
+            Combine if formats().next().is_none() => rows(1),
+            Images | Combine => rows(2) + more,
+            Merge => rows(1),
+            Optimize => 32.,
+            Extract => 4. + 16. + 3. * 33. + more,
+        };
+        form::INLINE_CHROME + settings + 10. + delivery
+    }
+
+    pub(super) fn fit_body(&self, body: Div, cx: &Context<Self>) -> Div {
+        let panel = cx.weak_entity();
+        let screen = self.screen;
+        let last = self.content_height;
+        form::measured_body(body, move |height, cx| {
+            let next = height.min(526.);
+            if Some(next) != last {
+                let panel = panel.clone();
+                cx.defer(move |cx| {
+                    let _ = panel.update(cx, |v, cx| {
+                        if v.screen == screen && v.content_height != Some(next) && v.is_quick() {
+                            v.content_height = Some(next);
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        })
+    }
+
+    fn count_label(&self) -> String {
+        let step = self.step();
+        let n = step.inputs.len();
+        if matches!(step.tool, Combine | Extract) {
+            return format!("{} {n}", tr("flow-inputs"));
+        }
+        if matches!(step.tool, Merge | Optimize) {
+            return format!("{n} PDF");
+        }
+        if n == 1 {
+            tr("quick-image")
+        } else {
+            counted("quick-images", n)
+        }
+    }
+
+    fn matte(&self) -> bool {
+        self.step().options.format == Format::Jpeg
+            && self
+                .plan
+                .files
+                .iter()
+                .any(|f| f.alpha && self.step().inputs.contains(&f.key))
+    }
+    pub(super) fn checklist(&self, cx: &Context<Self>) -> Div {
+        form::metadata_checklist(self.step().options.metadata.0, cx, |v, i| {
+            v.step_mut().options.metadata.0[i] ^= true
+        })
+    }
+
+    fn codecs(&self, cx: &Context<Self>, mut group: Div) -> Div {
+        let formats = self.formats();
+        if formats.contains(&Format::Jpeg) {
+            group = group.child(self.quality_row(cx));
+        }
+        if formats.contains(&Format::Png) {
+            if formats.contains(&Format::Jpeg) {
+                group = group.child(divider());
+            }
+            group = group.child(field_row("quick-png").child(self.pickers.field(
+                "quick-png",
+                self.step().options.best,
+                &PNG,
+                cx,
+                |v, b| v.step_mut().options.best = b,
+            )));
+        }
+        if formats.contains(&Format::Webp) {
+            if formats.iter().any(|f| *f != Format::Webp) {
+                group = group.child(divider());
+            }
+            group = group.child(row().min_h(px(40.)).child(form::hint(tr("flow-webp-note"))));
+        }
+        group
+    }
+
+    pub(super) fn toggle_language(&mut self, i: usize, cx: &mut Context<Self>) {
+        let settings = &mut self.step_mut().options.ocr;
+        settings.languages[i] ^= true;
+        let languages = settings.languages;
+        self.note = None;
+        if languages.contains(&true)
+            && cx.try_global::<Store>().is_some()
+            && cx
+                .global_mut::<Store>()
+                .update(|l| l.languages = Some(languages))
+                .is_err()
+        {
+            self.note = Some("flow-store-error")
+        }
+        cx.notify()
+    }
+
+    pub(super) fn languages(&self, cx: &Context<Self>) -> Div {
+        let mut list = section().child(form::hint(tr("ocr-languages")));
+        for (i, key) in ["ocr-en", "ocr-de", "ocr-fa"].into_iter().enumerate() {
+            let on = self.step().options.ocr.languages[i];
+            list = list.child(
+                form::check_row(key, tr(key), on)
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_language(i, cx))),
+            );
+        }
+        list
+    }
+    pub(super) fn force(&self, cx: &Context<Self>) -> Div {
+        section().child(form::toggle_row(
+            "ocr-force",
+            self.step().options.ocr.force,
+            cx,
+            |v, cx| {
+                v.step_mut().options.ocr.force ^= true;
+                cx.notify()
+            },
+        ))
+    }
+    fn essential(&self, cx: &Context<Self>) -> Div {
+        let step = self.step();
+        let o = step.options;
+        let mut group = form::stack();
+        if step.tool.document() {
+            let pages: usize = self
+                .plan
+                .originals()
+                .iter()
+                .filter(|i| step.inputs.contains(&i.key))
+                .map(|i| i.kind.pages())
+                .sum();
+            group =
+                group.child(
+                    section()
+                        .child(field_row("quick-pages").child(div().child(pages.to_string())))
+                        .when(step.tool != Merge && !self.formats().is_empty(), |r| {
+                            r.child(divider()).child(field_row("flow-size").child(
+                                self.pickers.field("flow-size", o.page, &PAGES, cx, |v, p| {
+                                    v.step_mut().options.page = p
+                                }),
+                            ))
+                        }),
+                );
+            return group;
+        }
+        match step.tool {
+            Resize => group
+                .child(
+                    section()
+                        .child(field_row("quick-axis").child(self.pickers.field(
+                            "quick-axis",
+                            o.axis,
+                            &AXES,
+                            cx,
+                            Self::set_axis,
+                        )))
+                        .child(divider())
+                        .child(
+                            field_row("quick-size").child(
+                                row()
+                                    .w(px(100.))
+                                    .child(self.input("quick-size", Field::Pixels, cx))
+                                    .child(small("px")),
+                            ),
+                        ),
+                )
+                .child(form::hint(tr("quick-ratio"))),
+            Convert => group.child(
+                self.codecs(
+                    cx,
+                    section()
+                        .child(field_row("flow-format").child(self.pickers.field(
+                            "flow-format",
+                            o.format,
+                            &FORMATS,
+                            cx,
+                            |v, f| {
+                                v.step_mut().options.format = f;
+                                v.more = false;
+                            },
+                        )))
+                        .child(divider()),
+                ),
+            ),
+            Compress => group.when(!step.inputs.is_empty(), |r| {
+                r.child(self.codecs(cx, section()))
+            }),
+            Extract => group.child(self.languages(cx)),
+            Strip => group.child(self.checklist(cx)),
+            Optimize => group.child(form::hint(tr("flow-lossless"))),
+            _ => unreachable!(),
+        }
+    }
+
+    fn extra(&self, cx: &Context<Self>) -> Option<Div> {
+        let o = self.step().options;
+        let matte = || {
+            field_row("flow-matte").child(self.pickers.field(
+                "flow-matte",
+                o.black,
+                &COLORS,
+                cx,
+                |v, b| v.step_mut().options.black = b,
+            ))
+        };
+        Some(match self.step().tool {
+            Extract => self.force(cx),
+            Resize => section()
+                .child(form::toggle_row("flow-upscale", o.upscale, cx, |v, cx| {
+                    v.step_mut().options.upscale ^= true;
+                    cx.notify()
+                }))
+                .when(self.formats().contains(&Format::Jpeg), |r| {
+                    r.child(divider()).child(self.quality_row(cx))
+                }),
+            Convert if self.matte() => section().child(matte()),
+            Images | Combine if !self.formats().is_empty() => section()
+                .when(o.page != Page::Auto, |r| {
+                    r.child(field_row("flow-fit").child(self.pickers.field(
+                        "flow-fit",
+                        o.fit,
+                        &FITS,
+                        cx,
+                        |v, f| v.step_mut().options.fit = f,
+                    )))
+                    .child(divider())
+                })
+                .child(
+                    field_row("flow-margin").child(div().w(px(88.)).child(self.input(
+                        "flow-margin",
+                        Field::Margin,
+                        cx,
+                    ))),
+                )
+                .child(divider())
+                .child(matte()),
+            _ => return None,
+        })
+    }
+
+    pub(super) fn save_in(&self, cx: &Context<Self>) -> Div {
+        save_in(
+            self.folder.as_deref(),
+            self.step().tool.combined(),
+            cx,
+            |v, _, cx| {
+                v.folder = None;
+                cx.notify()
+            },
+            |v, w, cx| v.choose(w, cx),
+        )
+    }
+    pub(super) fn quick(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let Mode::Quick(tool) = self.mode else {
+            unreachable!()
+        };
+        let dark = form::dark(w);
+        let scanning = self.screen == Screen::Scan;
+        let subtitle = if scanning {
+            small(tr(if self.selected {
+                "flow-selection"
+            } else {
+                "flow-originals"
+            }))
+            .into_any_element()
+        } else {
+            form::subtitle_action(
+                self.count_label(),
+                if tool.combined() {
+                    "quick-order"
+                } else {
+                    "quick-change"
+                },
+                cx,
+                |v, cx| v.go(Screen::Pick, cx),
+            )
+            .into_any_element()
+        };
+        let submit = form::submit(
+            "quick-apply",
+            "quick-apply",
+            if scanning {
+                form::ButtonState::Loading
+            } else {
+                (self.valid() && self.picker.is_none()).into()
+            },
+            cx,
+            |v, w, cx| v.start(false, w, cx),
+        );
+        let root = self
+            .pickers
+            .scope(form::inline(&self.focus, dark))
+            .on_key_down(cx.listener(Self::key))
+            .child(form::header(
+                subtitle,
+                Self::back,
+                tool.label(),
+                Some(submit),
+                dark,
+                cx,
+            ));
+        if scanning {
+            return root.child(form::loading("flow-scan"));
+        }
+
+        let show = self
+            .pickers
+            .field("quick-show", self.show, &PLACES, cx, Self::set_show);
+        let delivery = section()
+            .child(field_row("quick-show").child(show))
+            .when(tool.can_update(), |r| {
+                r.child(divider())
+                    .child(form::toggle_row("quick-copy", self.copy, cx, |v, cx| {
+                        v.copy = !v.copy;
+                        cx.notify()
+                    }))
+            })
+            .when(self.save_row(), |r| {
+                r.child(divider()).child(self.save_in(cx))
+            });
+        let body = form::stack()
+            .when(tool == Extract, |b| {
+                let skipped = self.scan_errors().count();
+                b.when(skipped > 0, |b| {
+                    b.child(form::hint(format!("{} {skipped}", tr("flow-skipped"))))
+                })
+            })
+            .child(self.essential(cx))
+            .child(delivery)
+            .when_some(self.extra(cx), |b, extra| {
+                b.child(row().child(action("quick-more", self.more, cx, |v, _, cx| {
+                    v.more = !v.more;
+                    v.field = None;
+                    cx.notify()
+                })))
+                .when(self.more, |b| b.child(extra))
+            })
+            .when_some(self.issue(), |b, e| b.child(form::validation(tr(e))));
+        root.child(form::scroll("quick-controls", &self.scroll).child(self.fit_body(body, cx)))
+    }
+
+    pub(super) fn set_axis(&mut self, axis: Axis) {
+        self.step_mut().options.axis = axis;
+    }
+    pub(super) fn set_show(&mut self, show: Show) {
+        self.show = show;
+    }
+}

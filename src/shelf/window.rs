@@ -41,6 +41,7 @@ pub(crate) struct InlinePanel {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShelfMenu {
     Actions,
+    AllActions,
     Sort,
 }
 
@@ -49,12 +50,14 @@ pub(crate) struct ShelfWindow {
     pub(crate) shelf: Shelf,
     pub(crate) history_id: uuid::Uuid,
     pub(crate) archive: archive::Overrides,
+    pub(crate) media: crate::flow::Defaults,
     pub(crate) action_panel: Option<InlinePanel>,
     #[cfg(test)]
     pub(crate) move_requests: usize,
     pub(crate) retry: Option<archive::Retry>,
     pub(crate) running: Option<archive::Progress>,
     pub(crate) autosave: Option<gpui::Task<()>>,
+    pub(crate) feedback: Option<(String, gpui::Task<()>)>,
     pub(crate) scan_task: Option<gpui::Task<()>>,
     pub(crate) settings: Settings,
     pub(crate) title: String,
@@ -114,6 +117,7 @@ impl ShelfWindow {
             shelf: Shelf::default(),
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
+            media: Default::default(),
             action_panel: None,
             #[cfg(test)]
             move_requests: 0,
@@ -121,6 +125,7 @@ impl ShelfWindow {
             running: None,
             autosave: None,
             scan_task: None,
+            feedback: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
             title_task: None,
@@ -156,6 +161,7 @@ impl ShelfWindow {
     ) {
         self.history_id = saved.id;
         self.archive = saved.archive;
+        self.media = saved.media;
         self.retry = saved.retry;
         self.grid = saved.grid;
         self.shelf.add(&saved.paths);
@@ -190,6 +196,40 @@ impl ShelfWindow {
             self.sync_title(window, cx);
         }
         self.watch_files(window, cx);
+    }
+
+    pub(crate) fn notify_result(&mut self, text: String, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |v, cx| {
+                v.feedback = None;
+                cx.notify()
+            });
+        });
+        self.feedback = Some((text, task));
+        cx.notify();
+    }
+
+    pub(crate) fn show_new(paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        cx.defer(move |cx| {
+            crate::open_window(
+                cx,
+                None,
+                Some(ExternalPaths(paths.into_iter().collect())),
+                false,
+            )
+        })
+    }
+
+    pub(crate) fn show_files(paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        macos::interaction::reveal(paths, cx);
+        #[cfg(not(target_os = "macos"))]
+        cx.defer(move |cx| {
+            for path in paths {
+                cx.reveal_path(&path)
+            }
+        });
     }
 
     pub(crate) fn watch_files(&mut self, window: &Window, cx: &Context<Self>) {
@@ -296,6 +336,30 @@ impl ShelfWindow {
         cx.notify();
     }
 
+    pub(crate) fn collect_results(
+        &mut self,
+        paths: &[PathBuf],
+        selected: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.shelf.add(paths);
+        for item in &mut self.shelf.items {
+            item.selected = selected.contains(&item.path);
+            if item.selected && paths.contains(&item.path) {
+                item.reference.remember(&item.path);
+                if let Ok(meta) = item.source().checked_metadata() {
+                    item.bytes = Some(meta.len());
+                    item.availability = crate::shelf::Availability::Available;
+                }
+            }
+        }
+        self.shelf.sort_by(self.shelf.sort);
+        self.watch_files(window, cx);
+        self.refresh_title(window, cx);
+        cx.notify();
+    }
+
     pub(crate) fn collect(
         &mut self,
         paths: &[PathBuf],
@@ -305,7 +369,11 @@ impl ShelfWindow {
         self.popup = None;
         self.dismiss_editor(window, cx);
         let before = self.shelf.items.len();
+        let incoming = crate::flow::video::auto::incoming(paths, &self.shelf, cx);
         let skipped = self.shelf.add(paths);
+        if !incoming.is_empty() {
+            crate::flow::video::auto::collect(self.history_id, &self.shelf, incoming, cx);
+        }
         if self.shelf.items.len() != before {
             self.refresh_title(window, cx);
             self.watch_files(window, cx);

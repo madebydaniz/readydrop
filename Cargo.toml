@@ -6,13 +6,21 @@ rust-version = "1.100"
 license = "MIT"
 description = "A cross-platform desktop shelf for collecting, converting, compressing, and moving files."
 repository = "https://github.com/madebydaniz/readydrop"
-include = ["build.rs", "src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+include = ["build.rs", "src/**", "tests/ocr/**", "scripts/prepare-ocr.mjs", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
 async-channel = "2"
+cosmic-text = "0.19"
 encoding_rs = "0.8"
 jiff = "0.2"
 regex = "1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+crc32fast = "1.5"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+roxmltree = "0.21"
+kamadak-exif = "0.6.2"
+lopdf = { version = "0.48", default-features = false }
+sha2 = "0.11"
 globset = { version = "0.4.22", default-features = false }
 zip = { version = "9.9", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "aes256"] }

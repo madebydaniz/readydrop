@@ -59,17 +59,25 @@ pub(crate) fn choose_folder(
     cx: &App,
     prompt: &str,
 ) -> gpui::Task<Result<Option<PathBuf>, String>> {
+    choose_path(_window, cx, prompt, false)
+}
+pub(crate) fn choose_path(
+    _window: &Window,
+    cx: &App,
+    prompt: &str,
+    file: bool,
+) -> gpui::Task<Result<Option<PathBuf>, String>> {
     let title = crate::i18n::tr(prompt);
     #[cfg(target_os = "macos")]
     if let Some(parent) = macos::view(_window).and_then(|view| view.window()) {
         return cx
             .foreground_executor()
-            .spawn(macos::transfer::choose_folder(parent, title));
+            .spawn(macos::transfer::choose_path(parent, title, file));
     }
 
     let response = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
+        files: file,
+        directories: !file,
         multiple: false,
         prompt: Some(title.into()),
     });

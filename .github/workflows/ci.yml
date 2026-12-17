@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, feat/shelf-archives]
 
 permissions:
   contents: read
@@ -16,6 +16,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_DEV_DEBUG: 0
+  RD_VIDEO_TEST: "1"
+  RD_OCR_TEST: "1"
 
 jobs:
   check:
@@ -29,15 +31,28 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check shared UI boundaries
+        if: runner.os == 'Linux'
+        run: python3 .github/scripts/check_ui.py
       - run: cargo fmt --all --check
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            7zip libdbus-1-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            ffmpeg fonts-dejavu-core 7zip libdbus-1-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             mesa-vulkan-drivers python3-gi xauth xclip xdotool xvfb
+      - name: Prepare FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: command -v ffmpeg && command -v ffprobe || brew install ffmpeg
+      - name: Prepare FFmpeg on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
       - name: Prepare Windows AI bindings
         if: runner.os == 'Windows'
         shell: pwsh
@@ -49,6 +64,8 @@ jobs:
           }
           Expand-Archive "$sdk.zip" -DestinationPath $sdk
           "READYDROP_WINDOWS_AI_METADATA=$sdk\metadata" >> $env:GITHUB_ENV
+      - name: Prepare offline OCR engines and language data
+        run: node scripts/prepare-ocr.mjs
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - name: Move a disposable file to the system Trash
@@ -80,4 +97,5 @@ jobs:
           Copy-Item Package.appxmanifest "$layout\AppxManifest.xml"
           Copy-Item assets\readydrop.png "$layout\assets"
           Copy-Item target\debug\readydrop.exe $layout
+          Copy-Item -Recurse target\debug\ocr-runtime $layout
           & $pack.FullName pack /d $layout /p "$env:RUNNER_TEMP\ReadyDrop.msix" /o

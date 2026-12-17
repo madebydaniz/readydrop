@@ -10,7 +10,7 @@ use crate::{
     BLUE, INK, MUTED, ShelfWindow,
     i18n::{self, tr},
     icon, motion, target,
-    ui::input::{Editor, FieldKey, Fields, TextForm},
+    ui::components::input::{Editor, FieldKey, Fields, TextForm},
 };
 use gpui::{AnimationExt, App, Context, MouseButton, Window, div, prelude::*, px, rgb, rgba};
 
@@ -242,10 +242,8 @@ impl Fields<Name> for ShelfForm {
 
 impl Render for ShelfForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let field = self
-            .input("shelf-name", Name, cx)
-            .border_2()
-            .bg(rgb(0xffffff));
+        use crate::ui::components::form;
+        let field = self.input("shelf-name", Name, cx);
         let swatches = COLORS.into_iter().enumerate().map(|(i, color)| {
             target(("color", i))
                 .aria_label(tr(COLOR_NAMES[i]))
@@ -265,35 +263,10 @@ impl Render for ShelfForm {
                     cx.notify();
                 }))
         });
-        let pinned = self.pinned;
-        let pin = target("pin")
-            .flex()
-            .items_center()
-            .justify_between()
-            .cursor_pointer()
-            .when(i18n::rtl(), |row| row.flex_row_reverse())
-            .child(tr("pin"))
-            .child(
-                div()
-                    .w(px(36.))
-                    .h(px(21.))
-                    .p(px(2.))
-                    .rounded_full()
-                    .flex()
-                    .bg(rgb(if pinned { BLUE } else { 0xc9c9cd }))
-                    .when(pinned, |s| s.justify_end())
-                    .child(
-                        div()
-                            .size(px(17.))
-                            .rounded_full()
-                            .bg(rgb(0xffffff))
-                            .shadow_sm(),
-                    ),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.pinned = !this.pinned;
-                cx.notify();
-            }));
+        let pin = form::toggle("pin", self.pinned, cx, |this, cx| {
+            this.pinned = !this.pinned;
+            cx.notify()
+        });
         let card = target("settings-card")
             .w(px(294.))
             .p_4()
@@ -348,17 +321,9 @@ impl Render for ShelfForm {
                             .child(tr("shelf-only")),
                     )
                     .child(
-                        target("save-settings")
-                            .rounded_full()
-                            .bg(rgb(BLUE))
-                            .text_color(rgb(0xffffff))
-                            .px_3()
-                            .py_1()
-                            .cursor_pointer()
-                            .child(tr("done"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.submit(Name, window, cx)),
-                            ),
+                        form::button("save-settings", "done", form::ButtonStyle::Primary).on_click(
+                            cx.listener(|this, _, window, cx| this.submit(Name, window, cx)),
+                        ),
                     ),
             );
         div()

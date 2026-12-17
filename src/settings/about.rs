@@ -143,24 +143,13 @@ impl Render for About {
                     .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
             }))
         };
-        let copy = target("copy")
-            .aria_label(tr("copy"))
-            .cursor_pointer()
-            .flex()
-            .justify_center()
-            .items_center()
-            .min_w(px(76.))
-            .h(px(24.))
-            .px(px(10.))
-            .rounded_full()
-            .bg(rgba(hover))
-            .hover(|s| s.bg(rgba(pressed)))
-            .child(if self.copied.is_some() {
-                "✓".into()
-            } else {
-                tr("copy")
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.copy_id(cx)));
+        let copy = crate::ui::components::button::secondary(
+            "copy",
+            if self.copied.is_some() { "✓" } else { "copy" },
+        )
+        .accessible_label("copy")
+        .size(crate::ui::components::button::ButtonSize::Wide)
+        .on_click(cx.listener(|this, _, _, cx| this.copy_id(cx)));
         let info = card()
             .px(px(10.))
             .child(

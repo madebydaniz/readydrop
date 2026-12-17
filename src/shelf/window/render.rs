@@ -1,22 +1,7 @@
 use super::*;
+use crate::ui::components::button::icon_button as control;
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
-fn control(label: &'static str, path: &str) -> Stateful<Div> {
-    target(label)
-        .debug_selector(move || label.to_owned())
-        .aria_label(tr(label))
-        .size(px(32.))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .bg(rgba(0x00000015))
-        .hover(|s| s.bg(rgba(0x00000025)))
-        .active(|s| s.bg(rgba(0x00000033)))
-        .child(icon(path, 17., INK))
-}
-
 fn popup_control(
     label: &'static str,
     path: &str,
@@ -102,52 +87,89 @@ impl ShelfWindow {
         viewport: Size<Pixels>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let choices = match kind {
-            ShelfMenu::Sort => ShelfAction::sort_options().collect(),
-            ShelfMenu::Actions => ShelfAction::menu(self.shelf.items.is_empty(), self.expanded),
+        let row = |label: &'static str, path: &str| {
+            target(label)
+                .debug_selector(move || label.to_owned())
+                .aria_label(tr(label))
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .when(i18n::rtl(), |row| row.flex_row_reverse())
+                .h(px(30.))
+                .px_2()
+                .rounded(px(8.))
+                .hover(|s| s.bg(rgba(0x00000012)))
+                .gap_2()
+                .child(icon(path, 15., MUTED))
+                .child(div().min_w_0().flex_1().truncate().child(tr(label)))
         };
-        let can_transfer = self.can_transfer();
-        let available = self.shelf.items.iter().any(Item::available);
-        let has_files = self.shelf.available_files().next().is_some();
-        let rows = choices
-            .into_iter()
-            .filter(move |(action, _)| match action {
-                ShelfAction::CopyText => has_files,
-                ShelfAction::GetInfo => available,
-                ShelfAction::Transfer(_) | ShelfAction::RenameFiles | ShelfAction::Trash => {
-                    can_transfer
+        let item = |(action, label): (ShelfAction, &'static str)| {
+            row(label, action.icon_path())
+                .when(action.checked(self.shelf.sort), |s| {
+                    s.child(div().debug_selector(|| "sort-check".to_owned()).child(icon(
+                        "M5 12l5 5L20 6",
+                        14.,
+                        BLUE,
+                    )))
+                })
+                .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
+                .into_any_element()
+        };
+        let back = kind == ShelfMenu::AllActions;
+        let mut rows = Vec::new();
+        if kind != ShelfMenu::Sort && !self.shelf.items.is_empty() {
+            let next = if back {
+                ShelfMenu::Actions
+            } else {
+                ShelfMenu::AllActions
+            };
+            rows.push(
+                row("menu-all", if back != i18n::rtl() { LEFT } else { RIGHT })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.popup = Some((next, button));
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        match kind {
+            ShelfMenu::Sort => rows.extend(ShelfAction::sort_options().map(item)),
+            ShelfMenu::AllActions => {
+                for group in ShelfAction::all_actions(true, self.has_video(), false, Vec::new()) {
+                    rows.push(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .text_size(px(11.))
+                            .text_color(rgb(MUTED))
+                            .child(tr(group.title))
+                            .into_any_element(),
+                    );
+                    rows.extend(group.items.into_iter().map(item));
                 }
-                _ => true,
-            })
-            .map(|(action, label)| {
-                let checked = action.checked(self.shelf.sort);
-                target(label)
-                    .debug_selector(move || label.to_owned())
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .when(i18n::rtl(), |row| row.flex_row_reverse())
-                    .h(px(30.))
-                    .px_2()
-                    .rounded(px(8.))
-                    .hover(|s| s.bg(rgba(0x00000012)))
-                    .gap_2()
-                    .child(icon(action.icon_path(), 15., MUTED))
-                    .child(div().min_w_0().flex_1().truncate().child(tr(label)))
-                    .when(checked, |s| {
-                        s.child(div().debug_selector(|| "sort-check".to_owned()).child(icon(
-                            "M5 12l5 5L20 6",
-                            14.,
-                            BLUE,
-                        )))
-                    })
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.perform(action, window, cx)),
-                    )
-            });
+            }
+            ShelfMenu::Actions => {
+                let can_transfer = self.can_transfer();
+                let available = self.shelf.items.iter().any(Item::available);
+                let has_files = self.shelf.available_files().next().is_some();
+                rows.extend(
+                    ShelfAction::menu(self.shelf.items.is_empty(), self.expanded)
+                        .into_iter()
+                        .filter(|(action, _)| match action {
+                            ShelfAction::CopyText => has_files,
+                            ShelfAction::GetInfo => available,
+                            ShelfAction::Transfer(_)
+                            | ShelfAction::RenameFiles
+                            | ShelfAction::Trash => can_transfer,
+                            _ => true,
+                        })
+                        .map(item),
+                );
+            }
+        }
         let width = px(if self.expanded { 250. } else { 184. });
         let height = px(if self.expanded { 254. } else { 150. });
-        let menu = target("actions")
+        let menu = target(if back { "all-actions" } else { "actions" })
             .w(width.min(viewport.width - px(14.)))
             .p_1()
             .rounded(px(13.))
@@ -178,7 +200,7 @@ impl ShelfWindow {
                     .child(menu)
                     .into_any_element()
             }
-            ShelfMenu::Actions => menu
+            ShelfMenu::Actions | ShelfMenu::AllActions => menu
                 .absolute()
                 .when(self.expanded && i18n::rtl(), |s| s.left(px(7.)))
                 .when(!self.expanded || !i18n::rtl(), |s| s.right(px(7.)))
@@ -288,11 +310,10 @@ impl ShelfWindow {
                 s.child(div().absolute().top(px(18.)).child(icon(PIN, 14., MUTED)))
             })
             .child(
-                control("close-shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
-                    .absolute()
-                    .left(px(7.))
-                    .top(px(7.))
-                    .on_click(|_, window, cx| close_panel(window, cx)),
+                div().absolute().left(px(7.)).top(px(7.)).child(
+                    control("close-shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
+                        .on_click(|_, window, cx| close_panel(window, cx)),
+                ),
             );
 
         if let Some(item) = items
@@ -390,6 +411,8 @@ impl ShelfWindow {
         let side = if self.grid { 54. } else { 34. };
         let missing = item.availability == shelf::Availability::Unavailable;
         let row = target(("item", index))
+            .debug_selector(move || format!("shelf-item-{index}"))
+            .aria_selected(item.selected)
             .when(missing, |row| {
                 row.opacity(0.52)
                     .tooltip(|_, cx| cx.new(|_| MissingTooltip).into())
@@ -465,21 +488,21 @@ impl ShelfWindow {
                         }),
                 )
             })
-            .when(item.selected && !self.grid, |s| {
-                s.child(
-                    div()
-                        .text_color(rgb(BLUE))
-                        .child(icon("m5 12 4 4L19 6", 18., BLUE)),
-                )
-            })
-            .on_click(cx.listener(move |this, _event: &gpui::ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 let Some(item) = this.shelf.items.get_mut(index) else {
                     return;
                 };
-                item.selected = !item.selected;
                 #[cfg(target_os = "macos")]
-                if _event.click_count() == 2 && item.available() {
+                if event.click_count() == 2 && item.available() {
                     macos::interaction::file_click(vec![item.path.clone()], cx);
+                }
+                let keys = event.modifiers();
+                if keys.shift || keys.control || keys.platform {
+                    item.selected = !item.selected;
+                } else {
+                    for (i, item) in this.shelf.items.iter_mut().enumerate() {
+                        item.selected = i == index;
+                    }
                 }
                 cx.notify();
             }));
@@ -567,6 +590,13 @@ impl ShelfWindow {
                         )
                     }),
             )
+            .when(!self.shelf.items.is_empty(), |bar| {
+                bar.child(
+                    control("flow-library", ShelfAction::Flow(None).icon_path()).on_click(
+                        cx.listener(|s, _, w, cx| s.perform(ShelfAction::Flow(None), w, cx)),
+                    ),
+                )
+            })
             .child(popup_control("settings", SLIDERS, cx, Self::show_settings))
             .child(popup_control(
                 "sort-by",
@@ -796,7 +826,10 @@ impl Render for ShelfWindow {
                         cx.stop_propagation();
                         return;
                     }
-                    if this.popup.take().is_some() {
+                    if let Some((kind, button)) = this.popup.take() {
+                        if kind == ShelfMenu::AllActions {
+                            this.popup = Some((ShelfMenu::Actions, button));
+                        }
                         cx.stop_propagation();
                         cx.notify();
                     } else if this.expanded {
@@ -861,6 +894,20 @@ impl Render for ShelfWindow {
                         |el, t| el.opacity(0.68 * ((1. - t) * 3.).min(1.)),
                     ),
             )
+            .when_some(self.feedback.as_ref(), |el, (text, _)| {
+                el.child(
+                    div()
+                        .absolute()
+                        .bottom(px(11.))
+                        .rounded_full()
+                        .bg(rgba(0x28282bec))
+                        .text_color(rgb(0xffffff))
+                        .text_size(px(12.))
+                        .px(px(12.))
+                        .py(px(5.))
+                        .child(text.clone()),
+                )
+            })
             .when_some(self.popup, |el, popup| {
                 el.child(self.menu(popup, _window.viewport_size(), cx))
             })

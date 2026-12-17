@@ -1,6 +1,5 @@
 archives = Archive
 arc-create = Archiv erstellen …
-arc-shelf = Archivoptionen für diese Ablage …
 arc-shelf-title = Archivoptionen für diese Ablage
 arc-app-title = Einstellungen · Archive
 arc-operation-hint = Änderungen gelten nur für dieses Archiv.

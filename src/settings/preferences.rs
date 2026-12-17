@@ -5,11 +5,12 @@ use crate::macos::{
 mod pages;
 
 use gpui::{
-    Animation, AnimationExt, App, Context, Div, Entity, FocusHandle, FontWeight, Image,
-    KeyDownEvent, PathPromptOptions, Stateful, Task, Transformation, Window, WindowAppearance, div,
-    img, percentage, prelude::*, px, rgb, rgba, size, svg,
+    App, Context, Div, Entity, FocusHandle, FontWeight, Image, KeyDownEvent, PathPromptOptions,
+    Stateful, Task, Window, div, img, prelude::*, px, rgb, rgba, size,
 };
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
+#[cfg(test)]
+use std::time::Duration;
 
 use super::{
     about::{self, About},
@@ -61,6 +62,7 @@ impl Page {
 }
 
 struct Preferences {
+    pickers: crate::ui::components::picker::Pickers,
     _activation: gpui::Subscription,
     page: Page,
     archives: Option<Entity<crate::archive::ui::Panel>>,
@@ -86,157 +88,29 @@ enum Sheet {
     Ignored(Vec<apps::Application>),
 }
 
-use crate::ui::form::line as row;
-fn pill(id: &'static str, label: &'static str) -> Stateful<Div> {
-    target(id)
-        .aria_label(tr(label))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(rgba(0x88888828))
-        .h(px(24.))
-        .px(px(12.))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgba(0x88888845)))
-        .child(tr(label))
-}
-
-fn check(checked: bool) -> Div {
-    div()
-        .size(px(16.))
-        .flex_none()
-        .rounded(px(5.))
-        .bg(rgba(0x88888832))
-        .when(checked, |s| {
-            s.bg(rgb(0x087aff))
-                .child(icon("M5 12l5 5L19 6", 16., 0xffffff))
+use crate::ui::components::form::check;
+use crate::ui::components::form::line as row;
+use crate::ui::components::{button::secondary as pill, form};
+impl Preferences {
+    fn preference<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        selected: T,
+        choices: &'static [(T, &'static str)],
+        apply: impl Fn(&mut Activation, T) + Copy + 'static,
+    ) -> form::ControlGroup {
+        self.pickers.select(id, selected, choices, move |v, cx| {
+            Activation::edit(cx, |prefs| apply(prefs, v))
         })
+    }
 }
 
-fn picker<T: Copy + PartialEq + 'static>(
-    id: &'static str,
-    selected: T,
-    choices: &'static [(T, &'static str)],
-    apply: impl Fn(&mut Activation, T) + Copy + 'static,
-) -> Stateful<Div> {
-    let label = choices
-        .iter()
-        .find(|(value, _)| *value == selected)
-        .unwrap()
-        .1;
-    target(id)
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .cursor_pointer()
-        .rounded_full()
-        .pl(px(8.))
-        .pr(px(3.))
-        .h(px(26.))
-        .hover(|s| s.bg(rgba(0x88888822)))
-        .aria_label(menu::choice_label(label))
-        .child(menu::choice_label(label))
-        .child(
-            row()
-                .justify_center()
-                .rounded_full()
-                .size(px(20.))
-                .bg(rgba(0x88888828))
-                .child(icon("M7 10l5-5 5 5M7 14l5 5 5-5", 15., 0x85858a)),
-        )
-        .on_click(move |_, window, cx| choose(choices, selected, apply, window, cx))
-}
-
-fn setting(
-    path: &str,
-    label: &'static str,
-    help: Option<&'static str>,
-    control: impl IntoElement,
-) -> Div {
-    row()
-        .py(px(10.))
-        .gap(px(10.))
-        .min_h(px(44.))
-        .child(div().flex_none().child(icon(path, 16., 0x8c8c91)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .when(rtl(), |s| s.text_right())
-                .child(menu::choice_label(label))
-                .when_some(help, |s, text| {
-                    s.child(
-                        div()
-                            .mt(px(3.))
-                            .text_size(px(11.))
-                            .line_height(px(16.))
-                            .opacity(0.65)
-                            .child(tr(text)),
-                    )
-                }),
-        )
-        .child(div().flex_none().child(control))
-}
-
-fn loading_apps() -> Div {
-    let spinner = svg()
-        .size(px(22.))
-        .text_color(rgb(0x87878c))
-        .data(
-            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="9" stroke="black" stroke-width="2.5"
-                    stroke-dasharray="42 16" stroke-linecap="round" fill="none"/>
-            </svg>"#,
-        )
-        .with_animation(
-            "apps-spinner",
-            Animation::new(Duration::from_millis(850)).repeat(),
-            |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
-        );
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(8.))
-        .child(spinner)
-        .child(
-            div()
-                .text_size(px(12.))
-                .opacity(0.65)
-                .child(tr("loading-apps")),
-        )
-}
-
+use crate::ui::components::preferences::{divider, group, setting};
 fn info(control: impl IntoElement, key: &'static str, cx: &Context<Preferences>) -> Div {
     row()
         .gap(px(4.))
         .child(control)
         .child(hint::button(key, |p| &mut p.hint, |_| None, cx))
-}
-
-fn choose<T: Copy + PartialEq + 'static>(
-    choices: &'static [(T, &'static str)],
-    selected: T,
-    apply: impl Fn(&mut Activation, T) + Copy + 'static,
-    window: &Window,
-    cx: &App,
-) {
-    menu::choose_value(
-        choices,
-        selected,
-        move |v, cx| {
-            Activation::edit(cx, |prefs| apply(prefs, v));
-        },
-        window,
-        cx,
-    );
-}
-
-fn divider() -> Div {
-    div().border_t_1().border_color(rgba(0x88888825))
 }
 
 impl Preferences {
@@ -255,6 +129,7 @@ impl Preferences {
             }
         });
         Self {
+            pickers: Default::default(),
             _activation: activation,
             page: Page::Activation,
             archives: None,
@@ -318,7 +193,10 @@ impl Preferences {
             });
         } else if stroke.key == "escape" || (command && stroke.key == "w") {
             self.dismiss(window, cx);
-        } else if self.sheet.is_some() && stroke.key == "enter" {
+        } else if stroke.key == "tab" {
+            form::tab(stroke.modifiers.shift, window, cx);
+            return;
+        } else if self.sheet.is_some() && stroke.key == "enter" && self.focus.is_focused(window) {
             self.sheet = None;
         } else if command && self.sheet.is_none() {
             menu::dispatch_shortcut(&stroke.key, cx);
@@ -330,43 +208,33 @@ impl Preferences {
         cx.notify();
     }
 
-    fn toggle(
+    fn toggle_preference(
         label: &'static str,
         checked: bool,
         update: fn(&mut Activation, bool),
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        Self::switch(label, checked).on_click(cx.listener(move |_, _, _, cx| {
-            Activation::edit(cx, |prefs| update(prefs, !checked));
-            cx.notify();
-        }))
-    }
-
-    fn switch(label: &'static str, checked: bool) -> Stateful<Div> {
-        crate::ui::form::switch(label, checked, crate::ui::form::SwitchStyle::Preference)
-    }
-
-    fn group(dark: bool) -> Div {
-        div()
-            .bg(rgb(if dark { 0x353538 } else { 0xf2f2f3 }))
-            .rounded(px(12.))
-            .px(px(10.))
-            .mb(px(10.))
+    ) -> form::Control {
+        form::switch(label, checked, form::SwitchStyle::Preference).on_click(cx.listener(
+            move |_, _, _, cx| {
+                Activation::edit(cx, |prefs| update(prefs, !checked));
+                cx.notify();
+            },
+        ))
     }
 
     fn activation(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = cx.global::<Activation>();
-        let group = || Self::group(dark);
+        let group = || group(dark);
         let options = |picker| divider().child(row().justify_end().h(px(42.)).child(picker));
         let shake = group()
             .child(setting(
                 CURSOR,
                 "shake",
                 Some("shake-help"),
-                Self::toggle("shake", prefs.shake, |p, v| p.shake = v, cx),
+                Self::toggle_preference("shake", prefs.shake, |p, v| p.shake = v, cx),
             ))
             .when(prefs.shake, |s| {
-                s.child(options(picker(
+                s.child(options(self.preference(
                     "sensitivity",
                     prefs.sensitivity,
                     &[
@@ -382,10 +250,10 @@ impl Preferences {
                 SHIFT,
                 "modifier",
                 Some("modifier-help"),
-                Self::toggle("modifier", prefs.hold, |p, v| p.hold = v, cx),
+                Self::toggle_preference("modifier", prefs.hold, |p, v| p.hold = v, cx),
             ))
             .when(prefs.hold, |s| {
-                s.child(options(picker(
+                s.child(options(self.preference(
                     "modifier-key",
                     prefs.modifier,
                     &[
@@ -408,7 +276,7 @@ impl Preferences {
                 cx.notify();
             })),
         ));
-        let position = picker(
+        let position = self.preference(
             "position",
             prefs.position,
             &[
@@ -421,7 +289,7 @@ impl Preferences {
             ],
             |p, v| p.position = v,
         );
-        let clipboard = picker(
+        let clipboard = self.preference(
             "clipboard-target",
             prefs.clipboard,
             &[
@@ -592,7 +460,7 @@ impl Preferences {
             .border_color(rgba(0x88888840))
             .rounded(px(10.))
             .p(px(8.))
-            .when(rows.is_none(), |s| s.child(loading_apps()))
+            .when(rows.is_none(), |s| s.child(form::loading("loading-apps")))
             .children(rows.unwrap_or_default().iter().enumerate().map(|(i, app)| {
                 let id = app.id.clone();
                 let name = app.name.clone();
@@ -718,19 +586,14 @@ impl Preferences {
                     .children(rows),
             )
             .when(error, |s| {
-                s.child(
-                    div()
-                        .mt(px(8.))
-                        .text_color(rgb(0xe35448))
-                        .child(tr("shortcut-error")),
-                )
+                s.child(form::validation(tr("shortcut-error")).mt(px(8.)))
             })
     }
 
-    fn modal(sheet: &Sheet, background: u32, cx: &Context<Self>) -> Div {
+    fn modal(&self, sheet: &Sheet, background: u32, cx: &Context<Self>) -> Div {
         let dark = background != 0xffffff;
         let (width, content) = match sheet {
-            Sheet::Actions => (500., Self::actions(dark, cx)),
+            Sheet::Actions => (500., self.actions(dark, cx)),
             Sheet::Advanced => (500., Self::advanced(dark, cx)),
             Sheet::Data => (460., Self::data(dark, cx)),
             Sheet::About(about) => (400., div().h(px(520.)).child(about.clone())),
@@ -757,19 +620,8 @@ impl Preferences {
             })
             .when(matches!(sheet, Sheet::Ignored(_)), |s| {
                 s.child(
-                    target("add-app")
-                        .aria_label(tr("add-app"))
-                        .h(px(24.))
-                        .w(px(38.))
-                        .rounded_full()
-                        .cursor_pointer()
-                        .bg(rgba(0x88888828))
-                        .hover(|s| s.bg(rgba(0x88888848)))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(18.))
-                        .child("+")
+                    pill("add-app", "+")
+                        .accessible_label("add-app")
                         .on_click(cx.listener(|this, _, window, cx| this.add_app(window, cx))),
                 )
             })
@@ -792,19 +644,7 @@ impl Preferences {
             })
             .child(div().flex_1())
             .child(
-                target("done")
-                    .aria_label(tr("done"))
-                    .cursor_pointer()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(rgb(0x087aff))
-                    .hover(|s| s.bg(rgb(0x006be3)))
-                    .text_color(rgb(0xffffff))
-                    .h(px(24.))
-                    .px(px(13.))
-                    .child(tr("done"))
+                form::button("done", "done", form::ButtonStyle::Primary)
                     .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
             );
         div()
@@ -831,16 +671,14 @@ impl Preferences {
 
 impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
+        let dark = form::dark(window);
         let (background, text) = if dark {
             (0x252527, 0xf6f6f7)
         } else {
             (0xffffff, 0x262628)
         };
-        row()
+        self.pickers
+            .scope(row())
             .size_full()
             .relative()
             .track_focus(&self.focus)
@@ -852,7 +690,7 @@ impl Render for Preferences {
             .child(self.sidebar(window.is_window_active(), cx))
             .child(self.content(dark, cx))
             .when_some(self.sheet.as_ref(), |s, sheet| {
-                s.child(Self::modal(sheet, background, cx))
+                s.child(self.modal(sheet, background, cx))
             })
     }
 }

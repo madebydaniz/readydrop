@@ -61,7 +61,6 @@ impl Interaction {
         self.submenu.get(key).copied().unwrap_or(matches!(
             key,
             "arc-create"
-                | "arc-shelf"
                 | "review"
                 | "copy-paths"
                 | "menu-text"

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{ShelfWindow, app::recovery, shelf::Source};
 
-use crate::ui::input::{Editor, FieldKey, Fields, TextForm};
+use crate::ui::components::input::{Editor, FieldKey, Fields, TextForm};
 use gpui::{
     Bounds, Context, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
@@ -74,19 +74,9 @@ impl ShowIn {
         cx: &mut Context<ShelfWindow>,
     ) {
         match self {
-            #[cfg(target_os = "macos")]
-            Self::FileManager => crate::macos::interaction::reveal(vec![output], cx),
-            #[cfg(not(target_os = "macos"))]
-            Self::FileManager => cx.defer(move |cx| cx.reveal_path(&output)),
+            Self::FileManager => ShelfWindow::show_files(vec![output], cx),
             Self::Current => view.collect(&[output], window, cx),
-            Self::New => cx.defer(move |cx| {
-                crate::open_window(
-                    cx,
-                    None,
-                    Some(gpui::ExternalPaths([output].into_iter().collect())),
-                    false,
-                )
-            }),
+            Self::New => ShelfWindow::show_new(vec![output], cx),
         }
     }
 }

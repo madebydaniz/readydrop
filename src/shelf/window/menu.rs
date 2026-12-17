@@ -6,6 +6,7 @@ pub(crate) struct MenuState<'a> {
     pub expanded: bool,
     pub nonempty: bool,
     pub has_files: bool,
+    pub has_video: bool,
     pub sort: Sort,
     pub settings: &'a Settings,
 }
@@ -17,6 +18,7 @@ impl ShelfWindow {
             can_transfer: self.can_transfer(),
             expanded: self.expanded,
             nonempty: !self.shelf.items.is_empty(),
+            has_video: self.has_video(),
             has_files: self.shelf.available_files().next().is_some(),
             sort: self.shelf.sort,
             settings: &self.settings,

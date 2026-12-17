@@ -89,17 +89,23 @@ fn bundle((tag, source): Catalog) -> Bundle {
         "en" => concat!(
             include_str!("../locales/archives.en.ftl"),
             "\n",
-            include_str!("../locales/menu.en.ftl")
+            include_str!("../locales/menu.en.ftl"),
+            "\n",
+            include_str!("../locales/flow.en.ftl")
         ),
         "de" => concat!(
             include_str!("../locales/archives.de.ftl"),
             "\n",
-            include_str!("../locales/menu.de.ftl")
+            include_str!("../locales/menu.de.ftl"),
+            "\n",
+            include_str!("../locales/flow.de.ftl")
         ),
         "fa" => concat!(
             include_str!("../locales/archives.fa.ftl"),
             "\n",
-            include_str!("../locales/menu.fa.ftl")
+            include_str!("../locales/menu.fa.ftl"),
+            "\n",
+            include_str!("../locales/flow.fa.ftl")
         ),
         _ => return bundle,
     };
@@ -241,7 +247,9 @@ mod tests {
             for key in keys(concat!(
                 include_str!("../locales/archives.en.ftl"),
                 "\n",
-                include_str!("../locales/menu.en.ftl")
+                include_str!("../locales/menu.en.ftl"),
+                "\n",
+                include_str!("../locales/flow.en.ftl")
             )) {
                 let mut args = FluentArgs::new();
                 args.set("count", 3);

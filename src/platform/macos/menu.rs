@@ -1,3 +1,4 @@
+use crate::ui::components::picker::choice_label;
 mod shelf;
 pub(crate) use shelf::{copy_files, popup};
 
@@ -36,6 +37,35 @@ define_class!(
     }
 );
 
+fn tool_symbols(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "video-convert" => ("arrow.triangle.2.circlepath", "film"),
+        "video-compress" => ("rectangle.compress.vertical", "film"),
+        "video-fit" => ("scalemass", "film"),
+        "video-crop" => ("crop", "film"),
+        "video-resize" => ("arrow.up.left.and.arrow.down.right", "film"),
+        "video-watermark" => ("textformat", "film"),
+        "video-strip" => ("tag.slash", "tag"),
+        "video-speed" => ("speedometer", "film"),
+        "video-mute" => ("speaker.slash", "film"),
+        "video-gif" => ("livephoto", "film"),
+        "video-sdr" => ("sun.max", "film"),
+        "flow-resize" => (
+            "arrow.down.right.and.arrow.up.left",
+            "arrow.up.left.and.arrow.down.right",
+        ),
+        "flow-convert" => ("arrow.2.squarepath", "arrow.triangle.2.circlepath"),
+        "flow-compress" => ("rectangle.compress.vertical", "arrow.down.to.line"),
+        "flow-strip" => ("tag.slash.fill", "tag"),
+        "flow-images" => ("doc.badge.plus", "doc"),
+        "flow-merge" => ("arrow.merge", "arrow.triangle.merge"),
+        "flow-combine" => ("photo.on.rectangle.angled", "photo.on.rectangle"),
+        "flow-extract" => ("text.viewfinder", "doc.text.magnifyingglass"),
+        "flow-optimize" => ("doc.badge.gearshape", "wand.and.stars"),
+        _ => return None,
+    })
+}
+
 fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     if key == "new-shelf" {
         return Some(status_icon());
@@ -60,7 +90,14 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     if !objc2::available!(macos = 11.0) {
         return None;
     }
+    let system_image = |name: &str| {
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None)
+    };
+    if let Some((symbol, fallback)) = tool_symbols(key) {
+        return system_image(symbol).or_else(|| system_image(fallback));
+    }
     let symbol = match key {
+        "flow-library" => "square.stack",
         "about" => "info.circle",
         "app-settings" => "gearshape",
         "quit" => "power",
@@ -88,7 +125,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "menu-text" => "doc.text",
         "menu-info" => "info.circle.fill",
         "menu-trash" => "trash",
-        "arc-create" | "arc-shelf" => "archivebox",
+        "arc-create" => "archivebox",
         "date-added" => "calendar",
         "name-az" => "arrow.up",
         "name-za" => "arrow.down",
@@ -96,7 +133,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "largest" => "chart.bar",
         _ => return None,
     };
-    NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None)
+    system_image(symbol)
 }
 
 fn set_menu_image(item: &NSMenuItem, image: Option<&NSImage>) {
@@ -122,17 +159,6 @@ fn direction() -> NSUserInterfaceLayoutDirection {
         NSUserInterfaceLayoutDirection::RightToLeft
     } else {
         NSUserInterfaceLayoutDirection::LeftToRight
-    }
-}
-
-pub(crate) fn choice_label(label: &str) -> String {
-    match label {
-        "quick-look" => "Quick Look".into(),
-        name if name.starts_with('@') => name[1..].into(),
-        "shift" => "Shift".into(),
-        "command" => "Command".into(),
-        "control" => "Control".into(),
-        _ => tr(label),
     }
 }
 
@@ -553,13 +579,11 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     choices: &'static [(T, &'static str)],
     selected: T,
     apply: impl Fn(T, &mut App) + Clone + 'static,
+    anchor: gpui::Point<Pixels>,
     window: &Window,
     cx: &App,
-) {
-    let Some(view) = super::view(window) else {
-        return;
-    };
-    let view = view.retain();
+) -> Option<Dismissal> {
+    let view = super::view(window)?.retain();
     let app = window.to_async(cx);
     let labels = choices.iter().map(|(_, key)| *key);
     let (menu, target) = menu(view.mtm(), MenuKind::Settings, labels, move |index| {
@@ -580,7 +604,7 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     if let Some(item) = &current {
         item.setState(1);
     }
-    show_popup(view, menu, target, window.mouse_position(), current, cx);
+    Some(show_popup(view, menu, target, anchor, current, cx))
 }
 
 pub(crate) struct Dismissal(Rc<Cell<f64>>);
@@ -668,6 +692,19 @@ mod tests {
     }
 
     #[test]
+    fn native_media_tools_have_distinct_symbols() {
+        let mut names = std::collections::HashSet::new();
+        for tool in crate::flow::Tool::GROUPS.into_iter().flatten() {
+            let key = tool.label();
+            let (symbol, fallback) = super::tool_symbols(key).unwrap();
+            assert!(names.insert(symbol) && names.insert(fallback), "{key}");
+            if objc2::available!(macos = 11.0) {
+                assert!(super::menu_symbol(key).is_some(), "{key}");
+            }
+        }
+    }
+
+    #[test]
     fn native_menu_actions_have_symbols() {
         if objc2::available!(macos = 11.0) {
             let actions = crate::shelf::window::menu::file_menu()
@@ -690,6 +727,7 @@ mod tests {
                 "menu-copy-to",
                 "menu-move-to",
                 "menu-all",
+                "flow-library",
                 "menu-customize",
                 "menu-rename",
                 "menu-rename-files",

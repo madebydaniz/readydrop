@@ -37,6 +37,20 @@ pub(crate) fn open_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
 ) {
+    build_window(cx, saved, files, during_drag, None)
+}
+
+pub(crate) fn open_results(cx: &mut App, id: uuid::Uuid, paths: Vec<std::path::PathBuf>) {
+    build_window(cx, None, None, false, Some((id, paths)))
+}
+
+fn build_window(
+    cx: &mut App,
+    saved: Option<crate::history::SavedShelf>,
+    files: Option<ExternalPaths>,
+    during_drag: bool,
+    results: Option<(uuid::Uuid, Vec<std::path::PathBuf>)>,
+) {
     let size = panel_size(false);
     let count = cx
         .windows()
@@ -96,6 +110,10 @@ pub(crate) fn open_window(
             if let Some(files) = files {
                 view.collect(files.paths(), window, cx);
             }
+            if let Some((id, paths)) = results {
+                view.history_id = id;
+                view.collect_results(&paths, &paths, window, cx);
+            }
             view
         })
     })
@@ -137,6 +155,8 @@ pub fn run() -> io::Result<()> {
     });
     app.run(move |cx| {
         archive::install(cx, dir.join("archives.json"));
+        crate::flow::ui::install(cx, dir.join("flows.json"));
+        crate::flow::video::auto::install(cx);
         recovery::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]
         commands::install(cx);

@@ -173,7 +173,6 @@ impl Builder {
             place(ShelfAction::Archive, "arc-create");
             place(ShelfAction::CopyPaths, "copy-paths");
         }
-        place(ShelfAction::ArchiveSettings, "arc-shelf");
         if can_transfer {
             place(ShelfAction::Trash, "menu-trash");
         }
@@ -187,20 +186,15 @@ impl Builder {
         if has_files && !nested_text {
             self.item(menu, "menu-text", copy_text);
         }
-        if nested_text || !nested.is_empty() {
+        let groups = ShelfAction::all_actions(nonempty, shelf.has_video, nested_text, nested);
+        if !groups.is_empty() {
             let all = self.submenu(menu, "menu-all");
-            if nested_text {
-                self.heading(&all, "menu-text-actions");
-                self.item(&all, "menu-text", copy_text);
-            }
-            if !nested.is_empty() && available {
-                if nested_text {
-                    separator(&all);
+            for group in groups {
+                separator(&all);
+                self.heading(&all, group.title);
+                for (action, key) in group.items {
+                    self.item(&all, key, Some(Command::Shelf(action)));
                 }
-                self.heading(&all, "menu-general");
-            }
-            for (action, key) in nested {
-                self.item(&all, key, Some(Command::Shelf(action)));
             }
         }
         separator(menu);
@@ -257,6 +251,7 @@ pub(crate) fn popup<V: 'static>(
             shelf,
             Interaction::get(cx).unwrap_or(&Interaction::default()),
         ),
+        ShelfMenu::AllActions => return None,
         ShelfMenu::Sort => builder.sort_menu(&menu, shelf.sort),
     }
     let offset = px(menu.size().width as f32 / 2. - 16.);
