@@ -228,7 +228,8 @@ impl Runtime {
             ),
         ] {
             let works = |name: &&&str| {
-                list.split_whitespace().any(|e| e == **name) && rt.try_encoder(codec, name)
+                list.split_whitespace().any(|e| e == **name)
+                    && rt.try_encoder(codec, name, hw.contains(name))
             };
             if let Some(&software) = software.iter().find(works) {
                 let hardware = hw.iter().find(works).copied();
@@ -241,7 +242,7 @@ impl Runtime {
         }
         Ok(rt)
     }
-    fn try_encoder(&self, codec: Codec, name: &str) -> bool {
+    fn try_encoder(&self, codec: Codec, name: &str, hardware: bool) -> bool {
         let Ok(d) = tempfile::tempdir() else {
             return false;
         };
@@ -251,20 +252,25 @@ impl Runtime {
             "-f",
             "lavfi",
             "-i",
-            "color=size=320x240:rate=25",
-            "-frames:v",
-            "1",
-            "-c:v",
-            name,
-            "-threads",
-            "2",
-        ])
-        .arg(&file);
+            "color=size=320x240:rate=25:d=0.16",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=0.16",
+            "-c:a",
+            if codec.output() == Container::Mp4 {
+                "aac"
+            } else {
+                "libopus"
+            },
+        ]);
+        engine::rate(&mut cmd, name, &Step::new(Tool::Convert), hardware, None);
+        cmd.args(["-pix_fmt", "yuv420p"]).arg(&file);
         let p = Progress::default();
         run(&mut cmd, &p, true, 12).is_ok()
             && self
                 .probe(&file, &p)
-                .is_ok_and(|i| i.codec() == Some(codec))
+                .is_ok_and(|i| i.codec() == Some(codec) && i.count("audio") == 1)
     }
     pub fn has(&self, filter: &str) -> bool {
         self.filters

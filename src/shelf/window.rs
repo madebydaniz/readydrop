@@ -345,7 +345,11 @@ impl ShelfWindow {
         self.popup = None;
         self.dismiss_editor(window, cx);
         let before = self.shelf.items.len();
+        let incoming = crate::flow::video::auto::incoming(paths, &self.shelf, cx);
         let skipped = self.shelf.add(paths);
+        if !incoming.is_empty() {
+            crate::flow::video::auto::collect(incoming, cx);
+        }
         if self.shelf.items.len() != before {
             self.refresh_title(window, cx);
             self.watch_files(window, cx);

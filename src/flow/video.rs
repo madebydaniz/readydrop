@@ -8,7 +8,16 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
 };
+pub(crate) mod auto;
+mod batch;
 mod engine;
+pub(crate) mod ui;
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct Library {
+    presets: BTreeMap<String, Vec<Step>>,
+    shelf: Option<String>,
+    folder: Option<(String, PathBuf)>,
+}
 mod overlay;
 mod runtime;
 mod tags;
@@ -190,6 +199,8 @@ struct Progress {
     duration: Arc<AtomicU64>,
     item: Arc<AtomicU64>,
     attempt: Arc<AtomicU64>,
+    sample: bool,
+    stage: Arc<AtomicU64>,
 }
 impl Progress {
     fn check(&self) -> Result<()> {
@@ -203,7 +214,7 @@ impl Progress {
         self.cancel.store(true, Relaxed)
     }
 }
-fn is_video(p: &Path) -> bool {
+pub(crate) fn is_video(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
         matches!(
             e.to_ascii_lowercase().as_str(),
@@ -213,4 +224,17 @@ fn is_video(p: &Path) -> bool {
 }
 fn io(e: std::io::Error) -> String {
     e.to_string()
+}
+impl Library {
+    pub(super) fn valid(&self) -> bool {
+        self.presets.values().all(|s| batch::validate(s).is_ok())
+            && self
+                .shelf
+                .as_ref()
+                .is_none_or(|k| self.presets.contains_key(k))
+            && self
+                .folder
+                .as_ref()
+                .is_none_or(|(k, p)| p.is_absolute() && self.presets.contains_key(k))
+    }
 }

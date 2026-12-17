@@ -9,6 +9,7 @@ pub(crate) enum ShelfAction {
     Trash,
     RenameFiles,
     Flow(Option<Tool>),
+    Video(crate::flow::video::Tool),
     Archive,
     #[cfg(not(target_os = "macos"))]
     AppSettings,
@@ -32,6 +33,7 @@ pub(crate) struct ActionGroup {
 impl ShelfAction {
     pub(crate) fn all_actions(
         nonempty: bool,
+        has_video: bool,
         nested_text: bool,
         mut general: Vec<(Self, &'static str)>,
     ) -> Vec<ActionGroup> {
@@ -46,6 +48,15 @@ impl ShelfAction {
                     items: tools
                         .into_iter()
                         .map(|tool| (Self::Flow(Some(tool)), tool.label()))
+                        .collect(),
+                });
+            }
+            if has_video {
+                groups.push(ActionGroup {
+                    title: "video-tools",
+                    items: crate::flow::video::Tool::ALL
+                        .into_iter()
+                        .map(|t| (Self::Video(t), t.label()))
                         .collect(),
                 });
             }
@@ -73,6 +84,22 @@ impl ShelfAction {
 
     pub(crate) fn icon_path(self) -> &'static str {
         match self {
+            Self::Video(t) => {
+                use crate::flow::video::Tool::*;
+                match t {
+                    Convert => "M3 8h17l-5-5M21 16H4l5 5",
+                    Compress => "M12 2v7m-4-4 4 4 4-4M3 12h18M12 22v-7m-4 4 4-4 4 4",
+                    Resize => "M4 10V4h6M4 4l7 7M20 14v6h-6m6 0-7-7",
+                    Crop => "M6 2v16h16M2 6h16v16",
+                    Strip => "M3 3l18 18M6 9v11h10M10 4h8v9",
+                    Watermark => "M4 18h16M6 14h12l-4-6V3h-4v5z",
+                    Speed => "M3 18V9l9-5 9 5v9M12 15l5-6",
+                    Mute => "M3 9h4l5-5v16l-5-5H3zM16 9l6 6M22 9l-6 6",
+                    Gif => "M3 4h18v16H3zM10 8l6 4-6 4z",
+                    Sdr => "M3 12h18M12 3v18M6 6l12 12M6 18 18 6",
+                    Fit => "M4 5h16v14H4zM8 8v4m4-4v2m4-2v4",
+                }
+            }
             Self::Flow(Some(tool)) => match tool {
                 Tool::Resize => "M3 3l7 7M4 10h6V4M21 21l-7-7m6 0h-6v6",
                 Tool::Convert => {
@@ -190,6 +217,7 @@ impl ShelfWindow {
                     }
                 }
             }
+            ShelfAction::Video(t) => crate::flow::video::ui::open(self, Some(t), window, cx),
             ShelfAction::Flow(tool) => crate::flow::ui::open(self, tool, window, cx),
             ShelfAction::Sort(sort) => {
                 #[cfg(target_os = "macos")]
@@ -242,6 +270,12 @@ impl ShelfWindow {
             .collect()
     }
 
+    pub(crate) fn has_video(&self) -> bool {
+        self.shelf
+            .items
+            .iter()
+            .any(|i| crate::flow::video::is_video(&i.path))
+    }
     pub(crate) fn can_transfer(&self) -> bool {
         !self.transferring && self.shelf.batch_items().next().is_some()
     }

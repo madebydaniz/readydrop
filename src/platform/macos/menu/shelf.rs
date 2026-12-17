@@ -186,7 +186,7 @@ impl Builder {
         if has_files && !nested_text {
             self.item(menu, "menu-text", copy_text);
         }
-        let groups = ShelfAction::all_actions(nonempty, nested_text, nested);
+        let groups = ShelfAction::all_actions(nonempty, shelf.has_video, nested_text, nested);
         if !groups.is_empty() {
             let all = self.submenu(menu, "menu-all");
             for group in groups {

@@ -188,7 +188,12 @@ impl Mark {
         let angle = (self.angle as f64).to_radians();
         let ratio = img.height() as f64 / img.width() as f64;
         let (a, b) = (angle.cos().abs(), angle.sin().abs());
-        let scale = (width as f64)
+        let text_scale = if self.logo.is_some() {
+            1.
+        } else {
+            self.points as f64 / 48.
+        };
+        let scale = (width as f64 * text_scale)
             .min((w - 2 * m) as f64 / (a + ratio * b))
             .min((h - 2 * m) as f64 / (b + ratio * a));
         let ow = scale.floor() as u32;

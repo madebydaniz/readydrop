@@ -134,8 +134,7 @@ impl Button {
         self
     }
 
-    #[cfg(any(not(target_os = "macos"), all(test, debug_assertions)))]
-    pub(super) fn radio_choice(mut self, selected: bool) -> Self {
+    pub(crate) fn radio_choice(mut self, selected: bool) -> Self {
         self.element = self
             .element
             .role(gpui::Role::RadioButton)

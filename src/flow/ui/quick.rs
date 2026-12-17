@@ -11,16 +11,7 @@ pub(super) enum Show {
     Manager,
 }
 
-const TAG_LABELS: [&str; 8] = [
-    "tags-location",
-    "tags-time",
-    "tags-device",
-    "tags-author",
-    "tags-description",
-    "tags-keywords",
-    "tags-software",
-    "tags-rights",
-];
+use form::TAG_LABELS;
 
 const AXES: [(Axis, &str); 3] = [
     (Axis::Long, "quick-long"),
@@ -155,20 +146,9 @@ impl Panel {
                 .any(|f| f.alpha && self.step().inputs.contains(&f.key))
     }
     pub(super) fn checklist(&self, cx: &Context<Self>) -> Div {
-        let mut group = section();
-        for (i, key) in TAG_LABELS.into_iter().enumerate() {
-            if i > 0 {
-                group = group.child(divider());
-            }
-            let check = form::checkbox(key, self.step().options.metadata.0[i]).on_click(
-                cx.listener(move |v, _, _, cx| {
-                    v.step_mut().options.metadata.0[i] ^= true;
-                    cx.notify()
-                }),
-            );
-            group = group.child(row().min_h(px(33.)).child(check));
-        }
-        group
+        form::metadata_checklist(self.step().options.metadata.0, cx, |v, i| {
+            v.step_mut().options.metadata.0[i] ^= true
+        })
     }
 
     fn codecs(&self, cx: &Context<Self>, mut group: Div) -> Div {

@@ -234,7 +234,7 @@ impl Model {
             && self.plan.preview().iter().all(Result::is_ok)
     }
 }
-fn number(s: &str) -> String {
+pub(super) fn number(s: &str) -> String {
     s.chars()
         .map(|c| match c {
             '۰'..='۹' => char::from(b'0' + (c as u32 - '۰' as u32) as u8),

@@ -19,14 +19,20 @@ pub(super) fn resize(d: (u32, u32), s: &Step) -> Result<(u32, u32)> {
     if !s.upscale {
         factor = factor.min(1.)
     }
-    let out = (even(w * factor), even(h * factor));
+    if !s.upscale && (d.0 < 2 || d.1 < 2) {
+        return Err(INVALID.into());
+    }
+    let mut out = (even(w * factor), even(h * factor));
+    if !s.upscale {
+        out = (out.0.min(d.0 & !1), out.1.min(d.1 & !1));
+    }
     if out.0 > 8192 || out.1 > 8192 || out.0 * out.1 > 35_000_000 {
         return Err(INVALID.into());
     }
     Ok(out)
 }
 
-fn rate(c: &mut Command, encoder: &str, step: &Step, hw: bool, bitrate: Option<u64>) {
+pub(super) fn rate(c: &mut Command, encoder: &str, step: &Step, hw: bool, bitrate: Option<u64>) {
     let level = match step.effort {
         Effort::Fast => 0,
         Effort::Balanced => 1,
@@ -102,21 +108,12 @@ impl Render<'_> {
         let i = self.info;
         if self.steps.iter().all(|s| s.tool == Tool::Strip) {
             let path = dir.join(format!("{}.{}", uuid::Uuid::new_v4(), i.container.ext()));
-            use std::io::{Read, Write};
-            let mut input = fs::File::open(self.source).map_err(io)?;
-            let mut out = fs::File::create_new(&path).map_err(io)?;
-            let mut buf = vec![0; 256 << 10];
-            self.progress.duration.store(i.bytes, Relaxed);
-            self.progress.micros.store(0, Relaxed);
-            loop {
-                self.progress.check()?;
-                let n = input.read(&mut buf).map_err(io)?;
-                if n == 0 {
-                    break;
-                }
-                out.write_all(&buf[..n]).map_err(io)?;
-                self.progress.micros.fetch_add(n as u64, Relaxed);
-            }
+            copy(
+                self.source,
+                fs::File::create_new(&path).map_err(io)?,
+                i.bytes,
+                self.progress,
+            )?;
             return Ok(Product {
                 path,
                 info: i.clone(),
@@ -135,9 +132,6 @@ impl Render<'_> {
         {
             return self.remux(dir);
         }
-        if step.tool == Tool::Gif && !i.hdr() {
-            return self.gif(dir, step);
-        }
         let sdr = step.tool == Tool::Sdr;
         if i.hdr() != sdr
             || (!sdr
@@ -145,6 +139,9 @@ impl Render<'_> {
                     || i.video().color_primaries == "bt2020"))
         {
             return Err(HDR.into());
+        }
+        if step.tool == Tool::Gif {
+            return self.gif(dir, step);
         }
         let speed = step.tool == Tool::Speed;
         let factor = step.speed as f64 / 100.;
@@ -161,7 +158,7 @@ impl Render<'_> {
             filters.push(tone::filter(dir, i, self.progress)?)
         }
         if speed {
-            filters.push(format!("setpts=(PTS-STARTPTS)/{factor}"))
+            filters.push(format!("setpts=PTS/{factor}"))
         }
         if !matches!(
             i.video().sample_aspect_ratio.as_str(),
@@ -278,12 +275,16 @@ impl Render<'_> {
                     ]);
                 }
                 if speed {
-                    c.args(["-fps_mode", if step.constant { "cfr" } else { "vfr" }]);
+                    if step.constant {
+                        c.args(["-fps_mode", "cfr"]);
+                    } else {
+                        c.args(["-fps_mode", "passthrough", "-enc_time_base:v", "1:60000"]);
+                    }
                     if i.count("audio") > 0 {
                         let tempo = factor.sqrt();
                         c.args([
                             "-af",
-                            &format!("asetpts=PTS-STARTPTS,atempo={tempo},atempo={tempo}"),
+                            &format!("asetpts=PTS-STARTPTS+STARTPTS/{factor},atempo={tempo},atempo={tempo}"),
                         ]);
                     }
                 }
@@ -307,6 +308,9 @@ impl Render<'_> {
                         }
                     }
                 }
+                if self.progress.sample {
+                    c.args(["-t", "1.2"]);
+                }
                 c.arg(&path);
                 self.progress.duration.store(
                     (i.seconds * 1e6 / if speed { factor } else { 1. }) as u64,
@@ -314,6 +318,9 @@ impl Render<'_> {
                 );
                 self.progress.micros.store(0, Relaxed);
                 if let Err(e) = self.rt.encode(&mut c, self.progress) {
+                    if e == CANCEL {
+                        return Err(e);
+                    }
                     last = e;
                     continue;
                 }
@@ -360,8 +367,11 @@ impl Render<'_> {
         let mut cmd = self.rt.command();
         cmd.args(["-threads", "4", "-protocol_whitelist", "file,pipe", "-i"])
             .arg(self.source)
-            .args(args)
-            .arg(&path);
+            .args(args);
+        if self.progress.sample {
+            cmd.args(["-t", "1.2"]);
+        }
+        cmd.arg(&path);
         self.progress
             .duration
             .store((self.info.seconds * 1e6) as u64, Relaxed);
@@ -429,4 +439,22 @@ impl Render<'_> {
             ],
         )
     }
+}
+
+pub(super) fn copy(from: &Path, mut out: fs::File, bytes: u64, p: &Progress) -> Result<()> {
+    use std::io::{Read, Write};
+    let mut input = fs::File::open(from).map_err(io)?;
+    let mut buf = vec![0; 256 << 10];
+    p.duration.store(bytes, Relaxed);
+    p.micros.store(0, Relaxed);
+    loop {
+        p.check()?;
+        let n = input.read(&mut buf).map_err(io)?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(io)?;
+        p.micros.fetch_add(n as u64, Relaxed);
+    }
+    out.sync_all().map_err(io)
 }

@@ -78,7 +78,17 @@ impl Panel {
                 v.edit(0, cx);
             })))
         }
-        body.child(library)
+        body.child(card().child(
+            entry("video-library", tr("video-library")).on_click(cx.listener(|_, _, w, cx| {
+                if let Some(view) = w.root::<ShelfWindow>().flatten() {
+                    view.update(cx, |v, cx| {
+                        v.restore_shelf(w, cx);
+                        crate::flow::video::ui::open(v, None, w, cx);
+                    });
+                }
+            })),
+        ))
+        .child(library)
     }
     fn configure(&self, cx: &Context<Self>) -> Div {
         let mut body = stack();

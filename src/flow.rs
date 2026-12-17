@@ -3,8 +3,7 @@ mod metadata;
 mod plan;
 mod recipes;
 pub(crate) mod ui;
-#[cfg(test)]
-mod video;
+pub(crate) mod video;
 pub(crate) use recipes::Defaults;
 mod pdf;
 use plan::*;

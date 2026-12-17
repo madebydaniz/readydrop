@@ -394,3 +394,32 @@ pub(crate) fn checkbox(key: &'static str, checked: bool) -> Control {
         .child(tr(key));
     Control(content)
 }
+
+pub(crate) const TAG_LABELS: [&str; 8] = [
+    "tags-location",
+    "tags-time",
+    "tags-device",
+    "tags-author",
+    "tags-description",
+    "tags-keywords",
+    "tags-software",
+    "tags-rights",
+];
+pub(crate) fn metadata_checklist<T: 'static>(
+    values: [bool; 8],
+    cx: &Context<T>,
+    toggle: fn(&mut T, usize),
+) -> Div {
+    let mut group = section();
+    for (i, key) in TAG_LABELS.into_iter().enumerate() {
+        if i > 0 {
+            group = group.child(divider())
+        }
+        let check = checkbox(key, values[i]).on_click(cx.listener(move |v, _, _, cx| {
+            toggle(v, i);
+            cx.notify()
+        }));
+        group = group.child(row().min_h(px(33.)).child(check));
+    }
+    group
+}

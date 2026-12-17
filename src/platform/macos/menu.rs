@@ -39,6 +39,17 @@ define_class!(
 
 fn tool_symbols(key: &str) -> Option<(&'static str, &'static str)> {
     Some(match key {
+        "video-convert" => ("arrow.triangle.2.circlepath", "film"),
+        "video-compress" => ("rectangle.compress.vertical", "film"),
+        "video-fit" => ("scalemass", "film"),
+        "video-crop" => ("crop", "film"),
+        "video-resize" => ("arrow.up.left.and.arrow.down.right", "film"),
+        "video-watermark" => ("textformat", "film"),
+        "video-strip" => ("tag.slash", "tag"),
+        "video-speed" => ("speedometer", "film"),
+        "video-mute" => ("speaker.slash", "film"),
+        "video-gif" => ("livephoto", "film"),
+        "video-sdr" => ("sun.max", "film"),
         "flow-resize" => (
             "arrow.down.right.and.arrow.up.left",
             "arrow.up.left.and.arrow.down.right",

@@ -1,5 +1,5 @@
 use super::*;
-fn rt() -> Option<&'static Runtime> {
+pub(super) fn rt() -> Option<&'static Runtime> {
     match Runtime::get() {
         Ok(r) => Some(r),
         Err(e) if std::env::var_os("RD_VIDEO_TEST").is_none() => {
@@ -9,7 +9,7 @@ fn rt() -> Option<&'static Runtime> {
         Err(e) => panic!("{e}"),
     }
 }
-fn fixture(rt: &Runtime, dir: &Path) -> PathBuf {
+pub(super) fn fixture(rt: &Runtime, dir: &Path) -> PathBuf {
     let path = dir.join("sample.mp4");
     let mut c = rt.command();
     c.args([
@@ -76,7 +76,7 @@ fn codecs_and_size() {
     for enc in &rt.encoders {
         let mut s = Step::new(Tool::Convert);
         s.output = enc.codec.into();
-        let r = process(rt, &path, &[s.clone()]).unwrap();
+        let r = process(rt, &path, std::slice::from_ref(&s)).unwrap();
         assert_eq!(r.info.codec(), Some(enc.codec));
         assert_eq!(r.info.count("audio"), 1);
         eprintln!("{:?} via {} -> {} bytes", s.output, r.note, r.info.bytes);
@@ -103,7 +103,7 @@ fn private_tags_and_artwork() {
     let path = fixture(rt, dir.path());
     let original = fs::read(&path).unwrap();
     let s = Step::new(Tool::Strip);
-    let r = process(rt, &path, &[s.clone()]).unwrap();
+    let r = process(rt, &path, std::slice::from_ref(&s)).unwrap();
     eprintln!("removed {}", r.note);
     assert_eq!(r.info.tags["title"], "Demo");
     assert!(!r.info.tags.contains_key("artist") && !r.info.tags.contains_key("location"));
@@ -156,7 +156,7 @@ fn timing_mute_gif_and_cap() {
     for n in [200, 50] {
         s.speed = n;
         s.constant = n == 200;
-        let out = process(rt, &path, &[s.clone()]).unwrap();
+        let out = process(rt, &path, std::slice::from_ref(&s)).unwrap();
         assert_eq!(out.info.count("audio"), 1);
         assert!((out.info.seconds - 200. / n as f64).abs() < 0.18);
         eprintln!("{n}% {:.3}s", out.info.seconds)
@@ -218,4 +218,141 @@ fn hdr_remux_and_explicit_sdr() {
     assert!(process(rt, &dest, &[Step::new(Tool::Resize)]).is_err());
     let out = process(rt, &dest, &[Step::new(Tool::Sdr)]).unwrap();
     assert_eq!(out.info.video().color_transfer, "bt709");
+}
+fn source(path: PathBuf) -> crate::shelf::Source {
+    let s = crate::shelf::Source {
+        path,
+        directory: false,
+        reference: Default::default(),
+    };
+    s.reference.remember(&s.path);
+    s
+}
+#[test]
+fn branches_batch_and_preview() {
+    use Tool::*;
+    let Some(rt) = rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let path = fixture(rt, d.path());
+    let input = source(path.clone());
+    let mut steps = [Resize, Watermark, Strip, Compress].map(Step::new);
+    for (n, s) in steps.iter_mut().enumerate() {
+        s.from = n.checked_sub(1)
+    }
+    steps[0].size = 192;
+    let p = Progress::default();
+    let report = batch::run(
+        rt,
+        vec![input.clone(), source(d.path().join("gone.mp4"))],
+        &steps,
+        &p,
+    );
+    assert!(report[1].error.is_some());
+    assert!(report[0].error.is_none(), "{:?}", report[0].error);
+    let out = &report[0].files[0];
+    assert!(out.note.contains("1–4"));
+    assert!(batch::output(&out.path));
+    assert_eq!(out.after.dims(), (192, 108));
+    assert!(!out.after.tags.contains_key("artist"));
+    let frame = batch::preview(
+        rt,
+        &input,
+        &steps[..2],
+        &Progress {
+            sample: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(frame.path.is_file());
+    assert_eq!(frame.dims, (192, 108));
+    steps[0].keep = true;
+    steps[2].from = Some(0);
+    let second = batch::run(rt, vec![input.clone()], &steps, &p);
+    assert_eq!(second[0].files.len(), 3, "{:?}", second[0].error);
+    assert!(second[0].files.iter().all(|f| f.after.dims() == (192, 108)));
+    let mut preset = Library::default();
+    preset.presets.insert("Example".into(), steps.to_vec());
+    let saved: Library = serde_json::from_slice(&serde_json::to_vec(&preset).unwrap()).unwrap();
+    assert_eq!(saved.presets["Example"], steps);
+    let count = fs::read_dir(d.path()).unwrap().count();
+    p.stop();
+    assert_eq!(
+        batch::run(rt, vec![input], &steps, &p)[0].error.as_deref(),
+        Some(CANCEL)
+    );
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), count);
+}
+#[test]
+fn rejects_bigger_copies_and_preserves_subtitles() {
+    let Some(rt) = rt() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture(rt, dir.path());
+    let p = Progress::default();
+    let mut low = Step::new(Tool::Convert);
+    low.quality = 1;
+    let tiny = process(rt, &path, &[low]).unwrap();
+    let mut high = Step::new(Tool::Compress);
+    high.quality = 100;
+    let count = fs::read_dir(dir.path()).unwrap().count();
+    let r = batch::run(rt, vec![source(tiny.path)], &[high], &p);
+    eprintln!("no gain {:?}", r[0].error);
+    assert!(
+        r[0].error
+            .as_ref()
+            .is_some_and(|s| s.starts_with("video-no-win|"))
+    );
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), count);
+    let subs = dir.path().join("subtitle.srt");
+    fs::write(&subs, "1\n00:00:00,000 --> 00:00:01,000\nHello\n").unwrap();
+    let mix = dir.path().join("tracks.mp4");
+    let mut c = rt.command();
+    c.arg("-i")
+        .arg(&path)
+        .arg("-i")
+        .arg(subs)
+        .args([
+            "-map", "0", "-map", "0:a", "-map", "1", "-c", "copy", "-c:s", "mov_text",
+        ])
+        .arg(&mix);
+    rt.encode(&mut c, &p).unwrap();
+    let result = process(rt, &mix, &[Step::new(Tool::Resize)]).unwrap();
+    assert_eq!(result.info.count("audio"), 2);
+    assert_eq!(result.info.count("subtitle"), 1);
+    let silent = process(rt, &mix, &[Step::new(Tool::Mute)]).unwrap();
+    assert_eq!(silent.info.count("audio"), 0);
+    assert_eq!(silent.info.count("subtitle"), 1);
+    assert!(matches!(process(rt,&mix,&[Step::new(Tool::Speed)]),Err(e) if e==TRACKS));
+    let mut incompatible = Step::new(Tool::Convert);
+    incompatible.output = Codec::Vp9.into();
+    assert!(process(rt, &mix, &[incompatible]).is_err());
+}
+#[test]
+fn stop_a_live_child() {
+    let Some(rt) = rt() else { return };
+    let p = Progress::default();
+    let stop = p.clone();
+    let mut c = rt.command();
+    c.args([
+        "-re",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=320x240:duration=20",
+        "-f",
+        "null",
+        "-",
+    ]);
+    let thread = std::thread::spawn(move || {
+        for _ in 0..100 {
+            if stop.micros.load(Relaxed) > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50))
+        }
+        stop.stop();
+    });
+    assert_eq!(rt.encode(&mut c, &p), Err(CANCEL.into()));
+    thread.join().unwrap();
+    assert!(p.micros.load(Relaxed) > 0);
 }

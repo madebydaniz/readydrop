@@ -374,7 +374,7 @@ fn shelf_tools_are_unique_and_only_in_all_actions() {
                 .all(|(a, k)| !matches!(a, ShelfAction::Flow(_)) && *k != "flow-tools")
         );
     }
-    assert!(ShelfAction::all_actions(false, false, vec![]).is_empty());
+    assert!(ShelfAction::all_actions(false, false, false, vec![]).is_empty());
     for nested in [
         vec![],
         vec![
@@ -382,9 +382,11 @@ fn shelf_tools_are_unique_and_only_in_all_actions() {
             (ShelfAction::Archive, "arc-create"),
         ],
     ] {
-        let groups = ShelfAction::all_actions(true, !nested.is_empty(), nested);
+        let groups = ShelfAction::all_actions(true, true, !nested.is_empty(), nested);
         assert_eq!(groups[0].title, "menu-image-actions");
         assert_eq!(groups[1].title, "menu-pdf-actions");
+        assert_eq!(groups[2].title, "video-tools");
+        assert_eq!(groups[2].items.len(), crate::flow::video::Tool::ALL.len());
         let actions: Vec<_> = groups
             .iter()
             .flat_map(|g| &g.items)
@@ -455,7 +457,7 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
         .map(|f| f.path)
         .collect();
     cx.update(|cx| install(cx, dir.path().join("flows.json")));
-    for (action, _) in ShelfAction::all_actions(true, false, vec![])
+    for (action, _) in ShelfAction::all_actions(true, false, false, vec![])
         .into_iter()
         .flat_map(|group| group.items)
     {

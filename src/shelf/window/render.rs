@@ -135,7 +135,7 @@ impl ShelfWindow {
         match kind {
             ShelfMenu::Sort => rows.extend(ShelfAction::sort_options().map(item)),
             ShelfMenu::AllActions => {
-                for group in ShelfAction::all_actions(true, false, Vec::new()) {
+                for group in ShelfAction::all_actions(true, self.has_video(), false, Vec::new()) {
                     rows.push(
                         div()
                             .px_2()
