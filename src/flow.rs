@@ -1,4 +1,5 @@
 mod job;
+mod metadata;
 mod plan;
 mod recipes;
 pub(crate) mod ui;
@@ -104,6 +105,8 @@ pub(crate) struct Options {
     page: Page,
     fit: Fit,
     margin: u32,
+    #[serde(default)]
+    metadata: metadata::Selection,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -118,6 +121,7 @@ impl Default for Options {
             page: Page::Auto,
             fit: Fit::Contain,
             margin: 0,
+            metadata: Default::default(),
         }
     }
 }

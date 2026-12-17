@@ -170,6 +170,9 @@ fn write(
     .map_err(|_| "flow-encode")
 }
 pub(super) fn process(data: &[u8], op: Tool, o: Options) -> Result<Vec<u8>> {
+    if op == Strip {
+        return metadata::strip(data, o.metadata);
+    }
     let mut p = decode(data)?;
     let mut exif = None;
     if op == Resize {
