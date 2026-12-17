@@ -1,0 +1,168 @@
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    },
+};
+mod engine;
+mod runtime;
+#[cfg(test)]
+mod tests;
+
+use runtime::{Info, Runtime};
+type Result<T> = std::result::Result<T, String>;
+const CANCEL: &str = "video-cancelled";
+const INVALID: &str = "video-invalid";
+const UNAVAILABLE: &str = "video-unavailable";
+const TRACKS: &str = "video-tracks";
+const HDR: &str = "video-hdr-error";
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) enum Tool {
+    Convert,
+    Compress,
+    Resize,
+}
+impl Tool {
+    pub(crate) const ALL: [Self; 3] = [Self::Convert, Self::Compress, Self::Resize];
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Convert => "video-convert",
+            Self::Compress => "video-compress",
+            Self::Resize => "video-resize",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+enum Container {
+    Mp4,
+    Webm,
+    Mov,
+    Mkv,
+    Gif,
+}
+impl Container {
+    fn ext(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Webm => "webm",
+            Self::Mov => "mov",
+            Self::Mkv => "mkv",
+            Self::Gif => "gif",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+enum Codec {
+    H264,
+    Hevc,
+    Vp9,
+    Av1,
+}
+impl Codec {
+    fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "h264",
+            Self::Hevc => "hevc",
+            Self::Vp9 => "vp9",
+            Self::Av1 => "av1",
+        }
+    }
+    fn output(self) -> Container {
+        match self {
+            Self::H264 | Self::Hevc => Container::Mp4,
+            Self::Vp9 | Self::Av1 => Container::Webm,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct Output {
+    container: Container,
+    codec: Codec,
+}
+impl From<Codec> for Output {
+    fn from(codec: Codec) -> Self {
+        Self {
+            container: codec.output(),
+            codec,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Axis {
+    Long,
+    Width,
+    Height,
+    Percent,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Effort {
+    Fast,
+    Balanced,
+    Small,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Step {
+    tool: Tool,
+    output: Output,
+    quality: u8,
+    effort: Effort,
+    hardware: bool,
+    axis: Axis,
+    size: u32,
+    upscale: bool,
+    from: Option<usize>,
+    keep: bool,
+}
+impl Step {
+    fn new(tool: Tool) -> Self {
+        Self {
+            tool,
+            output: Codec::H264.into(),
+            quality: 75,
+            effort: Effort::Balanced,
+            hardware: false,
+            axis: Axis::Long,
+            size: 1280,
+            upscale: false,
+            from: None,
+            keep: false,
+        }
+    }
+}
+#[derive(Default, Clone)]
+struct Progress {
+    cancel: Arc<AtomicBool>,
+    micros: Arc<AtomicU64>,
+    duration: Arc<AtomicU64>,
+    item: Arc<AtomicU64>,
+    attempt: Arc<AtomicU64>,
+}
+impl Progress {
+    fn check(&self) -> Result<()> {
+        if self.cancel.load(Relaxed) {
+            Err(CANCEL.into())
+        } else {
+            Ok(())
+        }
+    }
+    fn stop(&self) {
+        self.cancel.store(true, Relaxed)
+    }
+}
+fn is_video(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "mp4" | "mov" | "m4v" | "webm" | "mkv"
+        )
+    })
+}
+fn io(e: std::io::Error) -> String {
+    e.to_string()
+}
