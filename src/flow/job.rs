@@ -12,17 +12,21 @@ mod delivery;
 pub(super) use delivery::publish_new;
 
 const WRITE: &str = "flow-write";
-const STOP: &str = "flow-stopped";
+pub(super) const STOP: &str = "flow-stopped";
 // Bound concurrent codec allocations across shelves, including input inspection.
 static CODEC: Mutex<()> = Mutex::new(());
+static OCR: Mutex<()> = Mutex::new(());
 #[derive(Default)]
 pub(super) struct Progress {
     pub stage: AtomicUsize,
     pub done: AtomicUsize,
+    pub page: AtomicUsize,
+    pub pages: AtomicUsize,
+    pub file: AtomicUsize,
     pub cancel: AtomicBool,
 }
 impl Progress {
-    fn check(&self) -> Result<()> {
+    pub(super) fn check(&self) -> Result<()> {
         if self.cancel.load(Relaxed) {
             Err(STOP)
         } else {
@@ -67,8 +71,8 @@ impl Delivery {
     fn supports(&self, tool: Tool) -> bool {
         match self {
             Self::InPlace => tool.can_update(),
-            Self::Beside => !tool.document(),
-            Self::Results(dir) => tool.document() && dir.is_absolute(),
+            Self::Beside => !tool.combined(),
+            Self::Results(dir) => tool.combined() && dir.is_absolute(),
             Self::Folder(dir) => dir.is_absolute(),
         }
     }
@@ -88,6 +92,7 @@ pub(super) struct Report {
     pub files: Vec<Published>,
     pub errors: Vec<(usize, String, &'static str)>,
     pub cancelled: bool,
+    pub text: ocr::ResultText,
 }
 
 struct Artifact {
@@ -104,7 +109,11 @@ struct Run<'a> {
 }
 impl Job {
     pub fn run(&self, p: &Progress, previous: &[Published]) -> Report {
+        self.resume(p, previous, ocr::Cache::default())
+    }
+    pub fn resume(&self, p: &Progress, previous: &[Published], cache: ocr::Cache) -> Report {
         let mut report = Report::default();
+        report.text.cache = cache;
         let plan = &self.plan;
         let preview = plan.preview();
         if plan.steps.is_empty() || plan.steps.len() > MAX_STEPS {
@@ -163,13 +172,28 @@ impl Job {
         };
         'steps: for (idx, (step, outputs)) in plan.steps.iter().zip(preview).enumerate() {
             p.stage.store(idx, Relaxed);
+            p.pages.store(0, Relaxed);
             for (i, item) in outputs.unwrap().into_iter().enumerate() {
-                let inputs = if step.tool.document() {
+                let inputs = if step.tool.combined() {
                     &step.inputs[..]
                 } else {
                     &step.inputs[i..=i]
                 };
-                let _guard = CODEC.lock().unwrap_or_else(|e| e.into_inner());
+                let gate = if step.tool == Extract { &OCR } else { &CODEC };
+                let _guard = loop {
+                    use std::sync::TryLockError;
+                    match gate.try_lock() {
+                        Ok(guard) => break guard,
+                        Err(TryLockError::Poisoned(err)) => break err.into_inner(),
+                        Err(TryLockError::WouldBlock) if p.check().is_err() => {
+                            run.report.cancelled = true;
+                            break 'steps;
+                        }
+                        Err(TryLockError::WouldBlock) => {
+                            std::thread::sleep(std::time::Duration::from_millis(20));
+                        }
+                    }
+                };
                 if p.check().is_err() {
                     run.report.cancelled = true;
                     break 'steps;
@@ -178,7 +202,7 @@ impl Job {
                 let cached = previous.iter().find(|f| {
                     f.key == item.key && inputs.iter().all(|k| matches!(k, Input::Shelf(_)))
                 });
-                if run.temp.is_none() && cached.is_some() {
+                if step.tool != Extract && run.temp.is_none() && cached.is_some() {
                     p.done.fetch_add(1, Relaxed);
                     continue;
                 }
@@ -207,6 +231,90 @@ impl Job {
     }
 }
 impl Run<'_> {
+    fn extract(&mut self, idx: usize, step: &Step) -> Result<(Vec<u8>, u64)> {
+        use std::fmt::Write as _;
+        let mut output = String::new();
+        let mut before = 0;
+        let mut found = false;
+        let start_errors = self.report.errors.len();
+        let original_names = self.job.plan.choices(idx);
+        for (i, key) in step.inputs.iter().enumerate() {
+            self.progress.check()?;
+            self.progress.pages.store(0, Relaxed);
+            self.progress.file.store(i + 1, Relaxed);
+            let name = original_names
+                .iter()
+                .find(|f| f.key == *key)
+                .map(|f| f.name.replace(['\r', '\n'], " "))
+                .unwrap_or_default();
+            if i > 0 {
+                output.push('\n');
+            }
+            let _ = writeln!(output, "=== File {}: {} ===", i + 1, name);
+            let open = || {
+                let file = self.ready.get(key).ok_or(MISSING)?;
+                let bytes = file.stamp.checked(&file.path)?;
+                let doc = ocr::Document::open(&bytes, file.kind, step.options.ocr)?;
+                let section = ocr::Section {
+                    step: step.id,
+                    input: *key,
+                    hash: file.stamp.hash,
+                    settings: step.options.ocr,
+                };
+                Ok((doc, section, file.kind.pages(), bytes.len() as u64))
+            };
+            let (mut doc, section, pages, len) = match open() {
+                Ok(v) => v,
+                Err(e) => {
+                    self.report.errors.push((idx, name, e));
+                    output.push_str("[File failed]\n");
+                    continue;
+                }
+            };
+            before += len;
+            self.progress.page.store(0, Relaxed);
+            self.progress.pages.store(pages, Relaxed);
+            for n in 0..pages {
+                self.progress.check()?;
+                self.progress.page.store(n + 1, Relaxed);
+                let _ = writeln!(output, "--- Page {} ---", n + 1);
+                let text = &mut self.report.text;
+                let count = text.native + text.recognized;
+                match text.page(&mut doc, &section, n, self.progress) {
+                    Ok(s) => {
+                        output.push_str(s);
+                        found |= text.native + text.recognized > count;
+                    }
+                    Err(STOP) => return Err(STOP),
+                    Err(e) => {
+                        self.report
+                            .errors
+                            .push((idx, format!("{} · {}", name, n + 1), e));
+                        output.push_str("[Page failed]");
+                    }
+                }
+                output.push('\n');
+            }
+            self.progress.done.fetch_add(1, Relaxed);
+        }
+        let partial = self.report.errors.len() != start_errors;
+        if !found {
+            return Err(if partial {
+                "flow-incomplete"
+            } else if self.report.text.empty > 0 {
+                "ocr-empty"
+            } else {
+                "ocr-blank"
+            });
+        }
+        if idx + 1 == self.job.plan.steps.len() {
+            self.report.text.preview = Some(output.clone());
+        }
+        if partial {
+            return Err("flow-incomplete");
+        }
+        Ok((output.into_bytes(), before))
+    }
     fn make(
         &mut self,
         idx: usize,
@@ -215,6 +323,10 @@ impl Run<'_> {
         out: &Item,
         cached: Option<&Published>,
     ) -> Result<()> {
+        if step.tool == Extract {
+            let (text, before) = self.extract(idx, step)?;
+            return self.store((idx, step), inputs, out, cached, text, before);
+        }
         let mut book = step.tool.document().then(pdf::Book::new);
         let mut data = vec![];
         let mut before = 0;
@@ -252,6 +364,17 @@ impl Run<'_> {
         if let Some(book) = book {
             data = book.finish()?
         }
+        self.store((idx, step), inputs, out, cached, data, before)
+    }
+    fn store(
+        &mut self,
+        (idx, step): (usize, &Step),
+        inputs: &[Input],
+        out: &Item,
+        cached: Option<&Published>,
+        data: Vec<u8>,
+        before: u64,
+    ) -> Result<()> {
         self.progress.check()?;
         if data.len() > 128 << 20 {
             return Err(LIMIT);
@@ -260,7 +383,7 @@ impl Run<'_> {
         let (dir, keep, replace) = match &self.job.destination {
             Destination::Quick(destination) => {
                 let (path, stamp) = self.deliver(destination, step, inputs, out, data)?;
-                let replace = (!step.tool.document()).then_some(inputs[0]);
+                let replace = (!step.tool.combined()).then_some(inputs[0]);
                 let unchanged =
                     replace.is_some_and(|key| self.ready[&key].stamp.hash == stamp.hash);
                 self.report.files.push(Published {
@@ -289,7 +412,7 @@ impl Run<'_> {
                 self.report.files.push(old.clone());
             } else {
                 path = publish_new(tmp, &dir.join(&out.name), || self.progress.check(), WRITE)?;
-                let replace = (replace && self.job.plan.steps.len() == 1 && !step.tool.document())
+                let replace = (replace && self.job.plan.steps.len() == 1 && !step.tool.combined())
                     .then_some(inputs[0]);
                 self.report.files.push(Published {
                     key: out.key,

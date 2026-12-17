@@ -1,5 +1,6 @@
 mod job;
 mod metadata;
+mod ocr;
 mod plan;
 mod recipes;
 pub(crate) mod ui;
@@ -30,6 +31,7 @@ pub(crate) enum Tool {
     Merge,
     Combine,
     Optimize,
+    Extract,
 }
 use Tool::*;
 
@@ -48,10 +50,14 @@ impl Tool {
             Merge => "flow-merge",
             Combine => "flow-combine",
             Optimize => "flow-optimize",
+            Extract => "flow-extract",
         }
     }
     fn document(self) -> bool {
         matches!(self, Images | Merge | Combine)
+    }
+    fn combined(self) -> bool {
+        self.document() || self == Extract
     }
     fn can_update(self) -> bool {
         matches!(self, Resize | Compress | Strip | Optimize)
@@ -59,7 +65,8 @@ impl Tool {
     fn accepts(self, kind: Kind) -> bool {
         match self {
             Merge | Optimize => matches!(kind, Kind::Pdf(_)),
-            Combine => true,
+            Combine => matches!(kind, Kind::Image(..) | Kind::Pdf(_)),
+            Extract => matches!(kind, Kind::Image(..) | Kind::Pdf(_) | Kind::ReadPdf(_)),
             _ => matches!(kind, Kind::Image(..)),
         }
     }
@@ -111,6 +118,8 @@ pub(crate) struct Options {
     margin: u32,
     #[serde(default = "metadata::Selection::legacy_strip")]
     metadata: metadata::Selection,
+    #[serde(default)]
+    ocr: ocr::Settings,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -126,6 +135,7 @@ impl Default for Options {
             fit: Fit::Contain,
             margin: 0,
             metadata: Default::default(),
+            ocr: Default::default(),
         }
     }
 }
@@ -134,18 +144,22 @@ impl Default for Options {
 enum Kind {
     Image(Format, u32, u32),
     Pdf(usize),
+    ReadPdf(usize),
+    Text,
 }
 impl Kind {
     fn pages(self) -> usize {
         match self {
             Self::Image(..) => 1,
-            Self::Pdf(n) => n,
+            Self::Pdf(n) | Self::ReadPdf(n) => n,
+            Self::Text => 0,
         }
     }
     fn ext(self) -> &'static str {
         match self {
             Self::Image(fmt, ..) => fmt.ext(),
-            Self::Pdf(_) => "pdf",
+            Self::Pdf(_) | Self::ReadPdf(_) => "pdf",
+            Self::Text => "txt",
         }
     }
 }

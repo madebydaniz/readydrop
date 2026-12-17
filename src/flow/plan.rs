@@ -153,7 +153,7 @@ impl Original {
         } else {
             Stamp::read(&path, source.reference.identity().as_ref()).and_then(|(stamp, data)| {
                 let kind = if data.starts_with(b"%PDF-") {
-                    inspect(&data)?
+                    pdf::scan(&data)?
                 } else {
                     let picture = pixels::decode(&data)?;
                     alpha = picture.has_alpha();
@@ -189,6 +189,7 @@ impl Step {
             Merge => "Merged",
             Combine => "Document",
             Optimize => "Optimized",
+            Extract => "Extracted Text",
         };
         Self {
             id: Uuid::new_v4(),
@@ -211,6 +212,9 @@ impl Step {
         }
         if self.tool == Strip && self.options.metadata.empty() {
             return Err("quick-select-tags");
+        }
+        if self.tool == Extract && !self.options.ocr.languages.contains(&true) {
+            return Err("ocr-language");
         }
         Input::validate(&self.inputs)?;
         if self.tool == Resize && !(1..=16384).contains(&self.options.limit) {
@@ -250,12 +254,19 @@ impl Step {
                     .ok_or(MISSING)
             })
             .collect::<Result<Vec<_>>>()?;
-        if self.tool.document() {
+        if self.tool.combined() {
             let pages = items.iter().map(|i| i.kind.pages()).sum();
             if pages > 1000 {
                 return Err(LIMIT);
             }
-            return Ok(vec![self.output(None, Kind::Pdf(pages))]);
+            return Ok(vec![self.output(
+                None,
+                if self.tool == Extract {
+                    Kind::Text
+                } else {
+                    Kind::Pdf(pages)
+                },
+            )]);
         }
         let o = self.options;
         items

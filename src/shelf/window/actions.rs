@@ -62,10 +62,17 @@ impl ShelfAction {
             }
             general.insert(0, (Self::Flow(None), "flow-library"));
         }
-        if nested_text {
+        if nested_text || nonempty {
+            let mut items = Vec::new();
+            if nonempty {
+                items.push((Self::Flow(Some(Tool::Extract)), Tool::Extract.label()));
+            }
+            if nested_text {
+                items.push((Self::CopyText, "menu-text"));
+            }
             groups.push(ActionGroup {
                 title: "menu-text-actions",
-                items: vec![(Self::CopyText, "menu-text")],
+                items,
             });
         }
         if !general.is_empty() {
@@ -112,6 +119,7 @@ impl ShelfAction {
                 }
                 Tool::Merge => "M4 21q8-4 8-11V3m-4 4 4-4 4 4M20 21q-8-4-8-11",
                 Tool::Combine => "M7 6V3h14v14h-2M2 9h15v12H2zM2 19l5-5 4 4 2-2 4 4M13 12h.1",
+                Tool::Extract => "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6M7 8h10M7 12h10M7 16h6",
                 Tool::Optimize => "M5 22V2h9l5 5v15zM14 2v6h5M8 12h8m-6-1.5v3M8 17h8m-2-1.5v3",
             },
             Self::Flow(None) => "M4 20l-1-2L15 6l3 3L6 21zM12 9l3 3M5 3v6M2 6h6M19 13v6M16 16h6",

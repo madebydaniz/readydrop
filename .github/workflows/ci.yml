@@ -17,6 +17,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_DEV_DEBUG: 0
   RD_VIDEO_TEST: "1"
+  RD_OCR_TEST: "1"
 
 jobs:
   check:
@@ -63,6 +64,8 @@ jobs:
           }
           Expand-Archive "$sdk.zip" -DestinationPath $sdk
           "READYDROP_WINDOWS_AI_METADATA=$sdk\metadata" >> $env:GITHUB_ENV
+      - name: Prepare offline OCR engines and language data
+        run: node scripts/prepare-ocr.mjs
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - name: Move a disposable file to the system Trash
@@ -94,4 +97,5 @@ jobs:
           Copy-Item Package.appxmanifest "$layout\AppxManifest.xml"
           Copy-Item assets\readydrop.png "$layout\assets"
           Copy-Item target\debug\readydrop.exe $layout
+          Copy-Item -Recurse target\debug\ocr-runtime $layout
           & $pack.FullName pack /d $layout /p "$env:RUNNER_TEMP\ReadyDrop.msix" /o

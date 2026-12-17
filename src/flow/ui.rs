@@ -77,6 +77,7 @@ struct Model {
     task: Option<gpui::Task<()>>,
     picker: Option<gpui::Task<()>>,
     report: Report,
+    preview: Option<gpui::Entity<crate::ui::components::text_preview::TextPreview>>,
     note: Option<&'static str>,
     selected: bool,
 }
@@ -158,6 +159,7 @@ pub(crate) fn open(
                 task: Some(task),
                 picker: None,
                 report: Report::default(),
+                preview: None,
                 note: None,
                 selected,
             },
@@ -188,7 +190,7 @@ impl Model {
     }
     fn needs_folder(&self) -> bool {
         self.save_row()
-            && self.step().tool.document()
+            && self.step().tool.combined()
             && !self.folder.as_ref().is_some_and(|p| p.is_dir())
     }
     fn offer_alternate(&self) -> bool {
@@ -206,7 +208,7 @@ impl Model {
             self.in_place(),
             self.step()
                 .tool
-                .document()
+                .combined()
                 .then_some(self.results.as_path()),
             self.offer_alternate(),
         )
@@ -322,7 +324,12 @@ impl Panel {
         if self.plan.steps.len() >= MAX_STEPS {
             return;
         }
-        let o = self.defaults(cx).get(t);
+        let mut o = self.defaults(cx).get(t);
+        if t == Extract
+            && let Some(languages) = cx.try_global::<Store>().and_then(|s| s.library.languages)
+        {
+            o.ocr.languages = languages;
+        }
         let promote = matches!(self.mode, Mode::Quick(_)) && !self.plan.steps.is_empty();
         if promote {
             self.mode = Mode::Flow
@@ -413,10 +420,27 @@ impl Panel {
             }
             _ => None,
         };
-        let work = cx.background_spawn(async move { job.run(&p, &prior) });
+        let cache = if retry {
+            Some(std::mem::take(&mut self.report.text.cache))
+        } else {
+            None
+        };
+        self.preview = None;
+        let work = cx.background_spawn(async move {
+            if let Some(cache) = cache {
+                job.resume(&p, &prior, cache)
+            } else {
+                job.run(&p, &prior)
+            }
+        });
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
-            let report = work.await;
+            let mut report = work.await;
             let _ = this.update_in(cx, |s, w, cx| {
+                if !report.cancelled {
+                    s.preview = report.text.preview.take().map(|text| {
+                        crate::ui::components::text_preview::TextPreview::new(text, cx)
+                    });
+                }
                 if let Some(view) = w.root::<ShelfWindow>().flatten() {
                     if s.is_quick() {
                         let success = !report.cancelled && report.errors.is_empty();
@@ -430,12 +454,12 @@ impl Panel {
                             });
                         view.update(cx, |v, cx| {
                             s.present(&report.files[previous.min(report.files.len())..], v, w, cx);
-                            if success && !save_failed {
+                            if success && !save_failed && s.step().tool != Extract {
                                 v.notify_result(s.result_text(&report), cx);
                                 v.restore_shelf(w, cx);
                             }
                         });
-                        if success && !save_failed {
+                        if success && !save_failed && s.step().tool != Extract {
                             return;
                         }
                         if save_failed {
@@ -457,6 +481,18 @@ impl Panel {
         }));
     }
     fn result_text(&self, report: &Report) -> String {
+        if self.step().tool == Extract && !report.cancelled {
+            if let [(_, _, reason @ ("ocr-blank" | "ocr-empty"))] = report.errors.as_slice() {
+                return tr(reason);
+            }
+            return tr(
+                if !report.errors.is_empty() || self.scan_errors().next().is_some() {
+                    "ocr-partial"
+                } else {
+                    "ocr-ready"
+                },
+            );
+        }
         let same = report.files.iter().filter(|f| f.unchanged).count();
         let unchanged = if self.step().tool == Optimize {
             "flow-no-win"

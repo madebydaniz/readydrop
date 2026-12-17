@@ -399,7 +399,7 @@ fn shelf_tools_are_unique_and_only_in_all_actions() {
             })
             .collect();
         let tools = [
-            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize,
+            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Extract,
         ];
         let expected: Vec<_> = tools
             .into_iter()
@@ -708,4 +708,67 @@ fn current_shelf_selects_new_pdf_and_keeps_all_inputs(cx: &mut gpui::TestAppCont
         assert_eq!(result.path, d.path().join("Results/Document.pdf"));
         assert_eq!(inspect(&fs::read(&result.path).unwrap()), Ok(Kind::Pdf(5)));
     });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn ocr_quick_preview_copy_and_selected_delivery(cx: &mut gpui::TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr");
+    let paths = ["en.png", "native.pdf", "en.txt"].map(|s| fixtures.join(s));
+    cx.update(|cx| {
+        install(cx, dir.join("flows.json"));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("unchanged".into()));
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&paths);
+            v.perform(ShelfAction::Flow(Some(Extract)), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    w.update(|_, cx| {
+        panel.update(cx, |v, cx| {
+            assert_eq!(v.size(cx).width, px(408.));
+            assert_eq!(v.step().inputs.len(), 2);
+            assert!(v.valid() && !v.save_row());
+            v.show = Show::Manager;
+            assert!(v.save_row() && v.needs_folder() && !v.valid());
+            v.show = Show::New;
+            assert!(v.valid() && !v.save_row());
+            v.show = Show::Current;
+        })
+    });
+    assert!(w.debug_bounds("quick-order").is_some() && w.debug_bounds("flow-add").is_none());
+    form::click(w, "quick-more");
+    assert!(w.debug_bounds("ocr-force").is_some());
+    form::click(w, "quick-apply");
+    let content = w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert!(p.report.errors.is_empty(), "{:?}", p.report.errors);
+        assert!(p.screen == Screen::Done && p.preview.is_some());
+        let shelf = &owner.read(cx).shelf;
+        assert_eq!(shelf.items.len(), 4);
+        assert!(
+            paths
+                .iter()
+                .all(|p| shelf.items.iter().any(|i| i.path == *p))
+        );
+        assert_eq!(shelf.selection_count(), 1);
+        let item = shelf.items.iter().find(|i| i.selected).unwrap();
+        assert!(item.available());
+        assert_eq!(item.path, dir.join("Results/Extracted Text.txt"));
+        let bytes = fs::read_to_string(&item.path).unwrap();
+        assert!(bytes.contains("ReadyDrop") && bytes.contains("native PDF"));
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().unwrap(),
+            "unchanged"
+        );
+        bytes
+    });
+    form::click(w, "ocr-copy");
+    w.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), content));
 }

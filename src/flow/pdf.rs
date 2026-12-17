@@ -14,6 +14,21 @@ fn root(doc: &Document) -> Result<ObjectId> {
         .map_err(|_| INVALID)
 }
 pub(super) fn read(data: &[u8]) -> Result<(Document, usize)> {
+    let (doc, count) = parse(data)?;
+    if doc.catalog().map_err(|_| INVALID)?.has(b"AcroForm") {
+        return Err("flow-form");
+    }
+    Ok((doc, count))
+}
+pub(super) fn scan(data: &[u8]) -> Result<Kind> {
+    let (doc, count) = parse(data)?;
+    Ok(if doc.catalog().map_err(|_| INVALID)?.has(b"AcroForm") {
+        Kind::ReadPdf(count)
+    } else {
+        Kind::Pdf(count)
+    })
+}
+fn parse(data: &[u8]) -> Result<(Document, usize)> {
     let mut options = LoadOptions::with_max_decompressed_size(32 << 20);
     options.strict = true;
     let doc = Document::load_mem_with_options(data, options).map_err(|e| match e {
@@ -57,9 +72,6 @@ pub(super) fn read(data: &[u8]) -> Result<(Document, usize)> {
     }
     if ids.is_empty() || count != ids.len() as i64 {
         return Err(INVALID);
-    }
-    if doc.catalog().map_err(|_| INVALID)?.has(b"AcroForm") {
-        return Err("flow-form");
     }
     Ok((doc, ids.len()))
 }
@@ -105,6 +117,7 @@ impl Book {
             return Err(LIMIT);
         }
         match kind {
+            Kind::ReadPdf(_) | Kind::Text => return Err(UNSUPPORTED),
             Kind::Pdf(_) => {
                 let (mut part, n) = read(data)?;
                 if n != kind.pages() {

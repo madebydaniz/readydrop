@@ -156,6 +156,7 @@ impl Panel {
             Images | Combine => rows(2) + more,
             Merge => rows(1),
             Optimize => 32.,
+            Extract => rows(3) + more,
         };
         form::INLINE_CHROME + settings + 10. + delivery
     }
@@ -183,7 +184,7 @@ impl Panel {
     fn count_label(&self) -> String {
         let step = self.step();
         let n = step.inputs.len();
-        if step.tool == Combine {
+        if matches!(step.tool, Combine | Extract) {
             return format!("{} {n}", tr("flow-inputs"));
         }
         if matches!(step.tool, Merge | Optimize) {
@@ -236,6 +237,42 @@ impl Panel {
         group
     }
 
+    pub(super) fn languages(&self, cx: &Context<Self>) -> Div {
+        let mut list = section().child(form::hint(tr("ocr-languages")));
+        for (i, key) in ["ocr-en", "ocr-de", "ocr-fa"].into_iter().enumerate() {
+            let on = self.step().options.ocr.languages[i];
+            list = list.child(form::check_row(key, tr(key), on).on_click(cx.listener(
+                move |v, _, _, cx| {
+                    let settings = &mut v.step_mut().options.ocr;
+                    settings.languages[i] ^= true;
+                    let languages = settings.languages;
+                    v.note = None;
+                    if languages.contains(&true)
+                        && cx.try_global::<Store>().is_some()
+                        && cx
+                            .global_mut::<Store>()
+                            .update(|l| l.languages = Some(languages))
+                            .is_err()
+                    {
+                        v.note = Some("flow-store-error")
+                    }
+                    cx.notify()
+                },
+            )));
+        }
+        list
+    }
+    pub(super) fn force(&self, cx: &Context<Self>) -> Div {
+        section().child(form::toggle_row(
+            "ocr-force",
+            self.step().options.ocr.force,
+            cx,
+            |v, cx| {
+                v.step_mut().options.ocr.force ^= true;
+                cx.notify()
+            },
+        ))
+    }
     fn essential(&self, cx: &Context<Self>) -> Div {
         let step = self.step();
         let o = step.options;
@@ -304,6 +341,7 @@ impl Panel {
             Compress => group.when(!step.inputs.is_empty(), |r| {
                 r.child(self.codecs(cx, section()))
             }),
+            Extract => group.child(self.languages(cx)),
             Strip => group.child(self.checklist(cx)),
             Optimize => group.child(form::hint(tr("flow-lossless"))),
             _ => unreachable!(),
@@ -322,6 +360,7 @@ impl Panel {
             ))
         };
         Some(match self.step().tool {
+            Extract => self.force(cx),
             Resize => section()
                 .child(form::toggle_row("flow-upscale", o.upscale, cx, |v, cx| {
                     v.step_mut().options.upscale ^= true;
@@ -358,7 +397,7 @@ impl Panel {
     pub(super) fn save_in(&self, cx: &Context<Self>) -> Div {
         save_in(
             self.folder.as_deref(),
-            self.step().tool.document(),
+            self.step().tool.combined(),
             cx,
             |v, _, cx| {
                 v.folder = None;
@@ -383,7 +422,7 @@ impl Panel {
         } else {
             form::subtitle_action(
                 self.count_label(),
-                if tool.document() {
+                if tool.combined() {
                     "quick-order"
                 } else {
                     "quick-change"
@@ -436,6 +475,12 @@ impl Panel {
                 r.child(divider()).child(self.save_in(cx))
             });
         let body = form::stack()
+            .when(tool == Extract, |b| {
+                let skipped = self.scan_errors().count();
+                b.when(skipped > 0, |b| {
+                    b.child(form::hint(format!("{} {skipped}", tr("flow-skipped"))))
+                })
+            })
             .child(self.essential(cx))
             .child(delivery)
             .when_some(self.extra(cx), |b, extra| {

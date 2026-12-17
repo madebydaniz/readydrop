@@ -58,7 +58,8 @@ fn movement(cx: &Context<Panel>, i: usize, n: usize, steps: bool) -> Div {
 pub(super) fn detail(kind: Kind) -> String {
     match kind {
         Kind::Image(_, w, h) => ltr(format!("{w} × {h}")),
-        Kind::Pdf(n) => format!(
+        Kind::Text => "TXT · UTF-8".into(),
+        Kind::Pdf(n) | Kind::ReadPdf(n) => format!(
             "{n} {}",
             tr(if n == 1 { "flow-page" } else { "flow-pages" })
         ),
@@ -143,6 +144,7 @@ impl Model {
                 tr(if o.best { "flow-best" } else { "flow-fast" })
             ),
             Merge | Optimize => tr("flow-pdf"),
+            Extract => tr("flow-extract"),
             Strip => tr("flow-strip"),
         }
     }
@@ -184,6 +186,27 @@ impl Model {
         }
         list
     }
+    pub(super) fn scan_errors(&self) -> impl Iterator<Item = (&Path, &'static str)> {
+        self.plan.files.iter().filter_map(|file| {
+            let reason = *file.info.as_ref().err()?;
+            (!matches!(reason, UNSUPPORTED | "flow-folder"))
+                .then_some((file.path.as_path(), reason))
+        })
+    }
+
+    pub(super) fn scan_warning(path: &Path, reason: &str) -> Div {
+        row()
+            .child(
+                label(ltr(path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()))
+                .truncate(),
+            )
+            .child(error(reason))
+    }
+
     pub(super) fn order(&self, cx: &Context<Panel>) -> Div {
         let s = self.step();
         let choices: HashMap<_, _> = self
@@ -194,7 +217,7 @@ impl Model {
             .collect();
         let mut list = card().child(
             row()
-                .child(heading(tr(if s.tool.document() {
+                .child(heading(tr(if s.tool.combined() {
                     "flow-order"
                 } else {
                     "flow-inputs"
@@ -218,24 +241,8 @@ impl Model {
             excluded
         )));
         if self.active == 0 {
-            for file in &self.plan.files {
-                if let Err(reason) = file.info
-                    && !matches!(reason, UNSUPPORTED | "flow-folder")
-                {
-                    list = list.child(
-                        row()
-                            .child(
-                                label(ltr(file
-                                    .path
-                                    .file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .into_owned()))
-                                .truncate(),
-                            )
-                            .child(error(reason)),
-                    );
-                }
+            for (file, reason) in self.scan_errors() {
+                list = list.child(Self::scan_warning(file, reason));
             }
         }
         for (i, key) in s.inputs.iter().enumerate() {
@@ -384,7 +391,7 @@ impl Model {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .when(self.is_quick() && s.tool.document(), |v| {
+            .when(self.is_quick() && s.tool.combined(), |v| {
                 v.child(self.order(cx))
             })
             .when(!self.is_quick(), |v| v.child(prev))
@@ -477,11 +484,12 @@ impl Panel {
                         })),
                 )
             }
+            Extract => body = body.child(self.languages(cx)),
             Optimize => body = body.child(form::hint(tr("flow-lossless"))),
             Merge => body = body.child(form::hint(tr("flow-merge-note"))),
             Compress => (),
         }
-        if matches!(s.tool, Resize | Images | Combine)
+        if matches!(s.tool, Resize | Images | Combine | Extract)
             || (s.tool == Convert && o.format == Format::Jpeg)
         {
             body = body.child(row().child(action(
@@ -494,6 +502,9 @@ impl Panel {
                     cx.notify()
                 },
             )));
+        }
+        if self.more && s.tool == Extract {
+            body = body.child(self.force(cx));
         }
         if self.more && s.tool == Resize {
             body = body.child(toggle("flow-upscale", o.upscale, cx, |v, cx| {

@@ -1,0 +1,307 @@
+use super::*;
+use job::{Delivery, Destination, Job, Progress};
+use std::fs;
+
+fn scan_source(path: PathBuf) -> Original {
+    Original::scan(crate::shelf::Source {
+        path,
+        directory: false,
+        reference: Default::default(),
+    })
+}
+fn plan(dir: &Path, names: &[&str]) -> Plan {
+    let files = names
+        .iter()
+        .map(|name| {
+            let path = dir.join(name);
+            fs::copy(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/ocr")
+                    .join(name),
+                &path,
+            )
+            .unwrap();
+            scan_source(path)
+        })
+        .collect();
+    Plan {
+        files,
+        steps: vec![],
+    }
+}
+fn quick(dir: &Path, names: &[&str]) -> Job {
+    let mut plan = plan(dir, names);
+    plan.add(Extract, Options::default());
+    Job {
+        plan,
+        destination: Destination::Quick(Delivery::Results(dir.into())),
+    }
+}
+fn run(job: &Job) -> job::Report {
+    let report = job.run(&Progress::default(), &[]);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let text = report.text.preview.as_ref().unwrap();
+    let result = report.files.last().unwrap();
+    assert_eq!(fs::read(&result.path).unwrap(), text.as_bytes());
+    assert_eq!(result.path.extension().unwrap(), "txt");
+    assert!(result.replace.is_none());
+    report
+}
+
+#[test]
+fn ocr_reference_languages_orientation_alpha_and_collision() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    let taken = dir.join("Extracted Text.txt");
+    fs::write(&taken, "Keep me").unwrap();
+    for (name, languages, reference) in [
+        (
+            "en.png",
+            [true, false, false],
+            include_str!("../../../tests/ocr/en.txt"),
+        ),
+        (
+            "de.png",
+            [false, true, false],
+            include_str!("../../../tests/ocr/de.txt"),
+        ),
+        (
+            "fa.png",
+            [true, false, true],
+            include_str!("../../../tests/ocr/fa.txt"),
+        ),
+        (
+            "persian.png",
+            [false, false, true],
+            include_str!("../../../tests/ocr/persian.txt"),
+        ),
+        (
+            "mixed-fa.png",
+            [true, false, true],
+            include_str!("../../../tests/ocr/mixed-fa.txt"),
+        ),
+        (
+            "rotated.jpg",
+            [true, false, false],
+            include_str!("../../../tests/ocr/en.txt"),
+        ),
+        (
+            "alpha.webp",
+            [true, false, false],
+            include_str!("../../../tests/ocr/en.txt"),
+        ),
+    ] {
+        let mut job = quick(dir, &[name]);
+        job.plan.steps[0].options.ocr.languages = languages;
+        let original = fs::read(dir.join(name)).unwrap();
+        let report = run(&job);
+        assert_eq!(report.text.recognized, 1);
+        let text = report.text.preview.unwrap();
+        let body = text.split_once("--- Page 1 ---\n").unwrap().1;
+        println!("OCR {name} {body:?}");
+        if name == "mixed-fa.png" {
+            assert!(
+                body.contains("این یک متن آزمایشی است.")
+                    && body.contains("کتاب‌های فارسی را می‌خوانم.")
+                    && body.contains("۴۵۶")
+                    && body.contains("ReadyDrop")
+                    && body.contains("2026")
+            );
+        } else if name == "fa.png" {
+            assert!(
+                body.contains("کتاب‌های فارسی")
+                    && body.contains("ReadyDrop")
+                    && body.contains("آزمایش متن")
+            );
+            assert!(body.contains("2026") && body.contains("سلام"));
+        } else {
+            assert_eq!(body, reference.replace("\r\n", "\n"));
+        }
+        assert_ne!(report.files[0].path, taken);
+        assert_eq!(fs::read(dir.join(name)).unwrap(), original);
+    }
+    assert_eq!(fs::read_to_string(taken).unwrap(), "Keep me");
+}
+
+#[test]
+fn ocr_pdf_routes_force_and_reordered_shelf() {
+    let d = tempfile::tempdir().unwrap();
+    let mut job = quick(d.path(), &["en.png", "mixed.pdf", "en.txt"]);
+    let step = &mut job.plan.steps[0];
+    assert_eq!(step.inputs.len(), 2);
+    step.inputs.reverse();
+    let report = run(&job);
+    let text = report.text.preview.unwrap();
+    println!("OCR mixed-and-image {text:?}");
+    assert!(text.starts_with("=== File 1: mixed.pdf"));
+    assert!(text.contains("=== File 2: en.png"));
+    assert_eq!(text.matches("Reference header").count(), 1);
+    assert_eq!(text.matches("ReadyDrop reads").count(), 3);
+    assert_eq!(text.matches("native PDF").count(), 1);
+    assert_eq!(
+        (
+            report.text.blank,
+            report.text.native,
+            report.text.recognized
+        ),
+        (1, 1, 3)
+    );
+    let scan = run(&quick(d.path(), &["scan.pdf"]));
+    assert_eq!((scan.text.native, scan.text.recognized), (0, 1));
+    assert!(scan.text.preview.unwrap().contains("ReadyDrop reads"));
+    let mut force = quick(d.path(), &["native.pdf"]);
+    force.plan.steps[0].options.ocr.force = true;
+    let r = run(&force);
+    assert_eq!((r.text.native, r.text.recognized), (0, 1));
+    assert!(r.text.preview.unwrap().contains("native PDF"));
+}
+
+#[test]
+fn ocr_flow_independent_inputs_typed_artifacts_and_old_ids() {
+    let d = tempfile::tempdir().unwrap();
+    for tool in [Resize, Images] {
+        let mut plan = plan(d.path(), &["en.png", "native.pdf"]);
+        plan.add(
+            tool,
+            Options {
+                limit: 700,
+                ..Default::default()
+            },
+        );
+        let first = plan.steps[0].inputs.clone();
+        plan.add(Extract, Options::default());
+        let child = plan.steps[1].inputs[0];
+        assert_eq!(child.producer(), Some(plan.steps[0].id));
+        plan.steps[1].inputs.push(plan.files[1].key);
+        assert_eq!(plan.steps[0].inputs, first);
+        let out = plan.preview()[1].as_ref().unwrap()[0].clone();
+        assert_eq!(out.kind, Kind::Text);
+        for (i, t) in [
+            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Extract,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(t as usize, i);
+            assert!(!t.accepts(out.kind));
+        }
+        let recipe = plan.recipe();
+        plan.load(&recipe);
+        assert!(matches!(plan.steps[1].inputs[1], Input::Slot(None, _)));
+        plan.steps[1].inputs[1] = plan.files[1].key;
+        assert_eq!(plan.preview()[1].as_ref().unwrap()[0].key, out.key);
+        let job = Job {
+            plan,
+            destination: Destination::Flow {
+                dir: d.path().into(),
+                keep: false,
+                replace: false,
+            },
+        };
+        let r = run(&job);
+        assert_eq!(r.files.len(), 1);
+        let text = r.text.preview.unwrap();
+        println!("{tool:?} {text}");
+        assert!(text.contains("ReadyDrop") && text.contains("native PDF"));
+    }
+}
+
+#[test]
+fn ocr_partial_retry_caches_only_successes_and_rechecks_sources() {
+    let d = tempfile::tempdir().unwrap();
+    let mut job = quick(d.path(), &["mixed.pdf"]);
+    let mut cache = Cache {
+        fail_once: Some(1),
+        ..Default::default()
+    };
+    let p = Progress::default();
+    let first = job.resume(&p, &[], cache);
+    assert!(first.files.is_empty() && first.errors.iter().any(|e| e.2 == FAILED));
+    let partial = first.text.preview.unwrap();
+    assert!(partial.contains("Reference header") && partial.contains("[Page failed]"));
+    cache = first.text.cache;
+    assert_eq!(cache.attempts, [0, 1, 2, 3]);
+    let second = job.resume(&p, &[], cache);
+    assert!(second.errors.is_empty());
+    assert_eq!(second.files.len(), 1);
+    let text = second.text.preview.unwrap();
+    assert_eq!(text.matches("Reference header").count(), 1);
+    assert_eq!(text.matches("ReadyDrop reads").count(), 2);
+    assert_eq!(second.text.cache.attempts, [0, 1, 2, 3, 1]);
+    job.plan.steps[0].options.ocr.force = true;
+    let third = job.resume(&p, &[], second.text.cache);
+    assert_eq!(third.text.cache.attempts.len(), 9);
+    fs::write(d.path().join("mixed.pdf"), b"%PDF-1.6 broken").unwrap();
+    let changed = job.resume(&p, &[], third.text.cache);
+    assert!(changed.text.preview.is_none() && changed.errors.iter().any(|e| e.2 == CHANGED));
+}
+
+#[test]
+fn ocr_read_only_forms_locked_bad_files_and_missing_assets() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let mut job = quick(root, &["form.pdf", "locked.pdf"]);
+    assert_eq!(job.plan.files[1].info, Err("flow-locked"));
+    fs::write(root.join("bad.pdf"), b"%PDF-1.6 broken").unwrap();
+    assert_eq!(scan_source(root.join("bad.pdf")).info, Err(INVALID));
+    let kind = job.plan.files[0].info.as_ref().unwrap().1;
+    assert!(matches!(kind, Kind::ReadPdf(1)));
+    assert!(Extract.accepts(kind));
+    for tool in [Merge, Optimize, Combine] {
+        assert!(!tool.accepts(kind));
+    }
+    let bytes = fs::read(root.join("form.pdf")).unwrap();
+    assert_eq!(pdf::optimize(&bytes), Err("flow-form"));
+    job.plan.files.truncate(1);
+    assert_eq!(run(&job).text.native, 1);
+    assert_eq!(pdf::scan(b"%PDF-1.6 broken"), Err(INVALID));
+    assert!(matches!(
+        Document::at(root.into(), &bytes, kind, Settings::default()),
+        Err(RUNTIME)
+    ));
+    fs::write(root.join(binary()), b"").unwrap();
+    assert!(matches!(
+        Document::at(root.into(), &bytes, kind, Settings::default()),
+        Err("ocr-language-missing")
+    ));
+}
+
+#[test]
+fn ocr_blank_and_no_text_are_distinct() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut job = quick(dir.path(), &["en.png"]);
+    let path = dir.path().join("page.png");
+    let mut picture = image::GrayImage::from_pixel(320, 180, image::Luma([255]));
+    for status in ["ocr-blank", "ocr-empty"] {
+        picture.save(&path).unwrap();
+        let file = scan_source(path.clone());
+        job.plan.steps[0].inputs = vec![file.key];
+        job.plan.files = vec![file];
+        let r = job.run(&Progress::default(), &[]);
+        assert_eq!(r.errors[0].2, status);
+        assert!(r.files.is_empty() && r.text.preview.is_none());
+        picture.put_pixel(25, 25, image::Luma([0]));
+    }
+}
+
+#[test]
+fn ocr_cancel_active_process_and_leave_no_output() {
+    let d = tempfile::tempdir().unwrap();
+    let job = quick(d.path(), &["mixed.pdf"]);
+    let p = Progress::default();
+    let report = std::thread::scope(|s| {
+        s.spawn(|| {
+            let now = Instant::now();
+            while p.page.load(std::sync::atomic::Ordering::Relaxed) == 0
+                && now.elapsed() < Duration::from_secs(30)
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        job.run(&p, &[])
+    });
+    assert!(report.cancelled && report.files.is_empty());
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+}

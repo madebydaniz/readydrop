@@ -20,11 +20,15 @@ fn entry(id: impl Into<gpui::ElementId>, title: String) -> Stateful<Div> {
 impl Panel {
     fn tools(&self, cx: &Context<Self>) -> Div {
         let mut body = stack();
-        for (key, tools) in ["flow-photo", "flow-pdf"].into_iter().zip(Tool::GROUPS) {
+        for (key, tools) in [
+            ("flow-photo", &Tool::GROUPS[0][..]),
+            ("flow-pdf", &Tool::GROUPS[1][..]),
+            ("menu-text-actions", &[Extract][..]),
+        ] {
             let mut list = card()
                 .gap(px(1.))
                 .child(row().px(px(9.)).child(heading(tr(key))));
-            for t in tools {
+            for &t in tools {
                 list = list.child(
                     entry(t.label(), tr(t.label()))
                         .debug_selector(move || t.label().into())
@@ -181,7 +185,7 @@ impl Panel {
                 v.keep = !v.keep;
                 cx.notify()
             }))
-        } else if !self.step().tool.document() {
+        } else if !self.step().tool.combined() {
             footer = footer.child(toggle("flow-replace", self.replace, cx, |v, cx| {
                 v.replace = !v.replace;
                 cx.notify()
@@ -274,6 +278,38 @@ impl Panel {
                     }))
                 }),
         );
+        if self.is_quick() && self.step().tool == Extract && self.scan_errors().next().is_some() {
+            let skipped = self.scan_errors().fold(
+                card().child(heading(tr("flow-skipped"))),
+                |list, (path, reason)| list.child(Model::scan_warning(path, reason)),
+            );
+            body = body.child(skipped);
+        }
+        if let Some(preview) = &self.preview {
+            body = body.child(
+                card()
+                    .child(row().child(heading("TXT · UTF-8".into())).child(action(
+                        "ocr-copy",
+                        false,
+                        cx,
+                        |v, _, cx| {
+                            if let Some(preview) = &v.preview {
+                                preview.update(cx, |v, cx| v.copy(true, cx))
+                            }
+                        },
+                    )))
+                    .child(preview.clone()),
+            );
+        }
+        if r.text.blank + r.text.empty > 0 {
+            body = body.child(form::hint(format!(
+                "{} {} · {} {}",
+                tr("ocr-blank"),
+                r.text.blank,
+                tr("ocr-empty"),
+                r.text.empty
+            )))
+        }
         if self.offer_alternate() {
             body = body.child(self.save_in(cx));
         }
@@ -412,6 +448,20 @@ impl Render for Panel {
                         self.plan.steps.len(),
                         tr(s.tool.label())
                     ))))
+                }
+                let pages = self.progress.pages.load(Relaxed);
+                if pages > 0
+                    && let Some(s) = self.plan.steps.get(idx)
+                {
+                    status = status.child(small(format!(
+                        "{} {}/{} · {} {}/{}",
+                        tr("flow-inputs"),
+                        self.progress.file.load(Relaxed),
+                        s.inputs.len(),
+                        tr("flow-page"),
+                        self.progress.page.load(Relaxed),
+                        pages
+                    )));
                 }
                 status.child(small(format!(
                     "{} {}",

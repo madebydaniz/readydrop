@@ -171,6 +171,8 @@ pub(super) struct Library {
     #[serde(default)]
     pub last_pdf_dir: Option<PathBuf>,
     #[serde(default)]
+    pub languages: Option<[bool; 3]>,
+    #[serde(default)]
     pub video: super::video::Library,
     pub defaults: Defaults,
     pub recipes: BTreeMap<String, Recipe>,
