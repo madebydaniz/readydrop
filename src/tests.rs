@@ -131,6 +131,69 @@ fn shelf_actions_clear_only_references(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn expanded_selection_replaces_or_toggles_in_list_and_grid(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["a.txt", "b.txt", "c.txt"].map(|name| dir.path().join(name));
+    for path in &paths {
+        std::fs::write(path, "fixture").unwrap();
+    }
+    for grid in [false, true] {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.simulate_resize(panel_size(true));
+        owner.update(w, |view, cx| {
+            view.shelf.add(&paths);
+            view.shelf.apply_scan(view.shelf.scan()());
+            view.expanded = true;
+            view.grid = grid;
+            cx.notify();
+        });
+        w.run_until_parked();
+        let mut click = |index: usize, keys: Modifiers, selected: &[usize]| {
+            let id = ["shelf-item-0", "shelf-item-1", "shelf-item-2"][index];
+            let center = w.debug_bounds(id).unwrap().center();
+            w.simulate_click(center, keys);
+            w.run_until_parked();
+            owner.read_with(w, |view, _| {
+                assert_eq!(view.shelf.selection_count(), selected.len());
+                let batch = if selected.is_empty() {
+                    &[0, 1, 2][..]
+                } else {
+                    selected
+                };
+                let expected = batch
+                    .iter()
+                    .map(|&i| (paths[i].clone(), false))
+                    .collect::<Vec<_>>();
+                assert_eq!(view.shelf.batch_paths(), expected);
+            });
+        };
+        let plain = Modifiers::default();
+        let shift = Modifiers {
+            shift: true,
+            ..plain
+        };
+        let ctrl = Modifiers {
+            control: true,
+            ..plain
+        };
+        let cmd = Modifiers {
+            platform: true,
+            ..plain
+        };
+        click(1, plain, &[1]);
+        click(0, plain, &[0]);
+        click(0, plain, &[0]);
+        click(2, shift, &[0, 2]);
+        click(0, ctrl, &[2]);
+        click(1, cmd, &[1, 2]);
+        click(0, plain, &[0]);
+        click(0, shift, &[]);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn expanded_sort_button_only_offers_sorting(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let paths = ["z.txt", "a.txt"].map(|name| dir.path().join(name));

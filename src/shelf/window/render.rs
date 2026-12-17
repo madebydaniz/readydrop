@@ -411,6 +411,8 @@ impl ShelfWindow {
         let side = if self.grid { 54. } else { 34. };
         let missing = item.availability == shelf::Availability::Unavailable;
         let row = target(("item", index))
+            .debug_selector(move || format!("shelf-item-{index}"))
+            .aria_selected(item.selected)
             .when(missing, |row| {
                 row.opacity(0.52)
                     .tooltip(|_, cx| cx.new(|_| MissingTooltip).into())
@@ -486,21 +488,21 @@ impl ShelfWindow {
                         }),
                 )
             })
-            .when(item.selected && !self.grid, |s| {
-                s.child(
-                    div()
-                        .text_color(rgb(BLUE))
-                        .child(icon("m5 12 4 4L19 6", 18., BLUE)),
-                )
-            })
-            .on_click(cx.listener(move |this, _event: &gpui::ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 let Some(item) = this.shelf.items.get_mut(index) else {
                     return;
                 };
-                item.selected = !item.selected;
                 #[cfg(target_os = "macos")]
-                if _event.click_count() == 2 && item.available() {
+                if event.click_count() == 2 && item.available() {
                     macos::interaction::file_click(vec![item.path.clone()], cx);
+                }
+                let keys = event.modifiers();
+                if keys.shift || keys.control || keys.platform {
+                    item.selected = !item.selected;
+                } else {
+                    for (i, item) in this.shelf.items.iter_mut().enumerate() {
+                        item.selected = i == index;
+                    }
                 }
                 cx.notify();
             }));
