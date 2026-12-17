@@ -3,10 +3,10 @@ const fs = require('node:fs');
 const [langs, force, page, total, width, height] = process.argv.slice(1);
 const cap = 12_000_000;
 
-function finish(status, text = '') {
+function finish(status, text = '', quality) {
   text = text.replace(/\r\n?/g, '\n').trim();
   if (Buffer.byteLength(text) > 512 * 1024) process.exit(21);
-  fs.writeFileSync(1, JSON.stringify({ status, text }));
+  fs.writeFileSync(1, JSON.stringify({ status, text, quality }));
 }
 
 async function recognize(data, w, h) {
@@ -21,11 +21,28 @@ async function recognize(data, w, h) {
   const buffer = core._malloc(data.length);
   if (!buffer) process.exit(21);
   core.HEAPU8.set(data, buffer);
-  api.SetImage(buffer, w, h, 1, w);
-  api.SetSourceResolution(300);
-  if (api.Recognize(null) !== 0) process.exit(23);
-  const text = api.GetUTF8Text().trim();
-  finish(text ? 'ocr' : 'empty', text);
+  function read() {
+    api.SetImage(buffer, w, h, 1, w);
+    api.SetSourceResolution(300);
+    if (api.Recognize(null) !== 0) process.exit(23);
+    const text = api.GetUTF8Text().trim();
+    if (Buffer.byteLength(text) > 512 * 1024) process.exit(21);
+    return text;
+  }
+  const text = read();
+  if (!text || !langs.split('+').includes('fas') || !+width || data.length > 2_000_000) {
+    return finish(text ? 'ocr' : 'empty', text);
+  }
+  let lines = layout(api, text);
+  const quality = {confidence: api.MeanTextConf(), coverage: coverage(lines, data, w)};
+  if (langs !== 'fas' && lines.some(ambiguous)) {
+    api.End();
+    if (api.Init('/', 'fas', 1) === 0) {
+      const other = layout(api, read());
+      lines = lines.map((line, i) => strongerLine(line, other[i]));
+    }
+  }
+  finish('ocr', lines.map(readingOrder).join('\n'), quality);
 }
 
 function usable(p, text) {

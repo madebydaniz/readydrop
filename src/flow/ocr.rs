@@ -38,6 +38,37 @@ enum Status {
 struct PageText {
     status: Status,
     text: String,
+    quality: Option<Quality>,
+}
+
+#[derive(Deserialize)]
+struct Quality {
+    confidence: u8,
+    coverage: u8,
+}
+impl Quality {
+    fn score(&self) -> u16 {
+        u16::from(self.confidence) + u16::from(self.coverage)
+    }
+}
+impl PageText {
+    fn needs_retry(&self) -> bool {
+        self.status == Status::Empty
+            || self
+                .quality
+                .as_ref()
+                .is_some_and(|q| q.coverage < 90 || q.confidence < 90)
+    }
+    fn improves(&self, first: &Self) -> bool {
+        self.quality.as_ref().is_some_and(|q| {
+            q.confidence >= 55
+                && q.coverage > 0
+                && first
+                    .quality
+                    .as_ref()
+                    .is_none_or(|old| q.score() >= old.score() + 2)
+        })
+    }
 }
 #[derive(Hash, Eq, PartialEq)]
 struct Key {
@@ -156,17 +187,14 @@ impl Document {
         let started = Instant::now();
         let first = self.at_scale(n, force, p, started)?;
         if let Some(gray) = self.scaled.take()
-            && first.status != Status::Blank
-            && first.text.lines().count() < 3
+            && first.needs_retry()
         {
             self.input.set_len(0).map_err(|_| FAILED)?;
             self.input.rewind().map_err(|_| FAILED)?;
             self.input.write_all(&gray).map_err(|_| FAILED)?;
             (self.w, self.h) = gray.dimensions();
             let second = self.at_scale(n, force, p, started)?;
-            if second.text.lines().count() > first.text.lines().count()
-                && second.text.split_whitespace().count() > first.text.split_whitespace().count()
-            {
+            if second.improves(&first) {
                 return Ok(second);
             }
         }
@@ -199,7 +227,11 @@ impl Document {
                 "--max-old-space-size=160",
                 "--wasm-max-mem-pages=6144",
                 "-e",
-                include_str!("ocr/page.cjs"),
+                concat!(
+                    include_str!("ocr/layout.cjs"),
+                    "\n",
+                    include_str!("ocr/page.cjs")
+                ),
                 "--",
                 &self.langs,
                 if force { "1" } else { "0" },

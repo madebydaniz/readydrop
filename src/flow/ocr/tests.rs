@@ -113,7 +113,7 @@ fn ocr_reference_languages_orientation_alpha_and_collision() {
                     && body.contains("ReadyDrop")
                     && body.contains("آزمایش متن")
             );
-            assert!(body.contains("2026") && body.contains("سلام"));
+            assert!(body.contains("ReadyDrop 2026") && body.contains("سلام دنیا"));
         } else {
             assert_eq!(body, reference.replace("\r\n", "\n"));
         }
@@ -121,6 +121,63 @@ fn ocr_reference_languages_orientation_alpha_and_collision() {
         assert_eq!(fs::read(dir.join(name)).unwrap(), original);
     }
     assert_eq!(fs::read_to_string(taken).unwrap(), "Keep me");
+}
+
+#[test]
+fn ocr_scale_choice_requires_evidence_beyond_line_count() {
+    let candidate = |text: &str, confidence, coverage| PageText {
+        status: Status::Ocr,
+        text: text.into(),
+        quality: Some(Quality {
+            confidence,
+            coverage,
+        }),
+    };
+    let missed = candidate("one", 93, 45);
+    let complete = candidate("one\ntwo", 88, 98);
+    assert!(missed.needs_retry() && complete.improves(&missed));
+    assert!(!candidate("one\ntwo\nthree", 48, 100).improves(&missed));
+    assert!(!candidate("one\ntwo\nthree", 88, 98).improves(&complete));
+    assert!(candidate("one\ntwo", 91, 98).improves(&complete));
+    assert!(!candidate("one", 95, 98).needs_retry());
+}
+
+#[test]
+fn ocr_printed_mixed_runs_and_multilingual_controls() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("quality/dev")).unwrap();
+    for (name, languages, reference) in [
+        (
+            "quality/dev/order.png",
+            [true, false, true],
+            include_str!("../../../tests/ocr/quality/dev/order.txt"),
+        ),
+        (
+            "quality/dev/english.png",
+            [true, false, true],
+            include_str!("../../../tests/ocr/quality/dev/english.txt"),
+        ),
+        (
+            "en.png",
+            [true; 3],
+            include_str!("../../../tests/ocr/en.txt"),
+        ),
+        (
+            "de.png",
+            [true; 3],
+            include_str!("../../../tests/ocr/de.txt"),
+        ),
+    ] {
+        let mut job = quick(dir.path(), &[name]);
+        job.plan.steps[0].options.ocr.languages = languages;
+        let text = run(&job).text.preview.unwrap();
+        let body = text.split_once("--- Page 1 ---\n").unwrap().1;
+        assert_eq!(
+            body.replace(['\u{200e}', '\u{200f}'], ""),
+            reference.replace("\r\n", "\n"),
+            "{name}"
+        );
+    }
 }
 
 #[test]
