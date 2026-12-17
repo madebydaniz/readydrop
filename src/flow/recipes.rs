@@ -8,10 +8,53 @@ use tempfile::NamedTempFile;
 
 // A complete ordered group can be rebound automatically. Partial or reordered groups
 // become empty input slots, never an index or a filename from the previous shelf.
-#[derive(Clone, Serialize, Deserialize)]
-enum Rule {
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(super) enum Rule {
     All(Option<Uuid>),
     Pick(Option<Uuid>),
+}
+
+impl Rule {
+    pub fn capture(mut inputs: &[Input], available: &[Input]) -> Vec<Self> {
+        let mut rules = Vec::new();
+        while let Some(first) = inputs.first() {
+            let source = first.producer();
+            let group: Vec<_> = available
+                .iter()
+                .copied()
+                .filter(|key| key.producer() == source)
+                .collect();
+            if !group.is_empty() && inputs.starts_with(&group) {
+                rules.push(Self::All(source));
+                inputs = &inputs[group.len()..];
+            } else {
+                rules.push(Self::Pick(source));
+                inputs = &inputs[1..];
+            }
+        }
+        rules
+    }
+    pub fn bind(rules: &[Self], available: &[Input]) -> Vec<Input> {
+        let mut inputs = vec![];
+        for (slot, &rule) in rules.iter().enumerate() {
+            match rule {
+                Self::Pick(source) => inputs.push(Input::Slot(source, slot)),
+                Self::All(source) => {
+                    let before = inputs.len();
+                    inputs.extend(
+                        available
+                            .iter()
+                            .copied()
+                            .filter(|key| key.producer() == source),
+                    );
+                    if before == inputs.len() {
+                        inputs.push(Input::Slot(source, slot));
+                    }
+                }
+            }
+        }
+        inputs
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Template {
@@ -27,24 +70,13 @@ impl Plan {
     pub fn recipe(&self) -> Recipe {
         let mut templates = vec![];
         for (n, s) in self.steps.iter().enumerate() {
-            let choices = self.choices(n);
-            let mut rules = vec![];
-            let mut rest = s.inputs.as_slice();
-            while let Some(first) = rest.first() {
-                let source = first.producer();
-                let group: Vec<_> = choices
-                    .iter()
-                    .filter(|x| x.key.producer() == source && s.tool.accepts(x.kind))
-                    .map(|x| x.key)
-                    .collect();
-                if !group.is_empty() && rest.starts_with(&group) {
-                    rules.push(Rule::All(source));
-                    rest = &rest[group.len()..]
-                } else {
-                    rules.push(Rule::Pick(source));
-                    rest = &rest[1..]
-                }
-            }
+            let choices: Vec<_> = self
+                .choices(n)
+                .into_iter()
+                .filter(|i| s.tool.accepts(i.kind))
+                .map(|i| i.key)
+                .collect();
+            let rules = Rule::capture(&s.inputs, &choices);
             templates.push(Template {
                 id: s.id,
                 name: s.name.clone(),
@@ -58,25 +90,13 @@ impl Plan {
     pub fn load(&mut self, recipe: &Recipe) {
         self.steps.clear();
         for t in &recipe.0 {
-            let choices = self.choices(self.steps.len());
-            let mut inputs = vec![];
-            for (slot, rule) in t.rules.iter().enumerate() {
-                match *rule {
-                    Rule::Pick(source) => inputs.push(Input::Slot(source, slot)),
-                    Rule::All(source) => {
-                        let before = inputs.len();
-                        inputs.extend(
-                            choices
-                                .iter()
-                                .filter(|i| i.key.producer() == source && t.tool.accepts(i.kind))
-                                .map(|i| i.key),
-                        );
-                        if before == inputs.len() {
-                            inputs.push(Input::Slot(source, slot));
-                        }
-                    }
-                }
-            }
+            let choices: Vec<_> = self
+                .choices(self.steps.len())
+                .into_iter()
+                .filter(|i| t.tool.accepts(i.kind))
+                .map(|i| i.key)
+                .collect();
+            let inputs = Rule::bind(&t.rules, &choices);
             self.steps.push(Step {
                 id: t.id,
                 name: t.name.clone(),

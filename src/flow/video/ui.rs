@@ -1,4 +1,11 @@
-use super::super::recipes::Store;
+use super::super::{
+    recipes::Store,
+    ui::{
+        present::{Publication, Results},
+        quick::{self, Show},
+    },
+};
+use super::adapter::Clip;
 use super::*;
 use crate::{
     ShelfWindow,
@@ -67,9 +74,11 @@ struct Model {
     more: bool,
     rt: Option<&'static Runtime>,
     fields: [Editor; 13],
-    files: Vec<(Source, bool)>,
+    plan: Plan,
+    target: Show,
+    folder: Option<PathBuf>,
+    result_id: Uuid,
     logos: Vec<PathBuf>,
-    steps: Vec<Step>,
     active: usize,
     comparison: (usize, usize),
     note: Option<String>,
@@ -80,6 +89,25 @@ struct Model {
     refresh: Option<gpui::Task<()>>,
     report: Vec<Report>,
 }
+pub(super) fn publications(reports: &[Report], replace: bool) -> Results {
+    let mut results = Results::default();
+    for report in reports {
+        let source = report
+            .source
+            .reference
+            .identity()
+            .filter(|_| replace)
+            .map(|id| (report.source.path.clone(), id));
+        let (prior, new) = report.files.split_at(report.previous);
+        results.prior.extend(prior.iter().map(|f| f.path.clone()));
+        results.files.extend(new.iter().map(|f| Publication {
+            source: source.clone(),
+            path: f.path.clone(),
+            bytes: f.after.bytes,
+        }));
+    }
+    results
+}
 impl Drop for Model {
     fn drop(&mut self) {
         self.progress.stop()
@@ -87,27 +115,27 @@ impl Drop for Model {
 }
 impl Model {
     fn step(&self) -> &Step {
-        &self.steps[self.active]
+        &self.plan.steps[self.active]
     }
     fn change(&mut self) -> &mut Step {
         if self.step().tool != Tool::Crop {
             self.frames.clear();
         }
         self.note = None;
-        &mut self.steps[self.active]
-    }
-    fn inputs(&self) -> Vec<Source> {
-        self.files
-            .iter()
-            .filter(|(_, on)| *on)
-            .map(|(f, _)| f.clone())
-            .collect()
+        &mut self.plan.steps[self.active]
     }
     fn valid(&self) -> bool {
-        self.rt.is_some()
-            && self.files.iter().any(|(_, on)| *on)
-            && batch::validate(&self.steps).is_ok()
-            && !self.pending
+        self.rt.is_some() && self.plan.validate().is_ok() && !self.pending
+    }
+    fn toggle_input(&mut self, key: Input) {
+        let available = self.plan.choices(self.active, self.step().tool);
+        let inputs = &mut self.change().inputs;
+        inputs.retain(|v| available.iter().any(|r| r.key == *v));
+        if let Some(i) = inputs.iter().position(|k| *k == key) {
+            inputs.remove(i);
+        } else {
+            inputs.push(key);
+        }
     }
     fn active_fields(&self) -> Vec<Field> {
         use Field::*;
@@ -166,8 +194,8 @@ pub(crate) fn open(
         .shelf
         .items
         .iter()
-        .filter(|i| is_video(&i.path))
-        .map(|i| (i.source(), !selected || i.selected))
+        .filter(|i| !i.directory && is_video(&i.path))
+        .map(|i| Clip::new(i.source(), !selected || i.selected))
         .collect();
     let logos = view
         .shelf
@@ -184,7 +212,7 @@ pub(crate) fn open(
         .map(|i| i.path.clone())
         .collect();
     ShelfWindow::inline(window, cx, Panel::size, move |w, cx| {
-        let sources: Vec<_> = files.iter().map(|(s, _)| s.clone()).collect();
+        let sources: Vec<_> = files.iter().map(|c| c.source.clone()).collect();
         let task = cx.background_spawn(async move {
             for s in sources {
                 s.reference.remember(&s.path)
@@ -217,9 +245,14 @@ pub(crate) fn open(
                 more: false,
                 rt: None,
                 fields: Default::default(),
-                files,
+                plan: Plan {
+                    files,
+                    steps: vec![],
+                },
+                target: Show::Current,
+                result_id: Uuid::new_v4(),
+                folder: None,
                 logos,
-                steps: vec![],
                 active: 0,
                 comparison: (0, 0),
                 note: None,
@@ -311,13 +344,8 @@ impl Panel {
         if let Some(e) = self.rt.and_then(|r| r.encoders.first()) {
             s.output = e.codec.into()
         }
-        s.from = self
-            .steps
-            .len()
-            .checked_sub(1)
-            .filter(|n| self.steps[*n].tool != Tool::Gif);
-        self.steps.push(s);
-        self.edit(self.steps.len() - 1, cx)
+        self.plan.append(s);
+        self.edit(self.plan.steps.len() - 1, cx)
     }
     fn edit(&mut self, n: usize, cx: &mut Context<Self>) {
         self.active = n;
@@ -354,11 +382,13 @@ impl Panel {
         }
         match self.page {
             Page::Compare => self.show(Page::Results, cx),
-            Page::Select | Page::Save | Page::Results | Page::Tools if !self.steps.is_empty() => {
+            Page::Select | Page::Save | Page::Results | Page::Tools
+                if !self.plan.steps.is_empty() =>
+            {
                 self.edit(self.active, cx)
             }
             Page::Edit if !self.quick => {
-                self.steps.clear();
+                self.plan.steps.clear();
                 self.show(Page::Library, cx)
             }
             Page::Tools => self.show(Page::Library, cx),
@@ -371,7 +401,7 @@ impl Panel {
     }
     fn save(&mut self, cx: &mut Context<Self>) {
         let name = self.fields[Field::Name as usize].trim().to_owned();
-        if name.is_empty() || name.len() > 100 || batch::validate(&self.steps).is_err() {
+        if name.is_empty() || name.len() > 100 || self.plan.validate().is_err() {
             self.note = Some(INVALID.into());
             cx.notify();
             return;
@@ -385,7 +415,7 @@ impl Panel {
         if cx
             .global_mut::<Store>()
             .update(|store| {
-                store.video.presets.insert(name, self.steps.clone());
+                store.video.presets.insert(name, self.plan.recipe());
             })
             .is_err()
         {
@@ -393,55 +423,67 @@ impl Panel {
             cx.notify()
         } else {
             self.quick = false;
-            self.steps.clear();
+            self.plan.steps.clear();
             self.show(Page::Library, cx);
             self.note = Some("flow-saved".into())
         }
     }
-    fn start(&mut self, retry: bool, cx: &mut Context<Self>) {
-        if !self.valid() || self.page == Page::Run {
+    fn choose(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let response = crate::transfer::choose_folder(w, cx, "arc-destination");
+        self.pending = true;
+        cx.spawn(async move |this, cx| {
+            let folder = response.await;
+            let _ = this.update(cx, |v, cx| {
+                v.pending = false;
+                match folder {
+                    Ok(Some(dir)) => v.folder = Some(dir),
+                    Err(e) => v.note = Some(e),
+                    _ => (),
+                }
+                cx.notify()
+            });
+        })
+        .detach()
+    }
+    fn start(&mut self, retry: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.page == Page::Run {
             return;
         }
-        let sources = if retry {
-            let mut retry = vec![];
-            self.report.retain(|r| {
-                if r.error.is_some() {
-                    retry.push(r.source.clone());
-                    false
-                } else {
-                    true
-                }
-            });
-            retry
-        } else {
-            self.report.clear();
-            self.inputs()
+        let (Some(rt), Ok(tasks)) = (self.rt, self.plan.tasks()) else {
+            return;
         };
-        let steps = self.steps.clone();
-        let rt = self.rt.unwrap();
+        let prior = if retry {
+            std::mem::take(&mut self.report)
+        } else {
+            self.result_id = Uuid::new_v4();
+            self.report.clear();
+            vec![]
+        };
+        let delivery = self
+            .target
+            .delivery(self.folder.as_deref(), false, None, false);
         self.progress = Progress::default();
         let p = self.progress.clone();
         self.show(Page::Run, cx);
-        let job = cx.background_spawn(async move { batch::run(rt, sources, &steps, &p) });
-        cx.spawn(async move |this, cx| {
-            let report = job.await;
-            let _ = this.update(cx, |v, cx| {
-                v.report.extend(report);
+        let job = cx.background_spawn(async move { batch::run(rt, tasks, &delivery, &p, prior) });
+        cx.spawn_in(w, async move |this, cx| {
+            let reports = job.await;
+            let _ = this.update_in(cx, |v, w, cx| {
+                if let Some(view) = w.root::<ShelfWindow>().flatten() {
+                    let mut results = publications(&reports, v.quick);
+                    results.new_shelf = Some(v.result_id);
+                    view.update(cx, |owner, cx| results.publish(v.target, owner, w, cx))
+                }
+                v.report = reports;
                 v.show(Page::Results, cx)
             });
         })
         .detach()
     }
     fn preview(&mut self, cx: &mut Context<Self>) {
-        let Some(source) = self.inputs().into_iter().next() else {
-            return;
-        };
-        let s = self.step();
-        let mut chain = self.steps[..=self.active].to_vec();
-        if s.tool == Tool::Crop {
-            chain.truncate(s.from.map_or(0, |n| n + 1))
+        if let Some(sample) = self.plan.sample(self.active) {
+            self.images(vec![sample], cx)
         }
-        self.images(vec![(source, chain)], cx)
     }
     fn images(&mut self, inputs: Vec<(Source, Vec<Step>)>, cx: &mut Context<Self>) {
         if self.pending {
@@ -458,7 +500,7 @@ impl Panel {
             self.frames.clear();
         }
         self.note = None;
-        self.sample = self.steps.clone();
+        self.sample = self.plan.steps.clone();
         cx.notify();
         let ticket = p.cancel.clone();
         let job = cx.background_spawn(async move {
@@ -504,15 +546,15 @@ fn shelf_video_actions_use_inline_panel_and_honor_selection(cx: &mut gpui::TestA
             })
         });
         w.run_until_parked();
-        w.update(|_, cx| {
+        w.update(|window, cx| {
             let panel = owner.read(cx).panel::<Panel>();
             panel.update(cx, |v, cx| {
                 assert!(v.page == Page::Edit && v.quick);
-                assert_eq!(v.steps.len(), 1);
+                assert_eq!(v.plan.steps.len(), 1);
                 assert_eq!(v.step().tool, t);
                 assert_eq!(v.size(cx).width, px(408.));
-                assert_eq!(v.inputs().len(), 1);
-                assert_eq!(v.inputs()[0].path, second);
+                assert_eq!(v.step().inputs.len(), 1);
+                assert_eq!(v.plan.sample(0).unwrap().0.path, second);
                 if matches!(t, Tool::Watermark | Tool::Crop | Tool::Gif) {
                     assert!(!v.frames.is_empty(), "{:?} {:?}", t, v.note)
                 }
@@ -525,7 +567,7 @@ fn shelf_video_actions_use_inline_panel_and_honor_selection(cx: &mut gpui::TestA
                     assert_eq!(v.step().speed, 75);
                 }
                 if t == Tool::Mute {
-                    v.start(false, cx)
+                    v.start(false, window, cx)
                 }
             });
         });
@@ -535,8 +577,119 @@ fn shelf_video_actions_use_inline_panel_and_honor_selection(cx: &mut gpui::TestA
                 let panel = owner.read(cx).panel::<Panel>();
                 let v = panel.read(cx);
                 assert!(v.page == Page::Results);
-                assert_eq!(v.report[0].files[0].after.count("audio"), 0);
+                let file = &v.report[0].files[0];
+                assert_eq!(file.after.count("audio"), 0);
+                let items = &owner.read(cx).shelf.items;
+                assert_eq!(items.len(), 2);
+                assert_eq!(items[0].path, path);
+                assert!(!items[0].selected);
+                assert_eq!(items[1].path, file.path);
+                assert!(items[1].selected && items[1].available());
+                assert!(items[1].source().checked_metadata().is_ok());
+                assert_eq!(fs::read(&second).unwrap(), fs::read(&path).unwrap());
             });
         }
     }
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn video_quick_delivery_picker_and_selected_new_shelf(cx: &mut gpui::TestAppContext) {
+    let Some(rt) = super::tests::rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let path = super::tests::fixture(rt, d.path());
+    let dir = d.path().join("chosen");
+    fs::create_dir(&dir).unwrap();
+    cx.update(|cx| super::super::ui::install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&path));
+            open(v, Some(Tool::Mute), w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    assert!(w.debug_bounds("flow-add").is_none());
+    assert!(w.debug_bounds("arc-destination").is_none());
+    panel.update(w, |v, cx| {
+        v.target = Show::Manager;
+        cx.notify()
+    });
+    w.run_until_parked();
+    assert!(w.debug_bounds("arc-destination").is_some());
+    panel.update(w, |v, cx| {
+        assert!(v.valid());
+        v.folder = Some(dir.clone());
+        let target = v.target.delivery(v.folder.as_deref(), false, None, false);
+        let result = batch::run(
+            rt,
+            v.plan.tasks().unwrap(),
+            &target,
+            &Progress::default(),
+            vec![],
+        );
+        assert!(result[0].files[0].path.starts_with(&dir));
+        v.target = Show::New;
+        cx.notify();
+    });
+    w.run_until_parked();
+    assert!(w.debug_bounds("arc-destination").is_none());
+    w.update(|w, cx| panel.update(cx, |v, cx| v.start(false, w, cx)));
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        let output = &p.report[0].files[0].path;
+        assert_eq!(output.parent(), Some(d.path()));
+        assert_eq!(owner.read(cx).shelf.items[0].path, path);
+        assert!(
+            cx.windows()
+                .into_iter()
+                .filter_map(|h| h.downcast::<ShelfWindow>())
+                .filter_map(|h| h.read(cx).ok())
+                .any(|v| v.history_id == p.result_id
+                    && v.shelf.items.len() == 1
+                    && v.shelf.items[0].selected
+                    && v.shelf.items[0].available()
+                    && &v.shelf.items[0].path == output)
+        );
+    });
+}
+#[cfg(test)]
+#[gpui::test]
+fn workflow_picker_changes_only_the_active_node(cx: &mut gpui::TestAppContext) {
+    let Some(rt) = super::tests::rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let a = super::tests::fixture(rt, d.path());
+    let b = d.path().join("b.mp4");
+    fs::copy(&a, &b).unwrap();
+    cx.update(|cx| super::super::ui::install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[a.clone(), b.clone()]);
+            v.shelf.items[0].selected = true;
+            open(v, None, w, cx)
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let panel = owner.read(cx).panel::<Panel>();
+        panel.update(cx, |p, cx| {
+            p.add(Tool::Resize, cx);
+            let first = p.step().clone();
+            p.add(Tool::Mute, cx);
+            let output = p.step().inputs[0];
+            p.toggle_input(output);
+            let b_key = p.plan.files[1].key;
+            p.toggle_input(b_key);
+            assert!(p.valid());
+            assert_eq!(p.plan.steps[0], first);
+            assert_eq!(p.plan.sample(1).unwrap().0.path, b);
+            p.toggle_input(output);
+            assert!(p.valid());
+            assert_eq!(p.plan.steps[0], first);
+            assert_eq!(p.step().inputs.len(), 2);
+        })
+    })
 }

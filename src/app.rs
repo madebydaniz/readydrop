@@ -37,6 +37,20 @@ pub(crate) fn open_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
 ) {
+    build_window(cx, saved, files, during_drag, None)
+}
+
+pub(crate) fn open_results(cx: &mut App, id: uuid::Uuid, paths: Vec<std::path::PathBuf>) {
+    build_window(cx, None, None, false, Some((id, paths)))
+}
+
+fn build_window(
+    cx: &mut App,
+    saved: Option<crate::history::SavedShelf>,
+    files: Option<ExternalPaths>,
+    during_drag: bool,
+    results: Option<(uuid::Uuid, Vec<std::path::PathBuf>)>,
+) {
     let size = panel_size(false);
     let count = cx
         .windows()
@@ -95,6 +109,10 @@ pub(crate) fn open_window(
             }
             if let Some(files) = files {
                 view.collect(files.paths(), window, cx);
+            }
+            if let Some((id, paths)) = results {
+                view.history_id = id;
+                view.collect_results(&paths, &paths, window, cx);
             }
             view
         })

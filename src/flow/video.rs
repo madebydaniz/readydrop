@@ -8,13 +8,17 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
 };
+mod adapter;
 pub(crate) mod auto;
 mod batch;
+use super::plan::Input;
+use adapter::{Plan, Recipe, Task};
+use uuid::Uuid;
 mod engine;
 pub(crate) mod ui;
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Library {
-    presets: BTreeMap<String, Vec<Step>>,
+    presets: BTreeMap<String, Recipe>,
     shelf: Option<String>,
     folder: Option<(String, PathBuf)>,
 }
@@ -86,6 +90,15 @@ enum Container {
     Gif,
 }
 impl Container {
+    fn for_path(p: &Path) -> Option<Self> {
+        match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "mp4" | "m4v" => Some(Self::Mp4),
+            "mov" => Some(Self::Mov),
+            "webm" => Some(Self::Webm),
+            "mkv" => Some(Self::Mkv),
+            _ => None,
+        }
+    }
     fn ext(self) -> &'static str {
         match self {
             Self::Mp4 => "mp4",
@@ -155,7 +168,10 @@ struct Step {
     axis: Axis,
     size: u32,
     upscale: bool,
-    from: Option<usize>,
+    #[serde(default = "Uuid::new_v4")]
+    id: Uuid,
+    #[serde(skip)]
+    inputs: Vec<Input>,
     keep: bool,
     speed: u16,
     constant: bool,
@@ -178,7 +194,8 @@ impl Step {
             axis: Axis::Long,
             size: 1280,
             upscale: false,
-            from: None,
+            id: Uuid::new_v4(),
+            inputs: Vec::new(),
             keep: false,
             speed: 150,
             constant: false,
@@ -215,19 +232,14 @@ impl Progress {
     }
 }
 pub(crate) fn is_video(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        matches!(
-            e.to_ascii_lowercase().as_str(),
-            "mp4" | "mov" | "m4v" | "webm" | "mkv"
-        )
-    })
+    Container::for_path(p).is_some()
 }
 fn io(e: std::io::Error) -> String {
     e.to_string()
 }
 impl Library {
     pub(super) fn valid(&self) -> bool {
-        self.presets.values().all(|s| batch::validate(s).is_ok())
+        self.presets.values().all(Recipe::valid)
             && self
                 .shelf
                 .as_ref()

@@ -12,8 +12,8 @@ use job::{Job, Progress, Report};
 use recipes::Store;
 use std::sync::{Arc, atomic::Ordering::Relaxed};
 mod controls;
-mod present;
-mod quick;
+pub(super) mod present;
+pub(super) mod quick;
 mod render;
 use quick::Show;
 
@@ -184,7 +184,7 @@ impl Model {
         matches!(self.mode, Mode::Quick(tool) if tool.can_update() && !self.copy)
     }
     fn save_row(&self) -> bool {
-        self.is_quick() && self.show == Show::Manager && !self.in_place()
+        self.is_quick() && self.show.save_row(self.in_place())
     }
     fn needs_folder(&self) -> bool {
         self.save_row()
@@ -201,18 +201,15 @@ impl Model {
                 .any(|e| matches!(e.2, "quick-write" | "flow-write"))
     }
     fn delivery(&self) -> job::Delivery {
-        use job::Delivery;
-        if self.in_place() {
-            Delivery::InPlace
-        } else if (self.save_row() || self.offer_alternate())
-            && let Some(dir) = &self.folder
-        {
-            Delivery::Folder(dir.clone())
-        } else if self.step().tool.document() {
-            Delivery::Results(self.results.clone())
-        } else {
-            Delivery::Beside
-        }
+        self.show.delivery(
+            self.folder.as_deref(),
+            self.in_place(),
+            self.step()
+                .tool
+                .document()
+                .then_some(self.results.as_path()),
+            self.offer_alternate(),
+        )
     }
     fn job(&self) -> Job {
         Job {
@@ -483,24 +480,7 @@ impl Panel {
         w: &mut Window,
         cx: &mut Context<ShelfWindow>,
     ) {
-        let paths: Vec<_> = r.files.iter().map(|f| f.path.clone()).collect();
-        v.collect(&paths, w, cx);
-        for f in &r.files {
-            if let Some(key) = f.replace
-                && v.shelf.items.iter().any(|i| i.path == f.path)
-                && let Some(src) = self.plan.files.iter().find(|i| i.key == key)
-                && let Ok((stamp, _)) = &src.info
-            {
-                v.shelf.items.retain(|i| {
-                    i.path != src.path || i.reference.identity().as_ref() != Some(&stamp.identity)
-                })
-            }
-        }
-        for item in &mut v.shelf.items {
-            item.selected = paths.contains(&item.path)
-        }
-        v.refresh_title(w, cx);
-        cx.notify();
+        self.present(&r.files, v, w, cx);
     }
 }
 

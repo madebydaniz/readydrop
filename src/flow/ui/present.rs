@@ -2,50 +2,140 @@ use super::*;
 use crate::{identity::Identity, shelf::Availability};
 use std::collections::HashMap;
 
-struct Change {
-    original: Identity,
-    path: PathBuf,
-    bytes: u64,
+pub(in crate::flow) struct Publication {
+    pub source: Option<(PathBuf, Identity)>,
+    pub path: PathBuf,
+    pub bytes: u64,
+}
+#[derive(Default)]
+pub(in crate::flow) struct Results {
+    pub files: Vec<Publication>,
+    pub prior: Vec<PathBuf>,
+    pub new_shelf: Option<Uuid>,
+    pub in_place: bool,
 }
 
-fn refresh(
-    view: &mut ShelfWindow,
-    changes: &HashMap<PathBuf, Change>,
-    select: bool,
-    w: &mut Window,
-    cx: &mut Context<ShelfWindow>,
-) {
-    let mut changed = false;
-    for item in &mut view.shelf.items {
-        let Some(change) = changes.get(&item.path) else {
-            if select {
-                item.selected = false
+impl Results {
+    fn replace(&self, view: &mut ShelfWindow) -> bool {
+        let changes: HashMap<_, _> = self
+            .files
+            .iter()
+            .filter_map(|file| {
+                let (path, id) = file.source.as_ref()?;
+                Some((path, (id, file)))
+            })
+            .collect();
+        let mut changed = false;
+        for item in &mut view.shelf.items {
+            let Some(&(id, file)) = changes.get(&item.path) else {
+                continue;
+            };
+            if item.reference.identity().is_some_and(|old| &old != id) {
+                continue;
             }
-            continue;
-        };
-        if item
-            .reference
-            .identity()
-            .is_some_and(|id| id != change.original)
-        {
-            continue;
+            item.path = file.path.clone();
+            item.reference = Default::default();
+            item.reference.remember(&item.path);
+            item.availability = Availability::Available;
+            item.bytes = Some(file.bytes);
+            changed = true;
         }
-        item.path = change.path.clone();
-        item.reference = Default::default();
-        item.reference.remember(&item.path);
-        item.availability = Availability::Available;
-        item.bytes = Some(change.bytes);
-        item.selected |= select;
-        changed = true;
+        changed
     }
-    if changed {
-        view.shelf.sort_by(view.shelf.sort);
-        view.watch_files(w, cx);
-        view.refresh_title(w, cx);
-        cx.notify();
+
+    pub(in crate::flow) fn publish(
+        self,
+        show: Show,
+        view: &mut ShelfWindow,
+        w: &mut Window,
+        cx: &mut Context<ShelfWindow>,
+    ) {
+        if self.files.is_empty() {
+            return;
+        }
+        let paths: Vec<_> = self.files.iter().map(|f| f.path.clone()).collect();
+        for path in &paths {
+            gpui::ImageSource::from(path.clone()).remove_asset(cx);
+        }
+        if show == Show::Current || self.in_place {
+            let changed = self.replace(view);
+            if show == Show::Current {
+                view.collect_results(&paths, &self.selection(), w, cx);
+            } else if changed {
+                refresh(view, w, cx);
+            }
+        }
+        match show {
+            Show::New => {
+                let selected = self.selection();
+                let id = self.new_shelf.unwrap_or_else(Uuid::new_v4);
+                let retry = !self.prior.is_empty();
+                cx.defer(move |cx| {
+                    if retry
+                        && with_shelf(id, cx, |v, w, cx| {
+                            v.collect_results(&paths, &selected, w, cx)
+                        })
+                    {
+                        return;
+                    }
+                    crate::app::open_results(cx, id, paths)
+                });
+            }
+            Show::Manager => ShelfWindow::show_files(paths, cx),
+            Show::Current => (),
+        }
+        if self.in_place {
+            self.refresh_others(w, cx)
+        }
+    }
+
+    fn selection(&self) -> Vec<PathBuf> {
+        self.prior
+            .iter()
+            .cloned()
+            .chain(self.files.iter().map(|f| f.path.clone()))
+            .collect()
+    }
+    fn refresh_others(self, w: &Window, cx: &mut Context<ShelfWindow>) {
+        let owner = w.window_handle().window_id();
+        cx.defer(move |cx| {
+            for other in cx
+                .windows()
+                .into_iter()
+                .filter(|h| h.window_id() != owner)
+                .filter_map(|h| h.downcast::<ShelfWindow>())
+            {
+                let _ = other.update(cx, |v, w, cx| {
+                    if self.replace(v) {
+                        refresh(v, w, cx)
+                    }
+                });
+            }
+        });
     }
 }
-
+fn refresh(view: &mut ShelfWindow, w: &mut Window, cx: &mut Context<ShelfWindow>) {
+    view.shelf.sort_by(view.shelf.sort);
+    view.watch_files(w, cx);
+    view.refresh_title(w, cx);
+    cx.notify();
+}
+pub(in crate::flow) fn with_shelf(
+    id: Uuid,
+    cx: &mut App,
+    apply: impl FnOnce(&mut ShelfWindow, &mut Window, &mut Context<ShelfWindow>),
+) -> bool {
+    for handle in cx
+        .windows()
+        .into_iter()
+        .filter_map(|h| h.downcast::<ShelfWindow>())
+    {
+        if handle.read(cx).is_ok_and(|v| v.history_id == id) {
+            return handle.update(cx, apply).is_ok();
+        }
+    }
+    false
+}
 impl Panel {
     pub(super) fn present(
         &self,
@@ -54,53 +144,36 @@ impl Panel {
         w: &mut Window,
         cx: &mut Context<ShelfWindow>,
     ) {
-        if files.is_empty() {
-            return;
-        }
-        let mut changes = HashMap::new();
-        let mut paths = Vec::new();
-        for f in files {
-            gpui::ImageSource::from(f.path.clone()).remove_asset(cx);
-            paths.push(f.path.clone());
-            let Some(source) = self.plan.files.iter().find(|i| Some(i.key) == f.replace) else {
-                continue;
-            };
-            let Ok((old, _)) = &source.info else { continue };
-            changes.insert(
-                source.path.clone(),
-                Change {
-                    original: old.identity.clone(),
+        let files = files
+            .iter()
+            .map(|f| {
+                let source = self
+                    .plan
+                    .files
+                    .iter()
+                    .find(|i| Some(i.key) == f.replace)
+                    .and_then(|i| Some((i.path.clone(), i.info.as_ref().ok()?.0.identity.clone())));
+                Publication {
+                    source,
                     path: f.path.clone(),
                     bytes: f.after,
-                },
-            );
-        }
-        let current = self.show == Show::Current;
-        if current && self.step().tool.document() {
-            view.collect(&paths, w, cx);
-            for item in &mut view.shelf.items {
-                item.selected = paths.contains(&item.path);
-            }
-        } else if current || self.in_place() {
-            refresh(view, &changes, current, w, cx);
-        }
-        if self.in_place() {
-            let owner = w.window_handle().window_id();
-            cx.defer(move |cx| {
-                for other in cx
-                    .windows()
-                    .into_iter()
-                    .filter(|h| h.window_id() != owner)
-                    .filter_map(|h| h.downcast::<ShelfWindow>())
-                {
-                    let _ = other.update(cx, |v, w, cx| refresh(v, &changes, false, w, cx));
                 }
-            });
+            })
+            .collect();
+        Results {
+            files,
+            in_place: self.in_place(),
+            ..Default::default()
         }
-        match self.show {
-            Show::New => ShelfWindow::show_new(paths, cx),
-            Show::Manager => ShelfWindow::show_files(paths, cx),
-            Show::Current => (),
-        }
+        .publish(
+            if self.is_quick() {
+                self.show
+            } else {
+                Show::Current
+            },
+            view,
+            w,
+            cx,
+        );
     }
 }

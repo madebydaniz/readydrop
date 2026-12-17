@@ -1,4 +1,29 @@
+use super::super::job::Delivery;
 use super::*;
+use crate::shelf::Source;
+fn plan_for(files: Vec<Source>, steps: &[Step]) -> Plan {
+    let mut plan = Plan {
+        files: files
+            .into_iter()
+            .map(|f| adapter::Clip::new(f, true))
+            .collect(),
+        steps: vec![],
+    };
+    for step in steps {
+        plan.append(step.clone());
+    }
+    plan
+}
+fn run(rt: &Runtime, files: Vec<Source>, steps: &[Step], p: &Progress) -> Vec<batch::Report> {
+    batch::run(
+        rt,
+        plan_for(files, steps).tasks().unwrap(),
+        &Delivery::Beside,
+        p,
+        vec![],
+    )
+}
+
 pub(super) fn rt() -> Option<&'static Runtime> {
     match Runtime::get() {
         Ok(r) => Some(r),
@@ -236,12 +261,9 @@ fn branches_batch_and_preview() {
     let path = fixture(rt, d.path());
     let input = source(path.clone());
     let mut steps = [Resize, Watermark, Strip, Compress].map(Step::new);
-    for (n, s) in steps.iter_mut().enumerate() {
-        s.from = n.checked_sub(1)
-    }
     steps[0].size = 192;
     let p = Progress::default();
-    let report = batch::run(
+    let report = run(
         rt,
         vec![input.clone(), source(d.path().join("gone.mp4"))],
         &steps,
@@ -267,18 +289,28 @@ fn branches_batch_and_preview() {
     assert!(frame.path.is_file());
     assert_eq!(frame.dims, (192, 108));
     steps[0].keep = true;
-    steps[2].from = Some(0);
-    let second = batch::run(rt, vec![input.clone()], &steps, &p);
+    let mut plan = plan_for(vec![input.clone()], &steps);
+    plan.steps[2].inputs = plan.steps[1].inputs.clone();
+    assert_eq!(plan.validate(), Err("flow-missing".into()));
+    plan.steps[3].inputs = plan
+        .choices(3, Tool::Compress)
+        .iter()
+        .filter(|i| i.stage == Some(2))
+        .map(|i| i.key)
+        .collect();
+    let second = batch::run(rt, plan.tasks().unwrap(), &Delivery::Beside, &p, vec![]);
     assert_eq!(second[0].files.len(), 3, "{:?}", second[0].error);
     assert!(second[0].files.iter().all(|f| f.after.dims() == (192, 108)));
     let mut preset = Library::default();
-    preset.presets.insert("Example".into(), steps.to_vec());
+    preset.presets.insert("Example".into(), plan.recipe());
     let saved: Library = serde_json::from_slice(&serde_json::to_vec(&preset).unwrap()).unwrap();
-    assert_eq!(saved.presets["Example"], steps);
+    let expected = plan.steps.clone();
+    plan.load(&saved.presets["Example"]);
+    assert_eq!(plan.steps, expected);
     let count = fs::read_dir(d.path()).unwrap().count();
     p.stop();
     assert_eq!(
-        batch::run(rt, vec![input], &steps, &p)[0].error.as_deref(),
+        run(rt, vec![input], &steps, &p)[0].error.as_deref(),
         Some(CANCEL)
     );
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), count);
@@ -295,7 +327,7 @@ fn rejects_bigger_copies_and_preserves_subtitles() {
     let mut high = Step::new(Tool::Compress);
     high.quality = 100;
     let count = fs::read_dir(dir.path()).unwrap().count();
-    let r = batch::run(rt, vec![source(tiny.path)], &[high], &p);
+    let r = run(rt, vec![source(tiny.path)], &[high], &p);
     eprintln!("no gain {:?}", r[0].error);
     assert!(
         r[0].error
@@ -370,10 +402,8 @@ fn strip_resize_webm_respects_keep() {
         let mut steps = [Tool::Strip, Tool::Resize, Tool::Convert].map(Step::new);
         steps[0].keep = keep;
         steps[1].size = 160;
-        steps[1].from = Some(0);
-        steps[2].from = Some(1);
         steps[2].output = Codec::Vp9.into();
-        let reports = batch::run(
+        let reports = run(
             rt,
             vec![source(input.clone())],
             &steps,
@@ -395,6 +425,187 @@ fn strip_resize_webm_respects_keep() {
         assert_eq!(output.after.container, Container::Webm);
         assert_eq!(output.after.codec(), Some(Codec::Vp9));
         assert_eq!(output.after.dims(), (160, 90));
+        eprintln!(
+            "strip resize keep={keep}: {:?} {:?} {:?}, {} published",
+            output.after.container,
+            output.after.codec(),
+            output.after.dims(),
+            report.files.len()
+        );
     }
     assert_eq!(original, fs::read(input).unwrap());
+}
+
+#[test]
+fn independent_inputs_subsets_and_output_identity() {
+    let Some(rt) = rt() else {
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let a = fixture(rt, d.path());
+    let b = d.path().join("b.mp4");
+    fs::copy(&a, &b).unwrap();
+    let mut resize = Step::new(Tool::Resize);
+    resize.size = 160;
+    let mut plan = plan_for(
+        vec![source(a.clone()), source(b.clone())],
+        &[resize, Step::new(Tool::Mute)],
+    );
+    let a_key = plan.files[0].key;
+    let b_key = plan.files[1].key;
+    let b_output = plan.steps[1].inputs[1];
+    plan.steps[0].inputs = vec![a_key];
+    plan.steps[1].inputs = vec![b_key];
+    let jobs = plan.tasks().unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0].steps[0].tool, Tool::Resize);
+    assert_eq!(jobs[1].steps[0].tool, Tool::Mute);
+    assert_eq!(plan.sample(1).unwrap().0.path, b);
+    let p = Progress::default();
+    let out = batch::run(rt, jobs, &Delivery::Beside, &p, vec![]);
+    assert_eq!(out[0].files[0].after.dims(), (160, 90));
+    assert_eq!(out[0].files[0].after.count("audio"), 1);
+    assert_eq!(out[1].files[0].after.dims(), (320, 180));
+    assert_eq!(out[1].files[0].after.count("audio"), 0);
+    plan.steps[0].inputs = vec![b_key, a_key];
+    plan.steps[1].inputs = vec![b_output, a_key];
+    let tasks = plan.tasks().unwrap();
+    assert_eq!(tasks[1].links[1].from, Some(0));
+    assert!(tasks[0].links[1].from.is_none());
+    let sample = plan.sample(1).unwrap();
+    assert_eq!(sample.0.path, b);
+    assert_eq!(sample.1.len(), 2);
+    let out = batch::run(rt, tasks, &Delivery::Beside, &p, vec![]);
+    assert_eq!(out[0].files.len(), 1);
+    assert_eq!(out[0].files[0].after.dims(), (320, 180));
+    assert_eq!(out[1].files[0].after.dims(), (160, 90));
+    assert_eq!(out[1].files[0].after.count("audio"), 0);
+    let recipe = plan.recipe();
+    assert!(!recipe.automatic());
+    plan.load(&recipe);
+    assert_eq!(plan.validate(), Err("flow-missing".into()));
+    let mut gif = plan_for(vec![source(a)], &[Step::new(Tool::Gif)]);
+    gif.append(Step::new(Tool::Strip));
+    assert!(
+        gif.choices(1, Tool::Strip)
+            .iter()
+            .all(|i| i.stage.is_none())
+    );
+    gif.steps[0].tool = Tool::Convert;
+    gif.steps[0].output = Codec::Vp9.into();
+    assert!(
+        gif.choices(1, Tool::Strip)
+            .iter()
+            .all(|i| i.stage.is_none())
+    );
+}
+
+#[test]
+fn legacy_video_recipe_loads_rebinds_and_round_trips() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("flows.json");
+    let mut old = Vec::new();
+    for (tool, from) in [
+        (Tool::Resize, None),
+        (Tool::Crop, Some(0)),
+        (Tool::Mute, Some(0)),
+    ] {
+        let mut row = serde_json::to_value(Step::new(tool)).unwrap();
+        row.as_object_mut().unwrap().remove("id");
+        row["from"] = serde_json::json!(from);
+        old.push(row);
+    }
+    let mut json = serde_json::json!({"defaults":{},"recipes":{},"video":{"presets":{"Old":old},"shelf":"Old","folder":null}});
+    fs::write(&file, json.to_string()).unwrap();
+    let mut store = super::super::recipes::Store::open(file.clone());
+    assert!(!store.unreadable);
+    let mut plan = plan_for(
+        vec![
+            source(d.path().join("a.mp4")),
+            source(d.path().join("b.mp4")),
+        ],
+        &[],
+    );
+    plan.load(&store.library.video.presets["Old"]);
+    let expected = plan.steps.clone();
+    for task in plan.tasks().unwrap() {
+        assert_eq!(task.links[1].from, Some(0));
+        assert_eq!(task.links[2].from, Some(0));
+    }
+    store.update(|_| {}).unwrap();
+    let current: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(current["video"]["presets"]["Old"]["version"], 2);
+    let saved = super::super::recipes::Store::open(file.clone());
+    assert_eq!(saved.library.video.shelf.as_deref(), Some("Old"));
+    plan.load(&saved.library.video.presets["Old"]);
+    assert_eq!(plan.steps, expected);
+    json["video"]["presets"]["Old"][0]["from"] = serde_json::json!(1);
+    fs::write(&file, json.to_string()).unwrap();
+    assert!(super::super::recipes::Store::open(file).unreadable);
+}
+
+#[gpui::test]
+fn second_publication_failure_or_cancel_keeps_first_and_retry_is_unique(
+    cx: &mut gpui::TestAppContext,
+) {
+    let Some(rt) = rt() else {
+        return;
+    };
+    for cancel in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let path = fixture(rt, d.path());
+        let bytes = fs::read(&path).unwrap();
+        let mut first = Step::new(Tool::Strip);
+        first.keep = true;
+        let plan = plan_for(vec![source(path.clone())], &[first, Step::new(Tool::Mute)]);
+        let (owner, w) = cx.add_window_view(crate::ShelfWindow::new);
+        w.update(|_, cx| owner.update(cx, |v, _| v.shelf.add(std::slice::from_ref(&path))));
+        let p = Progress::default();
+        let reports = batch::execute(rt, plan.tasks().unwrap(), &p, vec![], |src, item, n| {
+            if n == 1 {
+                if cancel {
+                    p.stop();
+                } else {
+                    return Err("flow-write".into());
+                }
+            }
+            batch::save(src, item, n, &p, &Delivery::Beside)
+        });
+        assert_eq!(reports[0].files.len(), 1);
+        assert_eq!(
+            reports[0].error.as_deref(),
+            Some(if cancel { CANCEL } else { "flow-write" })
+        );
+        let first = reports[0].files[0].path.clone();
+        let publish = |reports: &[batch::Report], w: &mut gpui::Window, cx: &mut gpui::App| {
+            let delivery = ui::publications(reports, false);
+            assert_eq!(delivery.files.len(), 1);
+            owner.update(cx, |v, cx| {
+                delivery.publish(super::super::ui::quick::Show::Current, v, w, cx)
+            })
+        };
+        w.update(|w, cx| {
+            publish(&reports, w, cx);
+            assert_eq!(owner.read(cx).shelf.selection_count(), 1);
+        });
+        let reports = batch::run(
+            rt,
+            plan.tasks().unwrap(),
+            &Delivery::Beside,
+            &Progress::default(),
+            reports,
+        );
+        assert_eq!(reports[0].error, None);
+        assert_eq!(reports[0].files.len(), 2);
+        assert_eq!(reports[0].files[0].path, first);
+        w.update(|w, cx| {
+            publish(&reports, w, cx);
+            let shelf = &owner.read(cx).shelf;
+            assert_eq!(shelf.selection_count(), 2);
+            assert_eq!(shelf.items.len(), 3);
+            assert!(shelf.items.iter().any(|i| i.path == first && i.selected));
+        });
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 3);
+        assert_eq!(bytes, fs::read(path).unwrap());
+    }
 }

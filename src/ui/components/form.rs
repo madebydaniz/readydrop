@@ -375,6 +375,26 @@ pub(crate) fn check(checked: bool) -> Div {
         })
 }
 
+pub(crate) fn check_row(id: impl Into<gpui::ElementId>, title: String, on: bool) -> Control {
+    Control(
+        row()
+            .id(id)
+            .role(gpui::Role::CheckBox)
+            .aria_toggled(if on {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
+            .min_h(px(33.))
+            .cursor_pointer()
+            .rounded(px(7.))
+            .hover(|s| s.bg(rgba(0x88888821)))
+            .aria_label(title.clone())
+            .child(label(title).truncate())
+            .child(check(on)),
+    )
+}
+
 pub(crate) fn checkbox(key: &'static str, checked: bool) -> Control {
     let content = control(key)
         .debug_selector(move || key.into())

@@ -5,7 +5,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Show {
+pub(in crate::flow) enum Show {
     Current,
     New,
     Manager,
@@ -18,7 +18,7 @@ const AXES: [(Axis, &str); 3] = [
     (Axis::Width, "flow-width"),
     (Axis::Height, "flow-height"),
 ];
-const PLACES: [(Show, &str); 3] = [
+pub(in crate::flow) const PLACES: [(Show, &str); 3] = [
     (Show::Current, "quick-current"),
     (Show::New, "quick-new"),
     (
@@ -32,6 +32,65 @@ const PLACES: [(Show, &str); 3] = [
         },
     ),
 ];
+
+impl Show {
+    pub(in crate::flow) fn save_row(self, in_place: bool) -> bool {
+        self == Show::Manager && !in_place
+    }
+    pub(in crate::flow) fn delivery(
+        self,
+        folder: Option<&Path>,
+        in_place: bool,
+        results: Option<&Path>,
+        alternate: bool,
+    ) -> job::Delivery {
+        use job::Delivery;
+        if in_place {
+            Delivery::InPlace
+        } else if let Some(dir) = folder.filter(|_| self.save_row(false) || alternate) {
+            Delivery::Folder(dir.to_owned())
+        } else if let Some(results) = results {
+            Delivery::Results(results.to_owned())
+        } else {
+            Delivery::Beside
+        }
+    }
+}
+pub(in crate::flow) fn save_in<T: 'static>(
+    folder: Option<&Path>,
+    document: bool,
+    cx: &Context<T>,
+    reset: fn(&mut T, &mut Window, &mut Context<T>),
+    choose: fn(&mut T, &mut Window, &mut Context<T>),
+) -> Div {
+    let name = folder
+        .map(|p| {
+            ltr(p
+                .file_name()
+                .unwrap_or(p.as_os_str())
+                .to_string_lossy()
+                .into_owned())
+        })
+        .unwrap_or_else(|| {
+            if document {
+                String::new()
+            } else {
+                tr("quick-beside")
+            }
+        });
+    field_row("quick-save-in")
+        .child(
+            small(name)
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_ellipsis_middle(),
+        )
+        .when(folder.is_some() && !document, |r| {
+            r.child(action("quick-reset", false, cx, reset))
+        })
+        .child(action("arc-destination", false, cx, choose))
+}
 
 const FORMATS: [(Format, &str); 3] = [
     (Format::Jpeg, "flow-jpeg"),
@@ -297,40 +356,16 @@ impl Panel {
     }
 
     pub(super) fn save_in(&self, cx: &Context<Self>) -> Div {
-        let folder = self
-            .folder
-            .as_ref()
-            .map(|p| {
-                ltr(p
-                    .file_name()
-                    .unwrap_or(p.as_os_str())
-                    .to_string_lossy()
-                    .into_owned())
-            })
-            .unwrap_or_else(|| {
-                if self.step().tool.document() {
-                    String::new()
-                } else {
-                    tr("quick-beside")
-                }
-            });
-        field_row("quick-save-in")
-            .child(
-                small(folder)
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_ellipsis_middle(),
-            )
-            .when(self.folder.is_some() && !self.step().tool.document(), |r| {
-                r.child(action("quick-reset", false, cx, |v, _, cx| {
-                    v.folder = None;
-                    cx.notify()
-                }))
-            })
-            .child(action("arc-destination", false, cx, |v, w, cx| {
-                v.choose(w, cx)
-            }))
+        save_in(
+            self.folder.as_deref(),
+            self.step().tool.document(),
+            cx,
+            |v, _, cx| {
+                v.folder = None;
+                cx.notify()
+            },
+            |v, w, cx| v.choose(w, cx),
+        )
     }
     pub(super) fn quick(&self, w: &Window, cx: &Context<Self>) -> Div {
         let Mode::Quick(tool) = self.mode else {

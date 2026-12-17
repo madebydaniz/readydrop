@@ -9,7 +9,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 mod delivery;
-use delivery::publish_new;
+pub(super) use delivery::publish_new;
 
 const WRITE: &str = "flow-write";
 const STOP: &str = "flow-stopped";
@@ -288,7 +288,7 @@ impl Run<'_> {
                 ready_stamp = old.stamp.clone();
                 self.report.files.push(old.clone());
             } else {
-                path = publish_new(tmp, &dir.join(&out.name), self.progress, WRITE)?;
+                path = publish_new(tmp, &dir.join(&out.name), || self.progress.check(), WRITE)?;
                 let replace = (replace && self.job.plan.steps.len() == 1 && !step.tool.document())
                     .then_some(inputs[0]);
                 self.report.files.push(Published {

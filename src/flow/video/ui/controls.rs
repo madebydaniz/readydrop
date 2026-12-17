@@ -212,7 +212,7 @@ impl Panel {
                         (Shape::Pixels, "video-pixels"),
                     ],
                     cx,
-                    |v, shape| v.model.steps[v.model.active].crop.shape = shape,
+                    |v, shape| v.model.plan.steps[v.model.active].crop.shape = shape,
                 )));
                 if s.crop.shape == Shape::Pixels {
                     group = group
@@ -346,7 +346,7 @@ impl Panel {
                 body = body.child(form::loading("flow-working"))
             } else {
                 if let Some(f) = self.frames.first()
-                    && (self.steps == self.sample || tool == Crop)
+                    && (self.plan.steps == self.sample || tool == Crop)
                 {
                     let mut area = div().flex().justify_center().w_full();
                     if tool == Crop {
@@ -356,7 +356,7 @@ impl Panel {
                                 f.dims,
                                 rect,
                                 cx.listener(|v, pos: &(u8, u8), _, cx| {
-                                    let crop = &mut v.model.steps[v.model.active].crop;
+                                    let crop = &mut v.model.plan.steps[v.model.active].crop;
                                     (crop.x, crop.y) = *pos;
                                     cx.notify()
                                 }),

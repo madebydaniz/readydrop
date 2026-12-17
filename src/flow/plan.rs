@@ -100,6 +100,34 @@ pub(super) enum Input {
     Slot(Option<Uuid>, usize),
 }
 impl Input {
+    pub fn output(step: Uuid, tool: u8, source: Option<Self>) -> Self {
+        let mut hash = Sha256::new();
+        hash.update([tool]);
+        match source {
+            Some(Self::Shelf(id)) => hash.update(id.as_bytes()),
+            Some(Self::Output { step, item }) => {
+                hash.update(step.as_bytes());
+                hash.update(item.as_bytes());
+            }
+            Some(Self::Slot(..)) => unreachable!(),
+            None => (),
+        }
+        let item = Uuid::from_bytes(hash.finalize()[..16].try_into().unwrap());
+        Self::Output { step, item }
+    }
+    pub fn validate(inputs: &[Self]) -> Result<()> {
+        if inputs.is_empty() {
+            return Err(EMPTY);
+        }
+        if inputs.len() > 512 {
+            return Err(LIMIT);
+        }
+        if inputs.iter().collect::<HashSet<_>>().len() != inputs.len() {
+            return Err("flow-duplicate");
+        }
+        Ok(())
+    }
+
     pub fn producer(self) -> Option<Uuid> {
         match self {
             Self::Output { step, .. } => Some(step),
@@ -184,15 +212,7 @@ impl Step {
         if self.tool == Strip && self.options.metadata.empty() {
             return Err("quick-select-tags");
         }
-        if self.inputs.is_empty() {
-            return Err(EMPTY);
-        }
-        if self.inputs.len() > 512 {
-            return Err(LIMIT);
-        }
-        if self.inputs.iter().collect::<HashSet<_>>().len() != self.inputs.len() {
-            return Err("flow-duplicate");
-        }
+        Input::validate(&self.inputs)?;
         if self.tool == Resize && !(1..=16384).contains(&self.options.limit) {
             return Err("flow-dimension");
         }
@@ -202,19 +222,7 @@ impl Step {
         Ok(())
     }
     fn output(&self, source: Option<&Item>, kind: Kind) -> Item {
-        let mut hash = Sha256::new();
-        hash.update([self.tool as u8]);
-        if let Some(input) = source {
-            match input.key {
-                Input::Shelf(id) => hash.update(id.as_bytes()),
-                Input::Output { step, item } => {
-                    hash.update(step.as_bytes());
-                    hash.update(item.as_bytes());
-                }
-                Input::Slot(..) => unreachable!(),
-            }
-        }
-        let item = Uuid::from_bytes(hash.finalize()[..16].try_into().unwrap());
+        let key = Input::output(self.id, self.tool as u8, source.map(|i| i.key));
         let stem = if let Some(source) = source.filter(|_| self.inputs.len() > 1) {
             let stem = Path::new(&source.name)
                 .file_stem()
@@ -225,10 +233,7 @@ impl Step {
             self.name.clone()
         };
         Item {
-            key: Input::Output {
-                step: self.id,
-                item,
-            },
+            key,
             name: format!("{}.{}", stem, kind.ext()),
             kind,
         }
@@ -282,11 +287,20 @@ pub(super) struct Item {
     pub name: String,
     pub kind: Kind,
 }
-#[derive(Clone, Default)]
-pub(super) struct Plan {
-    pub files: Vec<Original>,
-    pub steps: Vec<Step>,
+#[derive(Clone)]
+pub(super) struct Graph<F, S> {
+    pub files: Vec<F>,
+    pub steps: Vec<S>,
 }
+impl<F, S> Default for Graph<F, S> {
+    fn default() -> Self {
+        Self {
+            files: vec![],
+            steps: vec![],
+        }
+    }
+}
+pub(super) type Plan = Graph<Original, Step>;
 impl Plan {
     pub fn originals(&self) -> Vec<Item> {
         self.files

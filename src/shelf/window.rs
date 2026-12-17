@@ -336,6 +336,30 @@ impl ShelfWindow {
         cx.notify();
     }
 
+    pub(crate) fn collect_results(
+        &mut self,
+        paths: &[PathBuf],
+        selected: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.shelf.add(paths);
+        for item in &mut self.shelf.items {
+            item.selected = selected.contains(&item.path);
+            if item.selected && paths.contains(&item.path) {
+                item.reference.remember(&item.path);
+                if let Ok(meta) = item.source().checked_metadata() {
+                    item.bytes = Some(meta.len());
+                    item.availability = crate::shelf::Availability::Available;
+                }
+            }
+        }
+        self.shelf.sort_by(self.shelf.sort);
+        self.watch_files(window, cx);
+        self.refresh_title(window, cx);
+        cx.notify();
+    }
+
     pub(crate) fn collect(
         &mut self,
         paths: &[PathBuf],
@@ -348,7 +372,7 @@ impl ShelfWindow {
         let incoming = crate::flow::video::auto::incoming(paths, &self.shelf, cx);
         let skipped = self.shelf.add(paths);
         if !incoming.is_empty() {
-            crate::flow::video::auto::collect(incoming, cx);
+            crate::flow::video::auto::collect(self.history_id, &self.shelf, incoming, cx);
         }
         if self.shelf.items.len() != before {
             self.refresh_title(window, cx);

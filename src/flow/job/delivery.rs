@@ -26,15 +26,15 @@ pub(super) fn stage(
     Ok((tmp, stamp))
 }
 
-pub(super) fn publish_new(
+pub(in crate::flow) fn publish_new(
     mut tmp: NamedTempFile,
     requested: &Path,
-    p: &Progress,
+    check: impl Fn() -> Result<()>,
     error: &'static str,
 ) -> Result<PathBuf> {
     let mut path = requested.to_owned();
     loop {
-        p.check()?;
+        check()?;
         match tmp.persist_noclobber(&path) {
             Ok(_) => return Ok(path),
             Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -43,6 +43,23 @@ pub(super) fn publish_new(
             }
             Err(_) => return Err(error),
         }
+    }
+}
+
+impl Delivery {
+    pub(in crate::flow) fn location<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> Result<(&'a Path, &'static str)> {
+        Ok(match self {
+            Delivery::Results(dir) => {
+                std::fs::create_dir_all(dir).map_err(|_| WRITE)?;
+                (dir.as_path(), WRITE)
+            }
+            Delivery::Folder(dir) => (dir.as_path(), WRITE),
+            Delivery::Beside => (path.parent().ok_or(BESIDE)?, BESIDE),
+            Delivery::InPlace => (path.parent().ok_or(LOCKED)?, LOCKED),
+        })
     }
 }
 
@@ -76,15 +93,7 @@ impl Run<'_> {
         let first = &self.ready[&inputs[0]];
         let path = &first.path;
         let update = *destination == Delivery::InPlace;
-        let (dir, error) = match destination {
-            Delivery::Results(dir) => {
-                std::fs::create_dir_all(dir).map_err(|_| WRITE)?;
-                (dir.as_path(), WRITE)
-            }
-            Delivery::Folder(dir) => (dir.as_path(), WRITE),
-            Delivery::Beside => (path.parent().ok_or(BESIDE)?, BESIDE),
-            Delivery::InPlace => (path.parent().ok_or(LOCKED)?, LOCKED),
-        };
+        let (dir, error) = destination.location(path)?;
         let permissions = if update {
             if first.stamp.hash == <[u8; 32]>::from(Sha256::digest(&data)) {
                 first.stamp.checked(path)?;
@@ -125,7 +134,7 @@ impl Run<'_> {
                 name.push(format!(" - {}.{}", step.name, out.kind.ext()));
                 dir.join(name)
             };
-            publish_new(tmp, &requested, self.progress, error)?
+            publish_new(tmp, &requested, || self.progress.check(), error)?
         };
         Ok((output, stamp))
     }

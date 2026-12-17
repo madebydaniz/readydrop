@@ -1,4 +1,4 @@
-use super::super::plan::MAX_STEPS;
+use super::super::job::{self, Delivery};
 use super::*;
 use crate::shelf::Source;
 use engine::{Product, Render};
@@ -9,43 +9,28 @@ pub(super) struct ResultFile {
     pub before: Info,
     pub after: Info,
     pub note: String,
-    pub step: usize,
+    pub key: Input,
 }
 pub(super) struct Report {
     pub source: Source,
     pub files: Vec<ResultFile>,
+    pub previous: usize,
     pub error: Option<String>,
 }
 pub(super) fn output(p: &Path) -> bool {
     p.file_stem()
         .is_some_and(|s| s.to_string_lossy().contains(" - ReadyDrop Video "))
 }
-pub(super) fn validate(steps: &[Step]) -> Result<()> {
-    if steps.is_empty() || steps.len() > MAX_STEPS {
-        return Err(INVALID.into());
-    }
-    for (n, s) in steps.iter().enumerate() {
-        if let Some(i) = s.from
-            && (i >= n || steps[i].tool == Tool::Gif)
-        {
-            return Err(INVALID.into());
-        }
-        if s.tool == Tool::Strip && s.metadata.empty() {
-            return Err("quick-select-tags".into());
-        }
-    }
-    Ok(())
-}
-fn leaf(steps: &[Step], n: usize) -> bool {
-    !steps.iter().any(|s| s.from == Some(n))
-}
-fn group_end(steps: &[Step], mut n: usize) -> usize {
+fn group_end(task: &Task, mut n: usize) -> usize {
+    let steps = &task.steps;
     let first = n;
     while let Some(next) = steps.get(n + 1) {
         let current = &steps[n];
+        // Strip edits the group's output. A leading strip needs a private source copy.
+        let pending_strip = steps[first..=n].iter().any(|s| s.tool == Tool::Strip);
         if current.keep
-            || next.from != Some(n)
-            || steps.iter().filter(|s| s.from == Some(n)).count() != 1
+            || task.links[n + 1].from != Some(n)
+            || task.links.iter().filter(|s| s.from == Some(n)).count() != 1
             || !matches!(
                 current.tool,
                 Tool::Resize | Tool::Crop | Tool::Watermark | Tool::Mute | Tool::Strip
@@ -60,11 +45,8 @@ fn group_end(steps: &[Step], mut n: usize) -> usize {
                     | Tool::Compress
                     | Tool::Convert
             )
-            // Strip runs on the rendered container. Keep a leading strip on the
-            // private source copy and never carry a pending strip across conversion.
             || steps[first].tool == Tool::Strip
-            || (next.tool == Tool::Convert
-                && steps[first..=n].iter().any(|s| s.tool == Tool::Strip))
+            || (next.tool == Tool::Convert && pending_strip)
         {
             break;
         }
@@ -79,67 +61,58 @@ fn stamp(source: &Source) -> Result<(u64, SystemTime)> {
     }
     Ok((meta.len(), meta.modified().map_err(io)?))
 }
-fn save(src: &Path, product: &Product, n: usize, p: &Progress) -> Result<PathBuf> {
-    let root = src.parent().ok_or(INVALID)?;
-    let name = src.file_stem().ok_or(INVALID)?.to_string_lossy();
-    let name: String = name.chars().take(48).collect();
-    for copy in 1..=9999 {
-        p.check()?;
-        let suffix = if copy == 1 {
-            String::new()
-        } else {
-            format!(" ({copy})")
-        };
-        let path = root.join(format!(
-            "{name} - ReadyDrop Video {}{suffix}.{}",
-            n + 1,
-            product.info.container.ext()
-        ));
-        match fs::hard_link(&product.path, &path) {
-            Ok(()) => return Ok(path),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => {
-                let tmp = tempfile::NamedTempFile::new_in(root).map_err(io)?;
-                engine::copy(
-                    &product.path,
-                    tmp.reopen().map_err(io)?,
-                    product.info.bytes,
-                    p,
-                )?;
-                p.check()?;
-                match tmp.persist_noclobber(&path) {
-                    Ok(_) => return Ok(path),
-                    Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(io(e.error)),
-                }
-            }
-        }
-    }
-    Err(INVALID.into())
+pub(super) fn save(
+    src: &Path,
+    product: &Product,
+    n: usize,
+    p: &Progress,
+    delivery: &Delivery,
+) -> Result<PathBuf> {
+    let (root, error) = delivery.location(src)?;
+    let name: String = src
+        .file_stem()
+        .ok_or(INVALID)?
+        .to_string_lossy()
+        .chars()
+        .take(48)
+        .collect();
+    let path = root.join(format!(
+        "{name} - ReadyDrop Video {}.{}",
+        n + 1,
+        product.info.container.ext()
+    ));
+    let tmp = tempfile::NamedTempFile::new_in(root).map_err(|_| error)?;
+    engine::copy(
+        &product.path,
+        tmp.reopen().map_err(io)?,
+        product.info.bytes,
+        p,
+    )?;
+    job::publish_new(tmp, &path, || p.check().map_err(|_| CANCEL), error).map_err(str::to_owned)
 }
 fn render(
     rt: &Runtime,
-    source: &Source,
-    steps: &[Step],
+    task: &Task,
     dir: &Path,
     p: &Progress,
 ) -> Result<(Info, Vec<Option<Product>>)> {
-    validate(steps)?;
+    let source = &task.source;
+    let steps = &task.steps;
     let id = stamp(source)?;
     let initial = rt.probe(&source.path, p)?;
     let mut products: Vec<Option<Product>> = (0..steps.len()).map(|_| None).collect();
     let mut n = 0;
     let mut notes = Vec::new();
     while n < steps.len() {
-        let (path, info) = match steps[n].from {
+        let (path, info) = match task.links[n].from {
             None => (&source.path, &initial),
             Some(index) => {
                 let r = products[index].as_ref().ok_or(INVALID)?;
                 (&r.path, &r.info)
             }
         };
-        let end = group_end(steps, n);
-        p.stage.store((end + 1) as u64, Relaxed);
+        let end = group_end(task, n);
+        p.stage.store((task.links[end].stage + 1) as u64, Relaxed);
         let mut result = Render {
             rt,
             source: path,
@@ -154,7 +127,12 @@ fn render(
                 info.bytes, result.info.bytes
             ));
         }
-        notes.push(format!("{}–{} {}", n + 1, end + 1, result.note));
+        notes.push(format!(
+            "{}–{} {}",
+            task.links[n].stage + 1,
+            task.links[end].stage + 1,
+            result.note
+        ));
         result.note = notes.join("\n");
         products[end] = Some(result);
         n = end + 1;
@@ -175,45 +153,82 @@ fn permit(p: &Progress) -> Result<std::sync::MutexGuard<'static, ()>> {
         }
     }
 }
-fn one(rt: &Runtime, source: &Source, steps: &[Step], p: &Progress) -> Result<Vec<ResultFile>> {
+fn one(
+    rt: &Runtime,
+    task: &Task,
+    p: &Progress,
+    report: &mut Report,
+    mut publish: impl FnMut(&Product, usize) -> Result<PathBuf>,
+) -> Result<()> {
     let _guard = permit(p)?;
     let dir = tempfile::tempdir().map_err(io)?;
-    let (before, products) = render(rt, source, steps, dir.path(), p)?;
-    let mut saved = vec![];
-    for (n, r) in products.into_iter().enumerate() {
-        if let Some(product) = r
-            && (steps[n].keep || leaf(steps, n))
-        {
-            let path = save(&source.path, &product, n, p)?;
-            saved.push(ResultFile {
-                path,
-                before: before.clone(),
-                after: product.info,
-                note: product.note,
-                step: n + 1,
-            });
+    let (before, products) = render(rt, task, dir.path(), p)?;
+    for (link, product) in task.links.iter().zip(products) {
+        if !link.publish || report.files.iter().any(|f| f.key == link.key) {
+            continue;
         }
+        p.check()?;
+        let product = product.ok_or(INVALID)?;
+        let path = publish(&product, link.stage)?;
+        report.files.push(ResultFile {
+            key: link.key,
+            path,
+            before: before.clone(),
+            after: product.info,
+            note: product.note,
+        });
     }
-    Ok(saved)
+    Ok(())
 }
-pub(super) fn run(rt: &Runtime, sources: Vec<Source>, steps: &[Step], p: &Progress) -> Vec<Report> {
-    sources
+
+pub(super) fn run(
+    rt: &Runtime,
+    tasks: Vec<Task>,
+    delivery: &Delivery,
+    p: &Progress,
+    prior: Vec<Report>,
+) -> Vec<Report> {
+    execute(rt, tasks, p, prior, |src, product, n| {
+        save(src, product, n, p, delivery)
+    })
+}
+
+pub(super) fn execute(
+    rt: &Runtime,
+    tasks: Vec<Task>,
+    p: &Progress,
+    prior: Vec<Report>,
+    mut publish: impl FnMut(&Path, &Product, usize) -> Result<PathBuf>,
+) -> Vec<Report> {
+    let mut previous: std::collections::HashMap<_, _> = prior
+        .into_iter()
+        .map(|r| (r.source.path.clone(), r))
+        .collect();
+    tasks
         .into_iter()
         .enumerate()
-        .map(|(i, source)| {
+        .map(|(i, task)| {
             p.item.store((i + 1) as u64, Relaxed);
-            match one(rt, &source, steps, p) {
-                Ok(files) => Report {
-                    source,
-                    files,
+            let mut report = match previous.remove(&task.source.path) {
+                Some(mut r) => {
+                    r.previous = r.files.len();
+                    if r.error.is_none() {
+                        return r;
+                    }
+                    r
+                }
+                None => Report {
+                    source: task.source.clone(),
+                    files: vec![],
+                    previous: 0,
                     error: None,
                 },
-                Err(e) => Report {
-                    source,
-                    files: vec![],
-                    error: Some(e),
-                },
-            }
+            };
+            report.error = one(rt, &task, p, &mut report, |product, n| {
+                publish(&task.source.path, product, n)
+            })
+            .err();
+            report
         })
         .collect()
 }
@@ -233,21 +248,15 @@ pub(super) fn preview(
     let (file, i) = if steps.is_empty() {
         (source.path.clone(), rt.probe(&source.path, p)?)
     } else {
-        let mut chain = Vec::new();
-        let mut index = Some(steps.len() - 1);
-        while let Some(n) = index {
-            let s = steps.get(n).ok_or(INVALID)?;
-            chain.push(s.clone());
-            index = s.from;
-            if chain.len() > MAX_STEPS {
-                return Err(INVALID.into());
-            }
+        let mut plan = Plan {
+            files: vec![adapter::Clip::new(source.clone(), true)],
+            steps: vec![],
+        };
+        for s in steps {
+            plan.append(s.clone());
         }
-        chain.reverse();
-        for (n, s) in chain.iter_mut().enumerate() {
-            s.from = n.checked_sub(1);
-        }
-        let (_, mut output) = render(rt, source, &chain, dir.path(), p)?;
+        let task = plan.tasks()?.pop().ok_or(INVALID)?;
+        let (_, mut output) = render(rt, &task, dir.path(), p)?;
         let r = output.pop().flatten().ok_or(INVALID)?;
         (r.path, r.info)
     };

@@ -1,16 +1,66 @@
-use super::super::recipes::Store;
+use super::super::{
+    job::Delivery,
+    recipes::Store,
+    ui::{present::with_shelf, quick::Show},
+};
 use super::*;
 use crate::shelf::{Shelf, Source};
 use gpui::{App, prelude::*};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, SystemTime};
-type Snapshot = HashMap<PathBuf, (u64, SystemTime)>;
+type Version = (u64, SystemTime);
+type Snapshot = HashMap<PathBuf, Version>;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Origin {
+    Shelf(Uuid),
+    Folder(PathBuf, Version),
+}
+#[derive(Clone)]
+struct Job {
+    name: String,
+    source: Source,
+    origin: Origin,
+}
+impl Job {
+    fn enabled(&self, lib: &Library) -> bool {
+        lib.presets.contains_key(&self.name)
+            && match &self.origin {
+                Origin::Shelf(_) => lib.shelf.as_ref() == Some(&self.name),
+                Origin::Folder(dir, _) => lib
+                    .folder
+                    .as_ref()
+                    .is_some_and(|(name, path)| name == &self.name && path == dir),
+            }
+    }
+    fn run(&self, recipe: &Recipe, p: &Progress) -> Result<batch::Report> {
+        p.check()?;
+        let source = self.source.clone();
+        source.reference.remember(&source.path);
+        if let Origin::Folder(_, expected) = self.origin {
+            let metadata = source.checked_metadata()?;
+            if (metadata.len(), metadata.modified().map_err(io)?) != expected {
+                return Err("transfer-changed".into());
+            }
+        }
+        let task = recipe.task(source)?;
+        let rt = Runtime::get()?;
+        Ok(batch::run(rt, vec![task], &Delivery::Beside, p, vec![]).remove(0))
+    }
+}
+#[derive(PartialEq, Debug, Clone, Copy)]
+enum Outcome {
+    Succeeded,
+    Failed,
+    Cancelled,
+}
 
 #[derive(Default)]
 pub(super) struct Queue {
-    waiting: VecDeque<(String, PathBuf)>,
+    waiting: VecDeque<Job>,
+    running: Option<Job>,
+    watch: Watch,
     pub progress: Progress,
-    pub busy: bool,
     pub last: Option<(PathBuf, Option<String>)>,
 }
 impl gpui::Global for Queue {}
@@ -20,22 +70,84 @@ impl Drop for Queue {
     }
 }
 impl Queue {
-    pub fn reset(&mut self) {
-        self.progress.stop();
-        self.waiting.clear();
+    pub fn busy(&self) -> bool {
+        self.running.is_some()
     }
-    fn add(&mut self, name: &str, paths: Vec<PathBuf>) {
-        let mut queued: std::collections::HashSet<_> =
-            self.waiting.iter().map(|(_, p)| p.clone()).collect();
-        for path in paths {
+    pub fn reconcile(&mut self, lib: &Library) {
+        self.waiting.retain(|job| job.enabled(lib));
+        if self.running.as_ref().is_some_and(|job| !job.enabled(lib)) {
+            self.progress.stop();
+        }
+        let dir = lib.folder.as_ref().map(|(_, dir)| dir);
+        if self.watch.dir.as_ref() != dir {
+            self.watch = Watch {
+                dir: dir.cloned(),
+                ..Default::default()
+            };
+        }
+    }
+    fn add(&mut self, jobs: impl IntoIterator<Item = Job>) {
+        let key = |j: &Job| (j.origin.clone(), j.source.path.clone());
+        let mut queued: HashSet<_> = self.waiting.iter().chain(&self.running).map(key).collect();
+        for job in jobs {
             if self.waiting.len() >= 10000 {
-                self.last = Some((path, Some("flow-limit".into())));
+                self.last = Some((job.source.path, Some("flow-limit".into())));
                 break;
             }
-            if queued.insert(path.clone()) {
-                self.waiting.push_back((name.to_owned(), path))
+            if queued.insert(key(&job)) {
+                self.waiting.push_back(job);
             }
         }
+    }
+    fn poll(&mut self, name: &str, dir: &Path, files: Snapshot) {
+        if self.watch.dir.as_deref() != Some(dir) {
+            return;
+        }
+        let stable = self.watch.poll(files);
+        self.add(stable.into_iter().map(|(path, id)| Job {
+            name: name.to_owned(),
+            source: Source {
+                path,
+                directory: false,
+                reference: Default::default(),
+            },
+            origin: Origin::Folder(dir.to_owned(), id),
+        }));
+    }
+    fn begin(&mut self) -> Option<(Job, Progress)> {
+        if self.busy() {
+            return None;
+        }
+        let job = self.waiting.pop_front()?;
+        self.running = Some(job.clone());
+        self.progress = Progress::default();
+        Some((job, self.progress.clone()))
+    }
+    fn finish(&mut self, result: &Result<batch::Report>) {
+        let Some(job) = self.running.take() else {
+            return;
+        };
+        let (path, error) = match result {
+            Ok(report) if report.error.is_none() && !report.files.is_empty() => {
+                (report.files.last().unwrap().path.clone(), None)
+            }
+            Ok(report) => (
+                job.source.path.clone(),
+                Some(report.error.clone().unwrap_or_else(|| INVALID.into())),
+            ),
+            Err(e) => (job.source.path.clone(), Some(e.clone())),
+        };
+        let outcome = match error.as_deref() {
+            None => Outcome::Succeeded,
+            Some(CANCEL) => Outcome::Cancelled,
+            _ => Outcome::Failed,
+        };
+        if let Origin::Folder(dir, id) = job.origin
+            && self.watch.dir.as_ref() == Some(&dir)
+        {
+            self.watch.finished.insert(job.source.path, (id, outcome));
+        }
+        self.last = Some((path, error));
     }
 }
 fn eligible(path: &Path) -> bool {
@@ -54,11 +166,22 @@ pub(crate) fn incoming(paths: &[PathBuf], shelf: &Shelf, cx: &App) -> Vec<PathBu
         .cloned()
         .collect()
 }
-pub(crate) fn collect(paths: Vec<PathBuf>, cx: &mut App) {
+pub(crate) fn collect(id: Uuid, shelf: &Shelf, paths: Vec<PathBuf>, cx: &mut App) {
     if let Some(name) = cx.global::<Store>().library.video.shelf.clone()
         && cx.try_global::<Queue>().is_some()
     {
-        cx.global_mut::<Queue>().add(&name, paths);
+        cx.global_mut::<Queue>()
+            .add(
+                shelf
+                    .items
+                    .iter()
+                    .filter(|i| paths.contains(&i.path))
+                    .map(|item| Job {
+                        name: name.clone(),
+                        source: item.source(),
+                        origin: Origin::Shelf(id),
+                    }),
+            );
     }
 }
 fn snapshot(path: &Path) -> Result<Snapshot> {
@@ -77,113 +200,236 @@ fn snapshot(path: &Path) -> Result<Snapshot> {
 }
 #[derive(Default)]
 struct Watch {
+    dir: Option<PathBuf>,
     prior: Option<Snapshot>,
-    done: Snapshot,
+    baseline: Snapshot,
+    finished: HashMap<PathBuf, (Version, Outcome)>,
 }
 impl Watch {
-    fn poll(&mut self, files: Snapshot) -> Vec<PathBuf> {
+    fn poll(&mut self, files: Snapshot) -> Vec<(PathBuf, Version)> {
         let mut ready = vec![];
         if let Some(prior) = &self.prior {
-            self.done.retain(|p, _| files.contains_key(p));
+            self.baseline.retain(|p, id| files.get(p) == Some(id));
+            self.finished.retain(|p, (id, _)| files.get(p) == Some(id));
             for (path, id) in &files {
-                if id.0 > 0 && prior.get(path) == Some(id) && self.done.get(path) != Some(id) {
-                    ready.push(path.clone());
-                    self.done.insert(path.clone(), *id);
+                if id.0 > 0
+                    && prior.get(path) == Some(id)
+                    && !self.baseline.contains_key(path)
+                    && !self.finished.contains_key(path)
+                {
+                    ready.push((path.clone(), *id));
                 }
             }
         } else {
-            self.done = files.clone()
+            self.baseline = files.clone();
         }
         self.prior = Some(files);
         ready
     }
 }
+fn complete(job: &Job, result: Result<batch::Report>, cx: &mut App) {
+    if let Origin::Shelf(id) = job.origin
+        && let Ok(report) = &result
+        && !report.files.is_empty()
+    {
+        let outputs = ui::publications(std::slice::from_ref(report), true);
+        with_shelf(id, cx, |view, w, cx| {
+            outputs.publish(Show::Current, view, w, cx)
+        });
+    }
+    cx.global_mut::<Queue>().finish(&result);
+}
 pub(crate) fn install(cx: &mut App) {
-    cx.set_global(Queue::default());
+    let mut queue = Queue::default();
+    queue.reconcile(&cx.global::<Store>().library.video);
+    cx.set_global(queue);
     cx.spawn(async move |cx| {
-        let mut watching = None;
-        let mut watch = Watch::default();
         loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
             let config = cx.update(|cx| cx.global::<Store>().library.video.folder.clone());
-            if watching != config {
-                watching = config.clone();
-                watch = Watch::default()
-            }
             if let Some((name, path)) = config {
                 let folder = path.clone();
                 let result = cx.background_spawn(async move { snapshot(&folder) }).await;
                 cx.update(|cx| {
-                    if cx.global::<Store>().library.video.folder != watching {
+                    if !cx
+                        .global::<Store>()
+                        .library
+                        .video
+                        .folder
+                        .as_ref()
+                        .is_some_and(|(k, f)| *k == name && *f == path)
+                    {
                         return;
                     }
                     let queue = cx.global_mut::<Queue>();
                     match result {
-                        Ok(files) => queue.add(&name, watch.poll(files)),
+                        Ok(files) => queue.poll(&name, &path, files),
                         Err(e) => queue.last = Some((path, Some(e))),
                     }
                 });
             }
-            let job = cx.update(|cx| {
-                let (name, path) = cx.global_mut::<Queue>().waiting.pop_front()?;
-                let steps = cx
+            let next = cx.update(|cx| {
+                let (job, p) = cx.global_mut::<Queue>().begin()?;
+                let recipe = cx
                     .global::<Store>()
                     .library
                     .video
                     .presets
-                    .get(&name)?
-                    .clone();
-                let q = cx.global_mut::<Queue>();
-                q.busy = true;
-                q.progress = Progress::default();
-                Some((path, steps, q.progress.clone()))
+                    .get(&job.name)
+                    .cloned();
+                Some((job, recipe, p))
             });
-            if let Some((path, steps, p)) = job {
-                let file = path.clone();
+            if let Some((job, recipe, p)) = next {
+                let work = job.clone();
                 let result = cx
-                    .background_spawn(async move {
-                        let source = Source {
-                            path: file,
-                            reference: Default::default(),
-                            directory: false,
-                        };
-                        source.reference.remember(&source.path);
-                        let rt = Runtime::get()?;
-                        let r = batch::run(rt, vec![source], &steps, &p).remove(0);
-                        match r.error {
-                            Some(e) => Err(e),
-                            None => Ok(r.files.last().ok_or(INVALID)?.path.clone()),
-                        }
-                    })
+                    .background_spawn(async move { work.run(&recipe.ok_or(INVALID)?, &p) })
                     .await;
-                cx.update(|cx| {
-                    let q = cx.global_mut::<Queue>();
-                    q.busy = false;
-                    q.last = Some(match result {
-                        Ok(out) => (out, None),
-                        Err(e) => (path, Some(e)),
-                    });
-                });
+                cx.update(|cx| complete(&job, result, cx));
             }
         }
     })
     .detach();
 }
-#[test]
-fn baseline_stability_and_output_exclusion() {
-    let d = tempfile::tempdir().unwrap();
-    let path = d.path();
-    let mut w = Watch::default();
-    let scan = || snapshot(path).unwrap();
-    fs::write(path.join("old.mp4"), [1]).unwrap();
-    assert!(w.poll(scan()).is_empty());
-    let file = path.join("new.mov");
-    fs::write(&file, [1]).unwrap();
-    fs::write(path.join("new - ReadyDrop Video 1.mp4"), [1]).unwrap();
-    assert!(w.poll(scan()).is_empty());
-    fs::write(&file, [1, 2]).unwrap();
-    assert!(w.poll(scan()).is_empty());
-    assert_eq!(w.poll(scan()), [file]);
-    assert!(w.poll(scan()).is_empty());
-    assert!(Library::default().shelf.is_none() && Library::default().folder.is_none())
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ShelfWindow;
+    fn preset(file: &Path) -> Recipe {
+        let source = Source {
+            path: file.to_owned(),
+            directory: false,
+            reference: Default::default(),
+        };
+        let mut plan = Plan {
+            files: vec![adapter::Clip::new(source, true)],
+            steps: vec![],
+        };
+        plan.append(Step::new(Tool::Mute));
+        plan.recipe()
+    }
+    #[test]
+    fn unrelated_shelf_change_preserves_folder_jobs_until_success() {
+        let Some(rt) = super::super::tests::rt() else {
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let original = super::super::tests::fixture(rt, dir);
+        let mut lib = Library::default();
+        lib.presets.insert("A".into(), preset(&original));
+        lib.presets.insert("B".into(), preset(&original));
+        lib.folder = Some(("A".into(), dir.to_owned()));
+        let mut q = Queue::default();
+        q.reconcile(&lib);
+        let scan = |q: &mut Queue| q.poll("A", dir, snapshot(dir).unwrap());
+        scan(&mut q);
+        let a = dir.join("a.mp4");
+        let b = dir.join("b.mp4");
+        for f in [&a, &b] {
+            fs::copy(&original, f).unwrap();
+        }
+        scan(&mut q);
+        assert!(q.waiting.is_empty());
+        scan(&mut q);
+        lib.shelf = Some("B".into());
+        q.reconcile(&lib);
+        scan(&mut q);
+        assert_eq!(q.waiting.len(), 2);
+        assert!(q.watch.finished.is_empty());
+        for i in 0..2 {
+            let (job, p) = q.begin().unwrap();
+            assert!(q.busy());
+            assert_eq!(job.name, "A");
+            if i == 0 {
+                lib.shelf = None;
+                lib.presets.remove("B");
+                q.reconcile(&lib);
+                assert_eq!(q.waiting.len(), 1);
+                assert!(p.check().is_ok());
+            }
+            let result = job.run(&lib.presets["A"], &p);
+            let report = result.as_ref().unwrap();
+            assert_eq!(report.error, None);
+            assert!(batch::output(&report.files[0].path));
+            q.finish(&result);
+            assert!(!q.busy());
+            assert_eq!(q.watch.finished[&job.source.path].1, Outcome::Succeeded);
+        }
+        scan(&mut q);
+        scan(&mut q);
+        assert!(q.waiting.is_empty());
+        assert_eq!(q.watch.finished.len(), 2);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 5);
+    }
+    #[test]
+    fn dequeued_is_not_finished_and_failures_are_distinct() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let file = dir.join("a.mp4");
+        let mut lib = Library::default();
+        for name in ["A", "B"] {
+            lib.presets.insert(name.into(), preset(&file));
+        }
+        lib.folder = Some(("A".into(), dir.to_owned()));
+        let mut q = Queue::default();
+        q.reconcile(&lib);
+        q.poll("A", dir, snapshot(dir).unwrap());
+        fs::write(&file, [1]).unwrap();
+        for _ in 0..2 {
+            q.poll("A", dir, snapshot(dir).unwrap());
+        }
+        assert_eq!(q.waiting.len(), 1);
+        lib.folder = Some(("B".into(), dir.to_owned()));
+        q.reconcile(&lib);
+        assert!(q.watch.finished.is_empty() && q.waiting.is_empty());
+        q.poll("B", dir, snapshot(dir).unwrap());
+        let (job, _) = q.begin().unwrap();
+        assert_eq!(job.name, "B");
+        q.finish(&Err("flow-write".into()));
+        assert_eq!(q.watch.finished[&file].1, Outcome::Failed);
+        fs::write(&file, [1, 2]).unwrap();
+        for _ in 0..2 {
+            q.poll("B", dir, snapshot(dir).unwrap());
+        }
+        let (_, p) = q.begin().unwrap();
+        p.stop();
+        q.finish(&Err(CANCEL.into()));
+        assert_eq!(q.watch.finished[&file].1, Outcome::Cancelled);
+        assert!(!q.busy());
+        assert!(Library::default().shelf.is_none() && Library::default().folder.is_none());
+    }
+    #[gpui::test]
+    fn auto_returns_only_to_origin_and_never_queues_its_output(cx: &mut gpui::TestAppContext) {
+        let Some(rt) = super::super::tests::rt() else {
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let file = super::super::tests::fixture(rt, d.path());
+        let recipe = preset(&file);
+        cx.update(|cx| {
+            super::super::super::ui::install(cx, d.path().join("flows.json"));
+            cx.set_global(Queue::default());
+            let lib = &mut cx.global_mut::<Store>().library.video;
+            lib.presets.insert("test".into(), recipe.clone());
+            lib.shelf = Some("test".into());
+        });
+        let (other, other_w) = cx.add_window_view(ShelfWindow::new);
+        other_w.update(|_, cx| other.update(cx, |v, _| v.shelf.add(std::slice::from_ref(&file))));
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|w, cx| owner.update(cx, |v, cx| v.collect(std::slice::from_ref(&file), w, cx)));
+        let (job, p) = cx.update(|cx| cx.global_mut::<Queue>().begin().unwrap());
+        let result = job.run(&recipe, &p);
+        let output = result.as_ref().unwrap().files[0].path.clone();
+        cx.update(|cx| {
+            complete(&job, result, cx);
+            let item = &owner.read(cx).shelf.items[0];
+            assert_eq!(item.path, output);
+            assert!(item.selected && item.available());
+            assert_eq!(other.read(cx).shelf.items[0].path, file);
+            assert!(cx.global::<Queue>().waiting.is_empty());
+            assert!(!eligible(&output));
+        });
+        assert!(file.is_file());
+    }
 }

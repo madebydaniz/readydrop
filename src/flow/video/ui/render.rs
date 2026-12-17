@@ -14,17 +14,6 @@ fn describe(i: &Info) -> String {
         v.color_transfer
     )
 }
-fn line(id: impl Into<gpui::ElementId>, title: String, on: bool) -> gpui::Stateful<Div> {
-    row()
-        .id(id)
-        .min_h(px(33.))
-        .cursor_pointer()
-        .rounded(px(7.))
-        .hover(|s| s.bg(gpui::rgba(0x88888821)))
-        .aria_label(title.clone())
-        .child(label(title).truncate())
-        .child(form::check(on))
-}
 fn update(cx: &mut App, f: impl FnOnce(&mut Library)) -> Option<String> {
     if cx
         .global_mut::<Store>()
@@ -34,7 +23,8 @@ fn update(cx: &mut App, f: impl FnOnce(&mut Library)) -> Option<String> {
         return Some("flow-store-error".into());
     }
     if cx.try_global::<auto::Queue>().is_some() {
-        cx.global_mut::<auto::Queue>().reset()
+        let lib = cx.global::<Store>().library.video.clone();
+        cx.global_mut::<auto::Queue>().reconcile(&lib)
     }
     None
 }
@@ -60,7 +50,7 @@ impl Panel {
     fn library(&self, cx: &Context<Self>) -> Div {
         let mut body =
             form::stack().child(row().child(action("video-create", true, cx, |v, _, cx| {
-                v.steps.clear();
+                v.plan.steps.clear();
                 v.show(Page::Tools, cx)
             })));
         let lib = &cx.global::<Store>().library.video;
@@ -69,51 +59,59 @@ impl Panel {
         }
         body = body.child(hint(tr("video-auto-note")));
         for (n, (name, steps)) in lib.presets.iter().enumerate() {
+            let automatic = steps.automatic();
             let steps = steps.clone();
             let key = name.clone();
             let shelf = lib.shelf.as_ref() == Some(name);
             let watch = lib.folder.as_ref().filter(|(k, _)| k == name);
             let mut group = card().child(row().child(label(name.clone()).truncate()).child(
                 secondary(("use", n), "video-use").on_click(cx.listener(move |v, _, _, cx| {
-                    v.steps = steps.clone();
+                    v.plan.load(&steps);
                     v.edit(0, cx)
                 })),
             ));
-            group = group.child(line(("auto", n), tr("video-auto-shelf"), shelf).on_click(
-                cx.listener(move |v, _, _, cx| {
-                    v.note = update(cx, |l| l.shelf = (!shelf).then(|| key.clone()));
-                    cx.notify()
-                }),
-            ));
-            let key = name.clone();
             let enabled = watch.is_some();
-            group = group.child(
-                line(("folder", n), tr("video-auto-folder"), enabled).on_click(cx.listener(
-                    move |v, _, w, cx| {
-                        if enabled {
-                            v.note = update(cx, |l| l.folder = None);
-                            cx.notify();
-                            return;
-                        }
-                        let pick = crate::transfer::choose_folder(w, cx, "video-auto-folder");
-                        let name = key.clone();
-                        cx.spawn(async move |this, cx| {
-                            let choice = pick.await;
-                            let _ = this.update(cx, |v, cx| {
-                                match choice {
-                                    Ok(Some(path)) => {
-                                        v.note = update(cx, |l| l.folder = Some((name, path)))
+            if automatic {
+                group = group.child(
+                    form::check_row(("auto", n), tr("video-auto-shelf"), shelf).on_click(
+                        cx.listener(move |v, _, _, cx| {
+                            v.note = update(cx, |l| l.shelf = (!shelf).then(|| key.clone()));
+                            cx.notify()
+                        }),
+                    ),
+                );
+                let key = name.clone();
+
+                group = group.child(
+                    form::check_row(("folder", n), tr("video-auto-folder"), enabled).on_click(
+                        cx.listener(move |v, _, w, cx| {
+                            if enabled {
+                                v.note = update(cx, |l| l.folder = None);
+                                cx.notify();
+                                return;
+                            }
+                            let pick = crate::transfer::choose_folder(w, cx, "video-auto-folder");
+                            let name = key.clone();
+                            cx.spawn(async move |this, cx| {
+                                let choice = pick.await;
+                                let _ = this.update(cx, |v, cx| {
+                                    match choice {
+                                        Ok(Some(path)) => {
+                                            v.note = update(cx, |l| l.folder = Some((name, path)))
+                                        }
+                                        Err(e) => v.note = Some(e),
+                                        _ => (),
                                     }
-                                    Err(e) => v.note = Some(e),
-                                    _ => (),
-                                }
-                                cx.notify()
-                            });
-                        })
-                        .detach()
-                    },
-                )),
-            );
+                                    cx.notify()
+                                });
+                            })
+                            .detach()
+                        }),
+                    ),
+                );
+            } else {
+                group = group.child(hint(tr("flow-rebind")));
+            }
             if let Some((_, folder)) = watch {
                 group = group.child(hint(folder.display().to_string()))
             }
@@ -139,7 +137,7 @@ impl Panel {
             body = body.child(group)
         }
         if let Some(q) = cx.try_global::<auto::Queue>() {
-            if q.busy {
+            if q.busy() {
                 body = body.child(row().child(small(progress(&q.progress))).child(action(
                     "flow-cancel",
                     false,
@@ -164,7 +162,7 @@ impl Panel {
         let mut body = form::stack();
         if !self.quick {
             let mut steps = row().flex_wrap();
-            for (i, s) in self.steps.iter().enumerate() {
+            for (i, s) in self.plan.steps.iter().enumerate() {
                 steps = steps.child(
                     form::button(
                         ("step", i),
@@ -180,15 +178,11 @@ impl Panel {
             }
             body = body.child(steps).child(
                 row()
-                    .child(small(match self.step().from {
-                        None => tr("flow-originals"),
-                        Some(i) => format!(
-                            "{} · {} {}",
-                            tr("flow-inputs"),
-                            i + 1,
-                            tr(self.steps[i].tool.label())
-                        ),
-                    }))
+                    .child(small(format!(
+                        "{} · {}",
+                        tr("flow-inputs"),
+                        self.step().inputs.len()
+                    )))
                     .child(action("flow-select", false, cx, |v, _, cx| {
                         v.show(Page::Select, cx)
                     })),
@@ -196,88 +190,100 @@ impl Panel {
         }
         body = body.child(self.settings(cx));
         if !self.quick {
-            if self.active + 1 < self.steps.len() {
+            if self.active + 1 < self.plan.steps.len() {
                 body = body.child(toggle_row("video-keep", self.step().keep, cx, |v, cx| {
                     v.change().keep ^= true;
                     cx.notify()
                 }))
             }
             let mut tools = row().flex_wrap();
-            if self.steps.len() < super::super::super::plan::MAX_STEPS {
+            if self.plan.steps.len() < super::super::super::plan::MAX_STEPS {
                 tools = tools.child(action("flow-add", false, cx, |v, _, cx| {
                     v.show(Page::Tools, cx)
                 }))
             }
-            if self.steps.len() > 1 {
+            if self.plan.steps.len() > 1 {
                 tools = tools.child(action("video-undo", false, cx, |v, _, cx| {
-                    v.steps.pop();
-                    v.edit(v.steps.len() - 1, cx)
+                    v.plan.steps.pop();
+                    v.edit(v.plan.steps.len() - 1, cx)
                 }))
             }
             body = body.child(tools)
         }
-        body.child(row().child(small(tr("quick-beside"))).child(action(
-            "flow-save-as",
-            false,
+        let show = self.pickers.field(
+            "quick-show",
+            self.target,
+            &quick::PLACES,
             cx,
-            |v, _, cx| v.show(Page::Save, cx),
-        )))
+            |v, target| v.target = target,
+        );
+        let delivery = section().child(field_row("quick-show").child(show)).when(
+            self.target.save_row(false),
+            |r| {
+                r.child(divider()).child(quick::save_in(
+                    self.folder.as_deref(),
+                    false,
+                    cx,
+                    |v, _, cx| {
+                        v.folder = None;
+                        cx.notify()
+                    },
+                    Self::choose,
+                ))
+            },
+        );
+        body = body.child(delivery);
+        if let Err(e) = self.plan.validate() {
+            body = body.child(hint(message(&e)));
+        }
+        body.child(row().child(action("flow-save-as", false, cx, |v, _, cx| {
+            v.show(Page::Save, cx)
+        })))
     }
     fn inputs_page(&self, cx: &Context<Self>) -> Div {
         let mut body = card();
-        if !self.quick {
-            for (n, s) in self.steps[..self.active].iter().enumerate() {
-                if s.tool != Tool::Gif {
-                    body = body.child(
-                        line(
-                            ("source", n),
-                            format!("{} · {}", n + 1, tr(s.tool.label())),
-                            self.step().from == Some(n),
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.change().from = Some(n);
-                            cx.notify()
-                        })),
-                    )
-                }
+        let step = self.step();
+        let mut group = None;
+        for (n, item) in self
+            .plan
+            .choices(self.active, step.tool)
+            .into_iter()
+            .enumerate()
+        {
+            if !self.quick && group != Some(item.stage) {
+                group = Some(item.stage);
+                let heading = match item.stage {
+                    Some(i) => format!("{} · {}", i + 1, tr(self.plan.steps[i].tool.label())),
+                    None => tr("flow-originals"),
+                };
+                body = body.child(small(heading));
             }
+            let key = item.key;
+            let file = &self.plan.files[item.file].source.path;
+            let title = file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             body = body.child(
-                line("original", tr("flow-originals"), self.step().from.is_none()).on_click(
-                    cx.listener(|v, _, _, cx| {
-                        v.change().from = None;
+                form::check_row(("file", n), title, step.inputs.contains(&key)).on_click(
+                    cx.listener(move |v, _, _, cx| {
+                        v.toggle_input(key);
                         cx.notify()
                     }),
                 ),
-            )
-        }
-        if self.step().from.is_none() || self.quick {
-            for (n, (f, on)) in self.files.iter().enumerate() {
-                body = body.child(
-                    line(
-                        ("file", n),
-                        f.path
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .to_string(),
-                        *on,
-                    )
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.files[n].1 ^= true;
-                        cx.notify()
-                    })),
-                )
-            }
+            );
         }
         body
     }
     fn results(&self, cx: &Context<Self>) -> Div {
         let mut body = form::stack();
         if self.report.iter().any(|r| r.error.is_some()) {
-            body = body.child(row().child(action("flow-retry", false, cx, |v, _, cx| {
-                v.start(true, cx)
+            body = body.child(row().child(action("flow-retry", false, cx, |v, w, cx| {
+                v.start(true, w, cx)
             })))
         }
+        let mut key = 0usize;
         for (n, r) in self.report.iter().enumerate() {
             let mut item = card().child(
                 label(
@@ -294,7 +300,7 @@ impl Panel {
                 item = item.child(hint(message(e)))
             }
             for (index, file) in r.files.iter().enumerate() {
-                let key = n * super::super::super::plan::MAX_STEPS + file.step - 1;
+                key += 1;
                 let source = r.source.clone();
                 let path = file.path.clone();
                 let reveal = path.clone();
@@ -398,7 +404,7 @@ impl Render for Panel {
                 },
                 self.valid() && self.choices(self.rt.unwrap(), self.step().tool),
                 cx,
-                |v, _, cx| v.start(false, cx),
+                |v, w, cx| v.start(false, w, cx),
             )),
             Save => Some(action("flow-save", true, cx, |v, _, cx| v.save(cx))),
             Select => Some(action("quick-ok", true, cx, Self::back)),
@@ -413,7 +419,14 @@ impl Render for Panel {
         let count = format!(
             "{} · {}",
             tr("flow-inputs"),
-            self.files.iter().filter(|(_, on)| *on).count()
+            self.plan.steps.get(self.active).map_or_else(
+                || self.plan.files.iter().filter(|f| f.selected).count(),
+                |s| s
+                    .inputs
+                    .iter()
+                    .filter(|i| !matches!(i, Input::Slot(..)))
+                    .count()
+            )
         );
         let subtitle = if self.quick && page == Edit {
             form::subtitle_action(count, "quick-change", cx, |v, cx| v.show(Page::Select, cx))
@@ -443,7 +456,7 @@ impl Render for Panel {
         if let Some(note) = &self.note {
             body = body.child(hint(message(note)))
         }
-        if self.files.is_empty() && matches!(page, Edit | Select) {
+        if self.plan.files.is_empty() && matches!(page, Edit | Select) {
             body = body.child(hint(tr("video-empty")))
         }
         if self.refresh.is_none()
