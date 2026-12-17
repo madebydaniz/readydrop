@@ -3,6 +3,7 @@ use exif::{Context, In, Tag, Value, experimental::Writer};
 
 fn category(Tag(context, tag): Tag) -> Option<Category> {
     Some(match (context, tag) {
+        (Context::Gps, 0x07 | 0x1d) => GpsTime,
         (Context::Gps, _) => Location,
         (Context::Tiff, 0x132)
         | (Context::Exif, 0x9003 | 0x9004 | 0x9010..=0x9012 | 0x9290..=0x9292 | 0x882a) => Time,
@@ -75,6 +76,7 @@ pub(super) fn named(key: &str) -> Option<Category> {
         .map(|c| c.to_ascii_lowercase())
         .collect();
     Some(match name.as_str() {
+        "gpsdatestamp" | "gpstimestamp" | "gpsdatetime" => GpsTime,
         n if n.starts_with("gps") || n.starts_with("location") => Location,
         "latitude"
         | "longitude"

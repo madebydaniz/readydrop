@@ -33,11 +33,23 @@ fn exif_block() -> Vec<u8> {
             value: Value::Ascii(vec![b"sample".to_vec()]),
         })
         .collect();
-    fields.push(Field {
-        tag: Tag::Orientation,
-        ifd_num: In::PRIMARY,
-        value: Value::Short(vec![6]),
-    });
+    let triplet = |values: [u32; 3]| Value::Rational(values.map(|v| (v, 1).into()).to_vec());
+    for (tag, value) in [
+        (Tag::Orientation, Value::Short(vec![6])),
+        (Tag::GPSLatitude, triplet([48, 12, 0])),
+        (Tag::GPSLongitude, triplet([16, 22, 0])),
+        (
+            Tag::GPSDateStamp,
+            Value::Ascii(vec![b"2026:12:17".to_vec()]),
+        ),
+        (Tag::GPSTimeStamp, triplet([10, 30, 0])),
+    ] {
+        fields.push(Field {
+            tag,
+            ifd_num: In::PRIMARY,
+            value,
+        });
+    }
     let mut w = Writer::new();
     for f in &fields {
         w.push_field(f);
@@ -65,7 +77,11 @@ pub(in crate::flow) fn sample() -> Vec<u8> {
     for k in ATTRS {
         xml.push_str(&format!(" a:{k}='sample' "));
     }
-    xml.push_str("><a:GPSLongitude>sample</a:GPSLongitude><a:Rating>3</a:Rating></x>");
+    xml.push_str(
+        " a:GPSDateStamp='2026-12-17' a:GPSDateTime='2026-12-17T10:30:00Z'>\
+         <a:GPSTimeStamp>10:30:00Z</a:GPSTimeStamp>\
+         <a:GPSLongitude>sample</a:GPSLongitude><a:Rating>3</a:Rating></x>",
+    );
     let mut packet = b"http://ns.adobe.com/xap/1.0/\0".to_vec();
     packet.extend(xml.as_bytes());
     let mut output = jpeg[..2].to_vec();
@@ -82,15 +98,49 @@ fn tags(data: &[u8]) -> exif::Exif {
         .read_from_container(&mut Cursor::new(data))
         .unwrap()
 }
+pub(in crate::flow) fn assert_scan_preserved(source: &[u8], clean: &[u8]) {
+    let scan = |v: &[u8]| v.windows(2).position(|w| w == [255, 218]).unwrap();
+    assert_eq!(&clean[scan(clean)..], &source[scan(source)..]);
+}
+#[test]
+fn gps_timestamps_belong_to_time_and_location_but_coordinates_only_to_location() {
+    let source = sample();
+    let original = tags(&source);
+    for category in [Time, Location, Device] {
+        let mut s = Selection([false; 8]);
+        s.0[category as usize] = true;
+        let clean = strip(&source, s).unwrap();
+        let fields = tags(&clean);
+        assert_eq!(has(&clean, "GPSDateTime"), category == Device);
+        for (tag, key, keep) in [
+            (Tag::GPSDateStamp, "GPSDateStamp", category == Device),
+            (Tag::GPSTimeStamp, "GPSTimeStamp", category == Device),
+            (Tag::GPSLatitude, "GPSLatitude", category != Location),
+            (Tag::GPSLongitude, "GPSLongitude", category != Location),
+            (Tag::DateTime, "DateTimeOriginal", category != Time),
+            (Tag::Copyright, "rights", true),
+        ] {
+            let value = |data: &exif::Exif| {
+                data.get_field(tag, In::PRIMARY)
+                    .map(|f| f.display_value().to_string())
+            };
+            assert_eq!(
+                value(&fields),
+                value(&original).filter(|_| keep),
+                "EXIF {key}"
+            );
+            assert_eq!(has(&clean, key), keep, "XMP {key}");
+        }
+    }
+}
 #[test]
 fn selective_exif_and_xmp_keep_orientation_icc_and_exact_jpeg_scan() {
     let source = sample();
-    let scan = |v: &[u8]| v.windows(2).position(|w| w == [255, 218]).unwrap();
     for n in 0..8 {
         let mut s = Selection([false; 8]);
         s.0[n] = true;
         let clean = strip(&source, s).unwrap();
-        assert_eq!(&clean[scan(&clean)..], &source[scan(&source)..]);
+        assert_scan_preserved(&source, &clean);
         assert!(
             has(&clean, "ICC_PROFILE\0\x01\x01test profile    RGB ") && has(&clean, "a:Rating")
         );

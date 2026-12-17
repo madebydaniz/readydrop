@@ -19,7 +19,10 @@ impl Selection {
         !self.0.contains(&true)
     }
     fn removes(self, category: Option<Category>) -> bool {
-        category.is_some_and(|c| self.0[c as usize])
+        category.is_some_and(|c| match c {
+            GpsTime => self.0[Location as usize] || self.0[Time as usize],
+            _ => self.0[c as usize],
+        })
     }
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -32,6 +35,8 @@ enum Category {
     Keywords,
     Software,
     Rights,
+    // Both switches cover GPS timestamps. They have no separate checkbox.
+    GpsTime,
 }
 use Category::*;
 
