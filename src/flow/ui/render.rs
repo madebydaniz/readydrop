@@ -60,7 +60,6 @@ impl Panel {
                 library = library.child(entry(("recipe", i), name.clone()).on_click(cx.listener(
                     move |v, _, _, cx| {
                         if let Some(r) = cx.global::<Store>().library.recipes.get(&name) {
-                            v.mode = Mode::Flow;
                             v.plan.load(r);
                             v.fields[Field::Title as usize] = name.clone().into();
                             v.edit(0, cx)
@@ -75,7 +74,6 @@ impl Panel {
         {
             library = library.child(entry(k, tr(k)).on_click(cx.listener(move |v, _, _, cx| {
                 let d = v.defaults(cx);
-                v.mode = Mode::Flow;
                 v.plan.example(i, &d);
                 v.edit(0, cx);
             })))
@@ -89,20 +87,17 @@ impl Panel {
         }
         let active = self.active;
         let s = self.step();
-        let mut actions = row()
-            .when(!self.compact, |r| r.child(heading(tr(s.tool.label()))))
-            .child(action("flow-change", false, cx, |v, _, cx| {
-                v.go(Screen::Change, cx)
-            }));
-        if self.plan.steps.len() < MAX_STEPS {
+        let mut actions = row().child(action("flow-change", false, cx, |v, _, cx| {
+            v.go(Screen::Change, cx)
+        }));
+        if self.mode == Mode::Flow && self.plan.steps.len() < MAX_STEPS {
             actions = actions.child(action("flow-add", false, cx, |v, _, cx| {
                 v.go(Screen::Tools, cx)
             }))
         }
-        if self.compact {
-            body = body.child(row().child(heading(tr(s.tool.label()))))
-        }
-        body = body.child(actions);
+        body = body
+            .child(row().child(heading(tr(s.tool.label()))))
+            .child(actions);
         let preview = self.plan.preview();
         if let Some(e) = self.step_error(active, &preview[active]) {
             body = body.child(error(e))
@@ -307,8 +302,8 @@ impl Panel {
                 b.child(form::hint(tr("flow-drag")))
             })
     }
-    fn top_action(&self, cx: &Context<Self>) -> form::Button {
-        match self.screen {
+    fn top_action(&self, cx: &Context<Self>) -> Option<form::Button> {
+        Some(match self.screen {
             Screen::Edit => form::submit(
                 "flow-run",
                 "flow-run",
@@ -317,23 +312,11 @@ impl Panel {
                 |v, w, cx| v.start(false, w, cx),
             ),
             Screen::Scan | Screen::Run => action("flow-cancel", false, cx, Self::back),
-            Screen::Tools | Screen::Change => action(
-                if self.compact {
-                    "flow-wide"
-                } else {
-                    "flow-compact"
-                },
-                false,
-                cx,
-                |v, _, cx| {
-                    v.compact = !v.compact;
-                    cx.notify()
-                },
-            ),
+            Screen::Tools | Screen::Change => return None,
             Screen::Save => action("flow-save", true, cx, |v, _, cx| v.save(cx)),
             Screen::Done => action("flow-return", true, cx, Self::back),
             _ => action("flow-done", true, cx, Self::back),
-        }
+        })
     }
 }
 impl Render for Panel {

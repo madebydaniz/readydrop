@@ -169,7 +169,7 @@ pub(crate) fn header<T: 'static>(
     subtitle: impl IntoElement,
     close: fn(&mut T, &mut Window, &mut Context<T>),
     title: &'static str,
-    submit: Button,
+    submit: Option<Button>,
     dark: bool,
     cx: &Context<T>,
 ) -> ControlGroup {
@@ -186,7 +186,9 @@ pub(crate) fn header<T: 'static>(
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
                 .child(subtitle),
         )
-        .child(submit.size(ButtonSize::Header));
+        .when_some(submit, |row, button| {
+            row.child(button.size(ButtonSize::Header))
+        });
     ControlGroup(content)
 }
 

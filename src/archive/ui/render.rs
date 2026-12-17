@@ -711,7 +711,7 @@ impl Panel {
                 Format::Zip => "arc-create-zip",
                 Format::SevenZip => "arc-create-7z",
             },
-            submit,
+            Some(submit),
             dark,
             cx,
         )

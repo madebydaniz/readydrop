@@ -41,7 +41,7 @@ impl Panel {
     }
 
     pub(super) fn quick_height(&self) -> f32 {
-        let mut h = 356.;
+        let mut h = 321.;
         if self.more {
             h += 54.;
             if self.formats().contains(&Format::Jpeg) {
@@ -91,7 +91,7 @@ impl Panel {
                 subtitle,
                 Self::back,
                 Resize.label(),
-                submit,
+                Some(submit),
                 dark,
                 cx,
             ));
@@ -155,9 +155,6 @@ impl Panel {
             })
             .when_some(self.issue(), |b, e| b.child(form::validation(tr(e))));
         root.child(form::scroll("quick-controls", &self.scroll).child(body))
-            .child(row().child(action("quick-add", false, cx, |v, _, cx| {
-                v.go(Screen::Tools, cx)
-            })))
     }
 
     pub(super) fn set_axis(&mut self, axis: Axis) {

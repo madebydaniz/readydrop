@@ -19,7 +19,6 @@ use quick::Show;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
-    Tools,
     Quick(Tool),
     Flow,
 }
@@ -70,7 +69,6 @@ struct Model {
     more: bool,
     keep: bool,
     replace: bool,
-    compact: bool,
     progress: Arc<Progress>,
     task: Option<gpui::Task<()>>,
     picker: Option<gpui::Task<()>>,
@@ -123,7 +121,7 @@ pub(crate) fn open(
         let panel = Panel::new(
             Model {
                 screen: Screen::Scan,
-                mode: tool.map_or(Mode::Tools, Mode::Quick),
+                mode: tool.map_or(Mode::Flow, Mode::Quick),
                 show: Show::Current,
                 copy: true,
                 plan: Plan::default(),
@@ -134,7 +132,6 @@ pub(crate) fn open(
                 more: false,
                 keep: false,
                 replace: false,
-                compact: false,
                 progress,
                 task: Some(task),
                 picker: None,
@@ -252,12 +249,9 @@ impl Panel {
                 Screen::Pick => (110. + self.plan.files.len() as f32 * 52.).clamp(210., 430.),
                 _ => 320.,
             };
-            return gpui::size(px(if self.compact { 408. } else { 440. }), px(height));
+            return gpui::size(px(440.), px(height));
         }
-        gpui::size(
-            px(if self.compact { 408. } else { 546. }),
-            px(if self.compact { 526. } else { 586. }),
-        )
+        gpui::size(px(408.), px(526.))
     }
     fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.field = None;

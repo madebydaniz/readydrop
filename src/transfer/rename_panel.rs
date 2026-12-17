@@ -387,7 +387,7 @@ impl State {
             small(crate::shelf::source_count(&panel.sources)),
             Panel::close,
             "rename-title",
-            submit,
+            Some(submit),
             dark,
             cx,
         ));

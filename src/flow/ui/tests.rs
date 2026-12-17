@@ -156,6 +156,39 @@ fn jpeg_quality_uses_one_live_slider_and_survives_other_edits(cx: &mut gpui::Tes
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn compact_tools_keep_add_step_in_workflows(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = super::super::tests::setup(dir.path()).files[0].path.clone();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[path]);
+            v.perform(ShelfAction::Flow(None), w, cx);
+        });
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    let check_tools = |w: &mut gpui::VisualTestContext| {
+        assert!(w.debug_bounds("flow-wide").is_none() && w.debug_bounds("flow-compact").is_none());
+        assert_eq!(
+            panel.read_with(w, |p, cx| p.size(cx)),
+            gpui::size(px(408.), px(526.))
+        );
+    };
+    check_tools(w);
+    form::click(w, "flow-resize");
+    form::click(w, "flow-add");
+    check_tools(w);
+    form::click(w, "flow-images");
+    panel.read_with(w, |p, _| {
+        assert_eq!(p.plan.steps.len(), 2);
+        assert!(p.mode == Mode::Flow);
+        assert_eq!(p.step().inputs[0].producer(), Some(p.plan.steps[0].id));
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn quick_controls_keep_selection_settings_and_promote_without_replacing(
     cx: &mut gpui::TestAppContext,
 ) {
@@ -212,8 +245,9 @@ fn quick_controls_keep_selection_settings_and_promote_without_replacing(
             job::Destination::QuickResize { copy: false }
         ));
     });
-    form::click(w, "quick-add");
-    form::click(w, "flow-images");
+    assert!(w.debug_bounds("quick-add").is_none());
+    assert!(w.debug_bounds("flow-add").is_none());
+    panel.update(w, |v, cx| v.add(Images, cx));
     w.update(|_, cx| {
         panel.update(cx, |v, cx| {
             assert_eq!(v.plan.steps[0].id, step);
@@ -299,7 +333,7 @@ fn quick_resize_has_its_final_geometry_before_scan_and_ignores_late_completion(
             assert!(p.quick_resize() && p.screen == Screen::Scan && !p.valid());
             assert!(p.plan.steps.is_empty() && p.plan.files.is_empty());
             let size = p.size(cx);
-            assert_eq!(size, gpui::size(px(440.), px(356.)));
+            assert_eq!(size, gpui::size(px(440.), px(321.)));
             assert_eq!(window.bounds().size, size);
             window.simulate_next_frame(cx);
             (panel, size)

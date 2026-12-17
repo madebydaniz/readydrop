@@ -287,7 +287,14 @@ fn header_owns_action_size_and_only_enabled_submits_fire(cx: &mut gpui::TestAppC
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let send = submit("probe", "done", self.0, cx, |view, _, _| view.1 += 1)
                 .size(ButtonSize::Compact);
-            form::header(gpui::div(), |_, _, _| {}, "arc-create", send, false, cx)
+            form::header(
+                gpui::div(),
+                |_, _, _| {},
+                "arc-create",
+                Some(send),
+                false,
+                cx,
+            )
         }
     }
 

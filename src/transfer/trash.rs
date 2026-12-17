@@ -163,7 +163,7 @@ impl Sheet {
                 small(crate::shelf::source_count(&panel.sources)),
                 Panel::close,
                 "menu-trash",
-                submit,
+                Some(submit),
                 dark,
                 cx,
             ))
