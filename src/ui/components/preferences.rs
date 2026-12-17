@@ -53,12 +53,12 @@ mod tests {
                 _: &mut gpui::Window,
                 cx: &mut gpui::Context<Self>,
             ) -> impl IntoElement {
-                let toggle = form::switch("align", self.0, form::SwitchStyle::Preference)
-                    .debug_selector(|| "align".into())
-                    .on_click(cx.listener(|v, _, _, cx| {
+                let toggle = form::switch("align", self.0, form::SwitchStyle::Preference).on_click(
+                    cx.listener(|v, _, _, cx| {
                         v.0 = !v.0;
                         cx.notify()
-                    }));
+                    }),
+                );
                 group(self.0)
                     .child(setting(crate::ui::SLIDERS, "align", None, toggle))
                     .child(divider())

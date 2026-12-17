@@ -52,7 +52,7 @@ impl Pickers {
         choices: &'static [(T, &'static str)],
         cx: &Context<V>,
         change: fn(&mut V, T),
-    ) -> Div {
+    ) -> super::form::ControlGroup {
         let view = cx.weak_entity();
         self.select(id, selected, choices, move |value, cx| {
             let _ = view.update(cx, |v, cx| {
@@ -68,7 +68,7 @@ impl Pickers {
         selected: T,
         choices: &'static [(T, &'static str)],
         apply: impl Fn(T, &mut App) + Clone + 'static,
-    ) -> Div {
+    ) -> super::form::ControlGroup {
         #[cfg(target_os = "macos")]
         {
             use gpui::{div, px, rgba};
@@ -110,10 +110,10 @@ impl Pickers {
                         cx,
                     ));
                 });
-            div().flex().child(trigger)
+            super::form::ControlGroup(div().flex().child(trigger))
         }
         #[cfg(not(target_os = "macos"))]
-        inline(id, selected, choices, apply)
+        super::form::ControlGroup(inline(id, selected, choices, apply))
     }
 }
 
@@ -135,12 +135,7 @@ fn inline<T: Copy + PartialEq + 'static>(
                 ButtonStyle::Normal
             };
             button((gpui::ElementId::from(id), key), key, style)
-                .role(gpui::Role::RadioButton)
-                .aria_toggled(if value == selected {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
+                .radio_choice(value == selected)
                 .on_click(move |_, _, cx| set(value, cx))
         }))
 }

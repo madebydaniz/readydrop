@@ -147,8 +147,8 @@ impl Render for About {
             "copy",
             if self.copied.is_some() { "✓" } else { "copy" },
         )
-        .aria_label(tr("copy"))
-        .min_w(px(76.))
+        .accessible_label("copy")
+        .size(crate::ui::components::button::ButtonSize::Wide)
         .on_click(cx.listener(|this, _, _, cx| this.copy_id(cx)));
         let info = card()
             .px(px(10.))

@@ -3,8 +3,8 @@ use gpui::{App, Bounds, Context, Window, prelude::*, px};
 use std::time::Duration;
 type Secret = zeroize::Zeroizing<String>;
 use gpui::{
-    ClipboardItem, Div, ElementInputHandler, EntityInputHandler, KeyDownEvent, MouseButton, Pixels,
-    Point, Stateful, UTF16Selection, canvas, div, fill, point, rgb, rgba,
+    ClipboardItem, ElementInputHandler, EntityInputHandler, KeyDownEvent, MouseButton, Pixels,
+    Point, UTF16Selection, canvas, div, fill, point, rgb, rgba,
 };
 use std::ops::{Deref, Range};
 use unicode_segmentation::UnicodeSegmentation;
@@ -557,12 +557,17 @@ where
         });
     }
 
-    pub(crate) fn input(&self, key: &'static str, field: K, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn input(
+        &self,
+        key: &'static str,
+        field: K,
+        cx: &Context<Self>,
+    ) -> super::button::Control {
         let focused = self.field == Some(field);
         let entity = cx.entity();
         let reveal = focused && self.editor(field).reveal;
         let scroll = self.scroll.clone();
-        div()
+        let input = div()
             .id(key)
             .debug_selector(move || key.to_owned())
             .aria_label(tr(key))
@@ -652,7 +657,8 @@ where
                     p.selection_changed(w, cx);
                     cx.stop_propagation();
                 }),
-            )
+            );
+        super::button::Control(input)
     }
 
     pub(crate) fn insert_at_caret(

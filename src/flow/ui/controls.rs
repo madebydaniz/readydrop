@@ -7,14 +7,14 @@ fn choice(
     key: &'static str,
     selected: bool,
     change: impl Fn(&mut Options) + 'static,
-) -> Stateful<Div> {
+) -> form::Button {
     action(key, selected, cx, move |v, _, cx| {
         v.field = None;
         change(&mut v.step_mut().options);
         cx.notify();
     })
 }
-fn shift(cx: &Context<Panel>, key: &'static str, i: usize, n: usize, steps: bool) -> Stateful<Div> {
+fn shift(cx: &Context<Panel>, key: &'static str, i: usize, n: usize, steps: bool) -> form::Button {
     let delta = match key {
         "flow-up" => -1,
         "flow-down" => 1,
@@ -22,35 +22,35 @@ fn shift(cx: &Context<Panel>, key: &'static str, i: usize, n: usize, steps: bool
     };
     let allowed =
         i.checked_add_signed(delta).is_some_and(|j| j < n) && !(steps && n == 1 && delta == 0);
-    crate::ui::components::button::compact(
+    crate::ui::components::button::with_state(
         (
             if steps { "steps" } else { "items" },
             3 * i + (delta + 1) as usize,
         ),
         key,
-        allowed,
+        ButtonStyle::Normal,
+        allowed.into(),
     )
-    .when(allowed, |b| {
-        b.on_click(cx.listener(move |v, _, _, cx| {
-            let j = i.saturating_add_signed(delta);
-            if steps {
-                if i == j {
-                    v.plan.steps.remove(i);
-                } else {
-                    v.plan.steps.swap(i, j)
-                }
-                v.edit(j.min(v.plan.steps.len() - 1), cx)
+    .size(form::ButtonSize::Compact)
+    .on_click(cx.listener(move |v, _, _, cx| {
+        let j = i.saturating_add_signed(delta);
+        if steps {
+            if i == j {
+                v.plan.steps.remove(i);
             } else {
-                let inputs = &mut v.step_mut().inputs;
-                if i == j {
-                    inputs.remove(i);
-                } else {
-                    inputs.swap(i, j)
-                }
-                cx.notify()
+                v.plan.steps.swap(i, j)
             }
-        }))
-    })
+            v.edit(j.min(v.plan.steps.len() - 1), cx)
+        } else {
+            let inputs = &mut v.step_mut().inputs;
+            if i == j {
+                inputs.remove(i);
+            } else {
+                inputs.swap(i, j)
+            }
+            cx.notify()
+        }
+    }))
 }
 fn movement(cx: &Context<Panel>, i: usize, n: usize, steps: bool) -> Div {
     row().children(["flow-up", "flow-down", "×"].map(|key| shift(cx, key, i, n, steps)))

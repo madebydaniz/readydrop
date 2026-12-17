@@ -310,11 +310,10 @@ impl ShelfWindow {
                 s.child(div().absolute().top(px(18.)).child(icon(PIN, 14., MUTED)))
             })
             .child(
-                control("close-shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
-                    .absolute()
-                    .left(px(7.))
-                    .top(px(7.))
-                    .on_click(|_, window, cx| close_panel(window, cx)),
+                div().absolute().left(px(7.)).top(px(7.)).child(
+                    control("close-shelf", "M6.5 6.5l11 11M6.5 17.5l11-11")
+                        .on_click(|_, window, cx| close_panel(window, cx)),
+                ),
             );
 
         if let Some(item) = items

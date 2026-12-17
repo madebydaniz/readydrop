@@ -16,10 +16,7 @@ use crate::{
 };
 use gpui::{App, Context, Window, WindowHandle, prelude::*, px, size};
 use gpui::{Div, EntityInputHandler, FontWeight, Stateful, div, rgb, rgba};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Input {
@@ -304,7 +301,7 @@ impl State {
         size(px(410.), px(height))
     }
 
-    fn option(&self, replace: bool, key: &'static str, cx: &Context<Panel>) -> Stateful<Div> {
+    fn option(&self, replace: bool, key: &'static str, cx: &Context<Panel>) -> form::Control {
         let checked = replace == self.replace;
         form::radio(key, checked).on_click(cx.listener(move |panel, _, w, cx| {
             let state = &mut panel.model.rename;
@@ -366,14 +363,12 @@ impl State {
             );
         }
         let panel = cx.weak_entity();
-        div().flex_none().child(
-            crate::info_button(key)
-                .tooltip_show_delay(Duration::from_millis(150))
-                .hoverable_tooltip(move |_, cx| {
-                    let rows = panel.upgrade().and_then(|p| detail.rows(p.read(cx)));
-                    cx.new(|_| Tooltip(rows)).into()
-                }),
-        )
+        div()
+            .flex_none()
+            .child(crate::info_button(key).tooltip(move |_, cx| {
+                let rows = panel.upgrade().and_then(|p| detail.rows(p.read(cx)));
+                cx.new(|_| Tooltip(rows)).into()
+            }))
     }
 
     fn render(
@@ -601,7 +596,8 @@ mod tests {
         let pos = w.debug_bounds(key).unwrap().center();
         w.simulate_mouse_move(pos, None, Default::default());
         w.run_until_parked();
-        w.executor().advance_clock(Duration::from_millis(200));
+        w.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
         w.run_until_parked();
     }
 

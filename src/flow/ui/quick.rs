@@ -63,17 +63,23 @@ impl Panel {
             } else {
                 "flow-originals"
             }))
+            .into_any_element()
         } else {
             let count = match self.step().inputs.len() {
                 1 => tr("quick-image"),
                 n => counted("quick-images", n),
             };
             form::subtitle_action(count, "quick-change", cx, |v, cx| v.go(Screen::Pick, cx))
+                .into_any_element()
         };
         let submit = form::submit(
             "quick-apply",
             "quick-apply",
-            !scanning && self.valid(),
+            if scanning {
+                form::ButtonState::Loading
+            } else {
+                self.valid().into()
+            },
             cx,
             |v, w, cx| v.start(false, w, cx),
         );

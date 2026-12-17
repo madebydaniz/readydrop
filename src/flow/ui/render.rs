@@ -214,34 +214,32 @@ impl Panel {
                 let key = if reset { "flow-reset" } else { "flow-apply" };
                 let allowed = reset || (s.validate().is_ok() && (1..=100).contains(&o.quality));
                 actions = actions.child(
-                    crate::ui::components::button::styled(
+                    crate::ui::components::button::with_state(
                         (key, usize::from(shelf)),
                         key,
                         ButtonStyle::Normal,
-                        allowed,
+                        allowed.into(),
                     )
-                    .when(allowed, |b| {
-                        b.on_click(cx.listener(move |v, _, w, cx| {
-                            let value = (!reset).then_some(o);
-                            v.note = Some("flow-saved");
-                            if shelf {
-                                v.shelf.set(t, value);
-                                if let Some(owner) = w.root::<ShelfWindow>().flatten() {
-                                    owner.update(cx, |x, cx| {
-                                        x.media = v.shelf.clone();
-                                        cx.notify()
-                                    })
-                                }
-                            } else if cx
-                                .global_mut::<Store>()
-                                .update(|l| l.defaults.set(t, value))
-                                .is_err()
-                            {
-                                v.note = Some("flow-store-error")
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        let value = (!reset).then_some(o);
+                        v.note = Some("flow-saved");
+                        if shelf {
+                            v.shelf.set(t, value);
+                            if let Some(owner) = w.root::<ShelfWindow>().flatten() {
+                                owner.update(cx, |x, cx| {
+                                    x.media = v.shelf.clone();
+                                    cx.notify()
+                                })
                             }
-                            cx.notify()
-                        }))
-                    }),
+                        } else if cx
+                            .global_mut::<Store>()
+                            .update(|l| l.defaults.set(t, value))
+                            .is_err()
+                        {
+                            v.note = Some("flow-store-error")
+                        }
+                        cx.notify()
+                    })),
                 )
             }
             body = body.child(group.child(actions))
@@ -309,7 +307,7 @@ impl Panel {
                 b.child(form::hint(tr("flow-drag")))
             })
     }
-    fn top_action(&self, cx: &Context<Self>) -> Stateful<Div> {
+    fn top_action(&self, cx: &Context<Self>) -> form::Button {
         match self.screen {
             Screen::Edit => form::submit(
                 "flow-run",

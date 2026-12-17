@@ -1,6 +1,6 @@
 use super::*;
 use crate::{shelf::file_size, target};
-use gpui::{Div, FontWeight, Stateful, div, rgb, rgba};
+use gpui::{Div, FontWeight, div, rgb, rgba};
 
 use crate::ui::components::form::{
     self, ButtonStyle, action, button, card, hint, label, ltr, row, small, toggle,
@@ -180,7 +180,7 @@ impl Panel {
         controls.child(password)
     }
 
-    fn protection_choices(&self, opt: &Options, cx: &Context<Self>) -> Vec<Stateful<Div>> {
+    fn protection_choices(&self, opt: &Options, cx: &Context<Self>) -> Vec<form::Button> {
         let create = self.mode == Mode::Create;
         let saved = !create
             || opt.protection == Protection::Saved
@@ -689,7 +689,7 @@ impl Panel {
         body.child(action("cancel", false, cx, |s, w, cx| s.close(w, cx)))
     }
 
-    fn create_header(&self, opt: &Options, dark: bool, cx: &Context<Self>) -> Div {
+    fn create_header(&self, opt: &Options, dark: bool, cx: &Context<Self>) -> form::ControlGroup {
         let enabled = matches!(self.phase, Phase::Idle)
             && self.plan.is_some()
             && self.output(opt).is_some()

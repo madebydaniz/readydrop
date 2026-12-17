@@ -98,7 +98,7 @@ impl Preferences {
         selected: T,
         choices: &'static [(T, &'static str)],
         apply: impl Fn(&mut Activation, T) + Copy + 'static,
-    ) -> Div {
+    ) -> form::ControlGroup {
         self.pickers.select(id, selected, choices, move |v, cx| {
             Activation::edit(cx, |prefs| apply(prefs, v))
         })
@@ -213,7 +213,7 @@ impl Preferences {
         checked: bool,
         update: fn(&mut Activation, bool),
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> form::Control {
         form::switch(label, checked, form::SwitchStyle::Preference).on_click(cx.listener(
             move |_, _, _, cx| {
                 Activation::edit(cx, |prefs| update(prefs, !checked));
@@ -621,7 +621,7 @@ impl Preferences {
             .when(matches!(sheet, Sheet::Ignored(_)), |s| {
                 s.child(
                     pill("add-app", "+")
-                        .aria_label(tr("add-app"))
+                        .accessible_label("add-app")
                         .on_click(cx.listener(|this, _, window, cx| this.add_app(window, cx))),
                 )
             })

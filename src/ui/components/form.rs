@@ -1,10 +1,21 @@
-pub(crate) use super::button::{ButtonStyle, action, button, submit};
+pub(crate) use super::button::{
+    Button, ButtonSize, ButtonState, ButtonStyle, Control, action, button, submit,
+};
 use super::{button::control, paragraph};
 use crate::i18n::{rtl, tr};
 use gpui::{
     Context, Div, FocusHandle, FontWeight, Stateful, Window, WindowAppearance, div, prelude::*, px,
     rgb, rgba,
 };
+
+#[derive(IntoElement)]
+pub(crate) struct ControlGroup(pub(super) Div);
+
+impl RenderOnce for ControlGroup {
+    fn render(self, _: &mut Window, _: &mut gpui::App) -> impl IntoElement {
+        self.0
+    }
+}
 
 pub(crate) fn dark(window: &Window) -> bool {
     matches!(
@@ -38,8 +49,9 @@ pub(crate) enum SwitchStyle {
     #[cfg(any(target_os = "macos", all(test, debug_assertions)))]
     Preference,
 }
-pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> Stateful<Div> {
-    control(label)
+pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> Control {
+    let content = control(label)
+        .debug_selector(move || label.to_owned())
         .role(gpui::Role::CheckBox)
         .aria_toggled(if checked {
             gpui::Toggled::True
@@ -66,7 +78,8 @@ pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> 
                 .w(px(20.))
                 .bg(rgb(0xffffff))
                 .when(style == SwitchStyle::Form, |s| s.shadow_sm()),
-        )
+        );
+    Control(content)
 }
 pub(crate) fn card() -> Div {
     div()
@@ -121,9 +134,7 @@ pub(crate) fn toggle<T: 'static>(
     f: impl Fn(&mut T, &mut Context<T>) + 'static,
 ) -> Div {
     row().child(label(tr(key))).child(
-        switch(key, checked, SwitchStyle::Form)
-            .debug_selector(move || key.to_owned())
-            .on_click(cx.listener(move |s, _, _, cx| f(s, cx))),
+        switch(key, checked, SwitchStyle::Form).on_click(cx.listener(move |s, _, _, cx| f(s, cx))),
     )
 }
 fn back_button<T: 'static>(
@@ -158,11 +169,11 @@ pub(crate) fn header<T: 'static>(
     subtitle: impl IntoElement,
     close: fn(&mut T, &mut Window, &mut Context<T>),
     title: &'static str,
-    submit: Stateful<Div>,
+    submit: Button,
     dark: bool,
     cx: &Context<T>,
-) -> Div {
-    row()
+) -> ControlGroup {
+    let content = row()
         .flex_none()
         .h(px(36.))
         .gap(px(8.))
@@ -175,7 +186,8 @@ pub(crate) fn header<T: 'static>(
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
                 .child(subtitle),
         )
-        .child(super::button::header_size(submit))
+        .child(submit.size(ButtonSize::Header));
+    ControlGroup(content)
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -244,8 +256,8 @@ pub(crate) fn field_row(key: &'static str) -> Div {
 pub(crate) fn divider() -> Div {
     div().h(px(1.)).flex_none().bg(rgba(0x8888882b))
 }
-pub(crate) fn radio(key: &'static str, checked: bool) -> Stateful<Div> {
-    control(key)
+pub(crate) fn radio(key: &'static str, checked: bool) -> Control {
+    let content = control(key)
         .debug_selector(move || key.into())
         .aria_label(tr(key))
         .cursor_pointer()
@@ -269,7 +281,8 @@ pub(crate) fn radio(key: &'static str, checked: bool) -> Stateful<Div> {
                     s.child(div().rounded_full().size(px(5.)).bg(rgb(0xffffff)))
                 }),
         )
-        .child(tr(key))
+        .child(tr(key));
+    Control(content)
 }
 
 pub(crate) fn tab(backwards: bool, w: &mut Window, cx: &mut gpui::App) {
@@ -286,8 +299,8 @@ pub(crate) fn subtitle_action<T: 'static>(
     key: &'static str,
     cx: &Context<T>,
     f: impl Fn(&mut T, &mut Context<T>) + 'static,
-) -> Div {
-    row()
+) -> ControlGroup {
+    let content = row()
         .text_size(px(11.5))
         .line_height(px(16.))
         .child(small(count))
@@ -301,7 +314,8 @@ pub(crate) fn subtitle_action<T: 'static>(
                 .hover(|s| s.opacity(0.75))
                 .child(tr(key))
                 .on_click(cx.listener(move |v, _, _, cx| f(v, cx))),
-        )
+        );
+    ControlGroup(content)
 }
 
 pub(crate) fn stack() -> Div {
@@ -336,8 +350,8 @@ pub(crate) fn check(checked: bool) -> Div {
         })
 }
 
-pub(crate) fn checkbox(key: &'static str, checked: bool) -> Stateful<Div> {
-    control(key)
+pub(crate) fn checkbox(key: &'static str, checked: bool) -> Control {
+    let content = control(key)
         .debug_selector(move || key.into())
         .role(gpui::Role::CheckBox)
         .aria_label(tr(key))
@@ -352,5 +366,6 @@ pub(crate) fn checkbox(key: &'static str, checked: bool) -> Stateful<Div> {
         .items_center()
         .when(rtl(), |row| row.flex_row_reverse())
         .child(check(checked))
-        .child(tr(key))
+        .child(tr(key));
+    Control(content)
 }
