@@ -96,3 +96,52 @@ fn codecs_and_size() {
     p.stop();
     assert_eq!(rt.probe(&path, &p).unwrap_err(), CANCEL);
 }
+#[test]
+fn private_tags_and_artwork() {
+    let Some(rt) = rt() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture(rt, dir.path());
+    let original = fs::read(&path).unwrap();
+    let s = Step::new(Tool::Strip);
+    let r = process(rt, &path, &[s.clone()]).unwrap();
+    eprintln!("removed {}", r.note);
+    assert_eq!(r.info.tags["title"], "Demo");
+    assert!(!r.info.tags.contains_key("artist") && !r.info.tags.contains_key("location"));
+    assert!(
+        r.info
+            .streams
+            .iter()
+            .all(|s| !s.tags.contains_key("creation_time"))
+    );
+    let payload = |b: &[u8]| {
+        let start = b.windows(4).position(|w| w == b"mdat").unwrap();
+        b[start..b.windows(4).position(|w| w == b"moov").unwrap()].to_vec()
+    };
+    assert_eq!(payload(&original), payload(&fs::read(r.path).unwrap()));
+    let mut mark = Step::new(Tool::Watermark);
+    mark.mark.text = "سلام دنیا".into();
+    mark.mark.angle = 20;
+    let (img, rtl) = mark.mark.raster().unwrap();
+    assert!(rtl && img.width() > img.height());
+    let logo = dir.path().join("mark.png");
+    img.save(&logo).unwrap();
+    let mut crop = Step::new(Tool::Crop);
+    crop.crop.shape = overlay::Shape::Square;
+    let r = process(
+        rt,
+        &path,
+        &[crop, mark.clone(), s, Step::new(Tool::Compress)],
+    )
+    .unwrap();
+    assert_eq!(r.info.dims(), (180, 180));
+    assert!(!r.info.tags.contains_key("artist"));
+    mark.mark.logo = Some(logo.clone());
+    let marked = process(rt, &path, &[mark]).unwrap();
+    if let Some(e) = std::env::var_os("RD_VIDEO_EVIDENCE") {
+        let d = PathBuf::from(e);
+        fs::copy(logo, d.join("rtl.png")).unwrap();
+        fs::copy(marked.path, d.join("logo.mp4")).unwrap();
+        fs::copy(r.path, d.join("cropped-rtl.mp4")).unwrap();
+    }
+    assert_eq!(original, fs::read(path).unwrap());
+}

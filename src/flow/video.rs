@@ -9,7 +9,9 @@ use std::{
     },
 };
 mod engine;
+mod overlay;
 mod runtime;
+mod tags;
 #[cfg(test)]
 mod tests;
 
@@ -26,18 +28,30 @@ pub(crate) enum Tool {
     Convert,
     Compress,
     Resize,
+    Crop,
+    Strip,
+    Watermark,
 }
 impl Tool {
-    pub(crate) const ALL: [Self; 3] = [Self::Convert, Self::Compress, Self::Resize];
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Convert,
+        Self::Compress,
+        Self::Resize,
+        Self::Crop,
+        Self::Strip,
+        Self::Watermark,
+    ];
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Convert => "video-convert",
             Self::Compress => "video-compress",
             Self::Resize => "video-resize",
+            Self::Crop => "video-crop",
+            Self::Strip => "video-strip",
+            Self::Watermark => "video-watermark",
         }
     }
 }
-
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 enum Container {
     Mp4,
@@ -118,6 +132,9 @@ struct Step {
     upscale: bool,
     from: Option<usize>,
     keep: bool,
+    metadata: super::metadata::Selection,
+    crop: overlay::Crop,
+    mark: overlay::Mark,
 }
 impl Step {
     fn new(tool: Tool) -> Self {
@@ -132,6 +149,9 @@ impl Step {
             upscale: false,
             from: None,
             keep: false,
+            metadata: Default::default(),
+            crop: Default::default(),
+            mark: Default::default(),
         }
     }
 }

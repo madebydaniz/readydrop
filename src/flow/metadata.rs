@@ -22,6 +22,9 @@ impl Selection {
     pub fn empty(self) -> bool {
         !self.0.contains(&true)
     }
+    pub fn removes_tag(self, key: &str) -> bool {
+        self.removes(fields::named(key))
+    }
     fn removes(self, category: Option<Category>) -> bool {
         category.is_some_and(|c| match c {
             GpsTime => self.0[Location as usize] || self.0[Time as usize],

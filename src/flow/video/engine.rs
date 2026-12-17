@@ -89,14 +89,60 @@ pub(super) struct Product {
 }
 impl Render<'_> {
     pub fn make(&self, dir: &Path) -> Result<Product> {
+        let mut r = self.render(dir)?;
+        for s in self.steps.iter().filter(|s| s.tool == Tool::Strip) {
+            let (after, note) = tags::strip(self.rt, &r.path, &r.info, s.metadata, self.progress)?;
+            r.info = after;
+            r.note.push_str(&format!(" · {note}"));
+        }
+        Ok(r)
+    }
+    fn render(&self, dir: &Path) -> Result<Product> {
         let step = self.steps.last().ok_or_else(|| INVALID.to_string())?;
         let i = self.info;
+        if self.steps.iter().all(|s| s.tool == Tool::Strip) {
+            let path = dir.join(format!("{}.{}", uuid::Uuid::new_v4(), i.container.ext()));
+            use std::io::{Read, Write};
+            let mut input = fs::File::open(self.source).map_err(io)?;
+            let mut out = fs::File::create_new(&path).map_err(io)?;
+            let mut buf = vec![0; 256 << 10];
+            self.progress.duration.store(i.bytes, Relaxed);
+            self.progress.micros.store(0, Relaxed);
+            loop {
+                self.progress.check()?;
+                let n = input.read(&mut buf).map_err(io)?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n]).map_err(io)?;
+                self.progress.micros.fetch_add(n as u64, Relaxed);
+            }
+            return Ok(Product {
+                path,
+                info: i.clone(),
+                note: "ISO BMFF".into(),
+            });
+        }
         if i.hdr() {
             return Err(HDR.into());
         }
         let mut filters = Vec::new();
         let mut dims = i.dims();
+        if !matches!(
+            i.video().sample_aspect_ratio.as_str(),
+            "" | "1:1" | "N/A" | "0:1"
+        ) {
+            filters.push(format!("scale={}:{},setsar=1", dims.0, dims.1));
+        }
         for s in self.steps {
+            if s.tool == Tool::Crop {
+                let (w, h, x, y) = s.crop.rect(dims)?;
+                dims = (w, h);
+                filters.push(format!("crop={w}:{h}:{x}:{y}"));
+            }
+            if s.tool == Tool::Watermark {
+                filters.push(s.mark.filter(dir, dims)?);
+            }
             if s.tool == Tool::Resize {
                 dims = resize(dims, s)?;
                 filters.push(format!(

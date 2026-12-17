@@ -10,6 +10,7 @@ include = ["build.rs", "src/**", "locales/*.ftl", "assets/readydrop.png", "READM
 
 [dependencies]
 async-channel = "2"
+cosmic-text = "0.19"
 encoding_rs = "0.8"
 jiff = "0.2"
 regex = "1"
