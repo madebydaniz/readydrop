@@ -10,7 +10,6 @@ pub(crate) enum ShelfAction {
     RenameFiles,
     Flow(Option<Tool>),
     Archive,
-    ArchiveSettings,
     #[cfg(not(target_os = "macos"))]
     AppSettings,
     Review,
@@ -89,7 +88,7 @@ impl ShelfAction {
                 Tool::Optimize => "M5 22V2h9l5 5v15zM14 2v6h5M8 12h8m-6-1.5v3M8 17h8m-2-1.5v3",
             },
             Self::Flow(None) => "M4 20l-1-2L15 6l3 3L6 21zM12 9l3 3M5 3v6M2 6h6M19 13v6M16 16h6",
-            Self::Archive | Self::ArchiveSettings => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
+            Self::Archive => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
             #[cfg(not(target_os = "macos"))]
             Self::AppSettings => SLIDERS,
             Self::Transfer(Transfer::Copy) => "M9 9h12v12H9zM5 15H3V3h12v2",
@@ -145,7 +144,6 @@ impl ShelfAction {
             actions.push((Self::RenameFiles, "menu-rename-files"));
             actions.push((Self::Archive, "arc-create"));
         }
-        actions.push((Self::ArchiveSettings, "arc-shelf"));
         if !empty {
             actions.push((Self::Trash, "menu-trash"));
         }
@@ -200,12 +198,7 @@ impl ShelfWindow {
                 }
                 self.shelf.sort_by(sort);
             }
-            ShelfAction::Archive | ShelfAction::ArchiveSettings => archive::ui::open(
-                window,
-                matches!(action, ShelfAction::ArchiveSettings),
-                false,
-                cx,
-            ),
+            ShelfAction::Archive => archive::ui::open(window, false, false, cx),
             ShelfAction::Review => self.toggle(window, cx),
             #[cfg(not(target_os = "macos"))]
             ShelfAction::AppSettings => archive::ui::open_settings(cx),
@@ -261,4 +254,25 @@ fn portable_media_tools_have_distinct_icons() {
         let path = ShelfAction::Flow(Some(tool)).icon_path();
         assert!(!path.is_empty() && icons.insert(path), "{}", tool.label());
     }
+}
+
+#[test]
+fn shelf_menus_offer_archive_creation_without_archive_preferences() {
+    for expanded in [false, true] {
+        for empty in [false, true] {
+            let menu = ShelfAction::menu(empty, expanded);
+            assert!(!menu.iter().any(|(_, key)| *key == "arc-shelf"));
+            assert_eq!(
+                menu.iter()
+                    .any(|(a, key)| matches!(a, ShelfAction::Archive) && *key == "arc-create"),
+                !empty
+            );
+        }
+    }
+    #[cfg(target_os = "macos")]
+    assert!(
+        !super::menu::file_menu()
+            .iter()
+            .any(|(_, key)| *key == "arc-shelf")
+    );
 }

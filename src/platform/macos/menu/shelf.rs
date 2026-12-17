@@ -173,7 +173,6 @@ impl Builder {
             place(ShelfAction::Archive, "arc-create");
             place(ShelfAction::CopyPaths, "copy-paths");
         }
-        place(ShelfAction::ArchiveSettings, "arc-shelf");
         if can_transfer {
             place(ShelfAction::Trash, "menu-trash");
         }

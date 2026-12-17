@@ -113,7 +113,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "menu-text" => "doc.text",
         "menu-info" => "info.circle.fill",
         "menu-trash" => "trash",
-        "arc-create" | "arc-shelf" => "archivebox",
+        "arc-create" => "archivebox",
         "date-added" => "calendar",
         "name-az" => "arrow.up",
         "name-za" => "arrow.down",

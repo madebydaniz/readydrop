@@ -1,6 +1,5 @@
 archives = Archives
 arc-create = Create Archive…
-arc-shelf = Shelf archive settings…
 arc-shelf-title = Archive Settings for This Shelf
 arc-app-title = Settings · Archives
 arc-operation-hint = Changes apply only to this archive.
