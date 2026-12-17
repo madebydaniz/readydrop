@@ -15,6 +15,10 @@ impl Default for Selection {
     }
 }
 impl Selection {
+    // Saved Strip operations predating the checklist removed every supported category.
+    pub(super) fn legacy_strip() -> Self {
+        Self([true; 8])
+    }
     pub fn empty(self) -> bool {
         !self.0.contains(&true)
     }

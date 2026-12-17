@@ -108,7 +108,7 @@ pub(crate) struct Options {
     page: Page,
     fit: Fit,
     margin: u32,
-    #[serde(default)]
+    #[serde(default = "metadata::Selection::legacy_strip")]
     metadata: metadata::Selection,
 }
 impl Default for Options {

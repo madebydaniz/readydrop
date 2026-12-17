@@ -597,30 +597,51 @@ fn new_outputs_are_required_for_convert_and_documents_and_paths_survive_restart(
     );
 }
 #[test]
-fn legacy_defaults_and_recipes_load_selective_metadata_defaults() {
+fn legacy_strip_removes_all_supported_categories_without_reencoding() {
     let dir = tempfile::tempdir().unwrap();
-    let mut p = setup(dir.path());
-    p.add(Strip, Options::default());
-    let mut lib = recipes::Library::default();
-    lib.defaults.set(Strip, Some(Options::default()));
-    lib.recipes.insert("Clean".into(), p.recipe());
-    let mut encoded = serde_json::to_value(lib).unwrap();
-    encoded.as_object_mut().unwrap().remove("last_pdf_dir");
-    encoded["defaults"][Strip.label()]
-        .as_object_mut()
-        .unwrap()
-        .remove("metadata");
-    encoded["recipes"]["Clean"][0]["options"]
-        .as_object_mut()
-        .unwrap()
-        .remove("metadata");
-    let lib: recipes::Library = serde_json::from_value(encoded).unwrap();
+    let path = dir.path().join("flows.json");
+    let options = serde_json::json!({
+        "axis":"Long", "limit":1280, "upscale":false, "format":"Webp", "quality":85,
+        "best":true, "black":false, "page":"Auto", "fit":"Contain", "margin":0
+    });
+    let legacy = serde_json::json!({
+        "defaults": {"flow-strip": options},
+        "recipes": {"Clean": [{
+            "id":"7110d813-01b7-4593-99e9-ac19d13e820a", "name":"Clean",
+            "tool":"Strip", "options":options, "rules":[{"All":null}]
+        }]}
+    });
+    fs::write(&path, legacy.to_string()).unwrap();
+    let mut store = recipes::Store::open(path.clone());
+    let jpeg = metadata::tests::sample();
+    let input = dir.path().join("input.jpg");
+    fs::write(&input, &jpeg).unwrap();
+    let mut plan = Plan {
+        files: vec![source(input)],
+        ..Default::default()
+    };
+    plan.load(&store.library.recipes["Clean"]);
+    assert_eq!(plan.steps[0].options.metadata.0, [true; 8]);
+    assert_eq!(store.library.defaults.get(Strip).metadata.0, [true; 8]);
+    let report = job(plan, dir.path()).run(&Progress::default(), &[]);
+    assert!(report.errors.is_empty());
+    let clean = fs::read(&report.files[0].path).unwrap();
+    metadata::tests::assert_all_categories_removed(&clean);
+    metadata::tests::assert_scan_preserved(&jpeg, &clean);
+
+    let fresh = Defaults::default().get(Strip);
     assert_eq!(
-        lib.defaults.get(Strip).metadata,
-        metadata::Selection::default()
+        fresh.metadata.0,
+        [true, true, true, true, false, false, false, false]
     );
-    p.load(&lib.recipes["Clean"]);
-    assert_eq!(p.steps[0].options.metadata, metadata::Selection::default());
+    store
+        .update(|lib| lib.defaults.set(Strip, Some(fresh)))
+        .unwrap();
+    let reloaded = recipes::Store::open(path);
+    assert_eq!(reloaded.library.defaults.get(Strip), fresh);
+    let mut plan = Plan::default();
+    plan.load(&reloaded.library.recipes["Clean"]);
+    assert_eq!(plan.steps[0].options.metadata.0, [true; 8]);
 }
 
 #[test]

@@ -102,6 +102,15 @@ pub(in crate::flow) fn assert_scan_preserved(source: &[u8], clean: &[u8]) {
     let scan = |v: &[u8]| v.windows(2).position(|w| w == [255, 218]).unwrap();
     assert_eq!(&clean[scan(clean)..], &source[scan(source)..]);
 }
+pub(in crate::flow) fn assert_all_categories_removed(clean: &[u8]) {
+    let fields = tags(clean);
+    for (tag, key) in TAGS.into_iter().zip(ATTRS) {
+        assert!(fields.get_field(tag, In::PRIMARY).is_none(), "EXIF {key}");
+        assert!(!has(clean, key), "XMP {key}");
+    }
+    assert!(fields.get_field(Tag::Orientation, In::PRIMARY).is_some());
+    assert!(has(clean, "ICC_PROFILE") && has(clean, "a:Rating"));
+}
 #[test]
 fn gps_timestamps_belong_to_time_and_location_but_coordinates_only_to_location() {
     let source = sample();
