@@ -237,28 +237,31 @@ impl Panel {
         group
     }
 
+    pub(super) fn toggle_language(&mut self, i: usize, cx: &mut Context<Self>) {
+        let settings = &mut self.step_mut().options.ocr;
+        settings.languages[i] ^= true;
+        let languages = settings.languages;
+        self.note = None;
+        if languages.contains(&true)
+            && cx.try_global::<Store>().is_some()
+            && cx
+                .global_mut::<Store>()
+                .update(|l| l.languages = Some(languages))
+                .is_err()
+        {
+            self.note = Some("flow-store-error")
+        }
+        cx.notify()
+    }
+
     pub(super) fn languages(&self, cx: &Context<Self>) -> Div {
         let mut list = section().child(form::hint(tr("ocr-languages")));
         for (i, key) in ["ocr-en", "ocr-de", "ocr-fa"].into_iter().enumerate() {
             let on = self.step().options.ocr.languages[i];
-            list = list.child(form::check_row(key, tr(key), on).on_click(cx.listener(
-                move |v, _, _, cx| {
-                    let settings = &mut v.step_mut().options.ocr;
-                    settings.languages[i] ^= true;
-                    let languages = settings.languages;
-                    v.note = None;
-                    if languages.contains(&true)
-                        && cx.try_global::<Store>().is_some()
-                        && cx
-                            .global_mut::<Store>()
-                            .update(|l| l.languages = Some(languages))
-                            .is_err()
-                    {
-                        v.note = Some("flow-store-error")
-                    }
-                    cx.notify()
-                },
-            )));
+            list = list.child(
+                form::check_row(key, tr(key), on)
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_language(i, cx))),
+            );
         }
         list
     }

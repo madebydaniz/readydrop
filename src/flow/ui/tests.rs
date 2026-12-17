@@ -842,3 +842,74 @@ fn ocr_new_shelf_folder_and_remembered_languages(cx: &mut gpui::TestAppContext) 
         );
     });
 }
+
+#[gpui::test]
+fn ocr_shelf_languages_survive_other_shelves_and_explicit_recipes(cx: &mut gpui::TestAppContext) {
+    const EN: [bool; 3] = [true, false, false];
+    const FA: [bool; 3] = [false, false, true];
+    const DE: [bool; 3] = [false, true, false];
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("flows.json");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/native.pdf");
+    cx.update(|cx| {
+        install(cx, store.clone());
+        assert_eq!(
+            effective_defaults(&Defaults::default(), cx)
+                .get(Extract)
+                .ocr
+                .languages,
+            EN
+        );
+    });
+    let a = cx.add_window(ShelfWindow::new);
+    let b = cx.add_window(ShelfWindow::new);
+    let open = |window: gpui::WindowHandle<ShelfWindow>, cx: &mut gpui::TestAppContext| {
+        window
+            .update(cx, |v, w, cx| {
+                if v.shelf.items.is_empty() {
+                    v.shelf.add(std::slice::from_ref(&file));
+                }
+                v.perform(ShelfAction::Flow(Some(Extract)), w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window.update(cx, |v, _, _| v.panel::<Panel>()).unwrap()
+    };
+    let mut options = Options::default();
+    options.ocr.languages = FA;
+    a.update(cx, |v, _, _| v.media.set(Extract, Some(options)))
+        .unwrap();
+    let first = open(a, cx);
+    assert_eq!(
+        first.read_with(cx, |v, _| v.step().options.ocr.languages),
+        FA
+    );
+    a.update(cx, |v, w, cx| v.restore_shelf(w, cx)).unwrap();
+    options.ocr.languages = DE;
+    cx.update(|cx| {
+        cx.global_mut::<Store>()
+            .update(|l| l.defaults.set(Extract, Some(options)))
+            .unwrap()
+    });
+    let recipe = open(b, cx).update(cx, |v, cx| {
+        assert_eq!(v.step().options.ocr.languages, DE);
+        v.toggle_language(0, cx);
+        v.toggle_language(1, cx);
+        assert_eq!(v.step().options.ocr.languages, EN);
+        serde_json::to_string(&v.plan.recipe()).unwrap()
+    });
+    assert_eq!(Store::open(store).library.languages, Some(EN));
+    open(a, cx).update(cx, |v, cx| {
+        assert_eq!(v.step().options.ocr.languages, FA);
+        assert_eq!(
+            effective_defaults(&Defaults::default(), cx)
+                .get(Extract)
+                .ocr
+                .languages,
+            DE
+        );
+        v.plan.load(&serde_json::from_str(&recipe).unwrap());
+        assert_eq!(v.step().options.ocr.languages, EN);
+        assert_eq!(v.defaults(cx).get(Extract).ocr.languages, FA);
+    });
+}

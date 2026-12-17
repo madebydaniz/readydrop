@@ -87,9 +87,18 @@ impl Drop for Model {
     }
 }
 fn effective_defaults(shelf: &Defaults, cx: &App) -> Defaults {
-    cx.try_global::<Store>()
-        .map(|s| s.library.defaults.effective(shelf))
-        .unwrap_or_else(|| shelf.clone())
+    let Some(store) = cx.try_global::<Store>() else {
+        return shelf.clone();
+    };
+    let mut defaults = store.library.defaults.effective(shelf);
+    if !defaults.custom(Extract)
+        && let Some(languages) = store.library.languages.filter(|l| l.contains(&true))
+    {
+        let mut options = Options::default();
+        options.ocr.languages = languages;
+        defaults.set(Extract, Some(options));
+    }
+    defaults
 }
 pub(crate) fn open(
     view: &ShelfWindow,
@@ -324,12 +333,7 @@ impl Panel {
         if self.plan.steps.len() >= MAX_STEPS {
             return;
         }
-        let mut o = self.defaults(cx).get(t);
-        if t == Extract
-            && let Some(languages) = cx.try_global::<Store>().and_then(|s| s.library.languages)
-        {
-            o.ocr.languages = languages;
-        }
+        let o = self.defaults(cx).get(t);
         let promote = matches!(self.mode, Mode::Quick(_)) && !self.plan.steps.is_empty();
         if promote {
             self.mode = Mode::Flow
