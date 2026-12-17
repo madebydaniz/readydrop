@@ -14,6 +14,7 @@ mod runtime;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod tone;
 
 use runtime::{Info, Runtime};
 type Result<T> = std::result::Result<T, String>;
@@ -31,15 +32,25 @@ pub(crate) enum Tool {
     Crop,
     Strip,
     Watermark,
+    Speed,
+    Mute,
+    Gif,
+    Sdr,
+    Fit,
 }
 impl Tool {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Convert,
         Self::Compress,
         Self::Resize,
         Self::Crop,
         Self::Strip,
         Self::Watermark,
+        Self::Speed,
+        Self::Mute,
+        Self::Gif,
+        Self::Sdr,
+        Self::Fit,
     ];
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -49,6 +60,11 @@ impl Tool {
             Self::Crop => "video-crop",
             Self::Strip => "video-strip",
             Self::Watermark => "video-watermark",
+            Self::Speed => "video-speed",
+            Self::Mute => "video-mute",
+            Self::Gif => "video-gif",
+            Self::Sdr => "video-sdr",
+            Self::Fit => "video-fit",
         }
     }
 }
@@ -132,6 +148,12 @@ struct Step {
     upscale: bool,
     from: Option<usize>,
     keep: bool,
+    speed: u16,
+    constant: bool,
+    fps: u8,
+    repeat: bool,
+    target_kb: u64,
+    reduce: bool,
     metadata: super::metadata::Selection,
     crop: overlay::Crop,
     mark: overlay::Mark,
@@ -149,6 +171,12 @@ impl Step {
             upscale: false,
             from: None,
             keep: false,
+            speed: 150,
+            constant: false,
+            fps: 12,
+            repeat: true,
+            target_kb: 5000,
+            reduce: false,
             metadata: Default::default(),
             crop: Default::default(),
             mark: Default::default(),

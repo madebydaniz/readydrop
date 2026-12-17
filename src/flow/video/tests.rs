@@ -145,3 +145,77 @@ fn private_tags_and_artwork() {
     }
     assert_eq!(original, fs::read(path).unwrap());
 }
+#[test]
+fn timing_mute_gif_and_cap() {
+    let Some(rt) = rt() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture(rt, dir.path());
+    let mute = process(rt, &path, &[Step::new(Tool::Mute)]).unwrap();
+    assert_eq!(mute.info.count("audio"), 0);
+    let mut s = Step::new(Tool::Speed);
+    for n in [200, 50] {
+        s.speed = n;
+        s.constant = n == 200;
+        let out = process(rt, &path, &[s.clone()]).unwrap();
+        assert_eq!(out.info.count("audio"), 1);
+        assert!((out.info.seconds - 200. / n as f64).abs() < 0.18);
+        eprintln!("{n}% {:.3}s", out.info.seconds)
+    }
+    let mut g = Step::new(Tool::Gif);
+    g.size = 160;
+    let r = process(rt, &path, &[g]).unwrap();
+    assert_eq!(r.info.dims(), (160, 90));
+    assert_eq!(r.info.container, Container::Gif);
+    let mut fit = Step::new(Tool::Fit);
+    fit.target_kb = 75;
+    fit.reduce = true;
+    let r = process(rt, &path, &[fit.clone()]).unwrap();
+    assert!(r.info.bytes <= 75000);
+    eprintln!("cap 75000 -> {}", r.info.bytes);
+    fit.target_kb = 1;
+    assert!(matches!(process(rt,&path,&[fit]),Err(e) if e=="video-cap"));
+}
+#[test]
+fn hdr_remux_and_explicit_sdr() {
+    let Some(rt) = rt() else { return };
+    if !rt.encoders.iter().any(|e| e.codec == Codec::Hevc) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture(rt, dir.path());
+    let dest = dir.path().join("hdr.mp4");
+    let mut c = rt.command();
+    c.arg("-i")
+        .arg(path)
+        .args([
+            "-pix_fmt",
+            "yuv420p10le",
+            "-c:v",
+            "libx265",
+            "-preset",
+            "ultrafast",
+            "-x265-params",
+            "pools=2:log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
+            "-color_trc",
+            "smpte2084",
+            "-colorspace",
+            "bt2020nc",
+            "-color_primaries",
+            "bt2020",
+            "-color_range",
+            "tv",
+            "-c:a",
+            "copy",
+        ])
+        .arg(&dest);
+    rt.encode(&mut c, &Progress::default()).unwrap();
+    assert!(
+        process(rt, &dest, &[Step::new(Tool::Mute)])
+            .unwrap()
+            .info
+            .hdr()
+    );
+    assert!(process(rt, &dest, &[Step::new(Tool::Resize)]).is_err());
+    let out = process(rt, &dest, &[Step::new(Tool::Sdr)]).unwrap();
+    assert_eq!(out.info.video().color_transfer, "bt709");
+}
