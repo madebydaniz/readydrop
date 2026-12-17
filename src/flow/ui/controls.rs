@@ -92,7 +92,7 @@ impl Model {
             .collect()
     }
     pub(super) fn visible_fields(&self) -> Vec<Field> {
-        let mut fields = if self.quick_resize() {
+        let mut fields = if self.is_quick() {
             vec![]
         } else {
             vec![Field::Name]
@@ -199,9 +199,11 @@ impl Model {
                 } else {
                     "flow-inputs"
                 })))
-                .child(action("flow-select", false, cx, |v, _, cx| {
-                    v.go(Screen::Pick, cx)
-                })),
+                .when(!self.is_quick(), |r| {
+                    r.child(action("flow-select", false, cx, |v, _, cx| {
+                        v.go(Screen::Pick, cx)
+                    }))
+                }),
         );
         let excluded = self.plan.files.len()
             - s.inputs
@@ -382,7 +384,10 @@ impl Model {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .when(!self.quick_resize(), |v| v.child(prev))
+            .when(self.is_quick() && s.tool.document(), |v| {
+                v.child(self.order(cx))
+            })
+            .when(!self.is_quick(), |v| v.child(prev))
             .child(originals)
     }
 }
@@ -456,7 +461,7 @@ impl Panel {
                         })),
                 )
             }
-            Strip => body = body.child(form::hint(tr("flow-strip-note"))),
+            Strip => body = body.child(self.checklist(cx)),
             Images | Combine => {
                 body = body.child(
                     row()
@@ -476,7 +481,7 @@ impl Panel {
             Merge => body = body.child(form::hint(tr("flow-merge-note"))),
             Compress => (),
         }
-        if matches!(s.tool, Resize | Strip | Images | Combine)
+        if matches!(s.tool, Resize | Images | Combine)
             || (s.tool == Convert && o.format == Format::Jpeg)
         {
             body = body.child(row().child(action(
@@ -523,7 +528,7 @@ impl Panel {
                     .child(choice(cx, "flow-black", o.black, |o| o.black = true)),
             )
         }
-        if matches!(s.tool, Convert | Compress) || (self.more && matches!(s.tool, Resize | Strip)) {
+        if matches!(s.tool, Convert | Compress) || (self.more && s.tool == Resize) {
             if formats.contains(&Format::Jpeg) {
                 body = body.child(self.quality_row(cx))
             }

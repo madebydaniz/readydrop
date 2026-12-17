@@ -47,23 +47,50 @@ pub(super) fn publish_new(
 }
 
 impl Artifact {
-    pub(super) fn resize(
-        &self,
-        data: Vec<u8>,
-        kind: Kind,
-        copy: bool,
-        p: &Progress,
-    ) -> Result<(PathBuf, Stamp)> {
-        let path = &self.path;
-        if !copy && self.kind == kind {
-            self.stamp.checked(path)?;
-            p.check()?;
-            return Ok((path.clone(), self.stamp.clone()));
-        }
-        let dir = path.parent().ok_or(BESIDE)?;
-        let permissions = if copy {
-            None
+    fn lock(&self, update: bool) -> Result<File> {
+        let source = File::options()
+            .read(true)
+            .write(update)
+            .open(&self.path)
+            .map_err(|_| LOCKED)?;
+        if update {
+            source.try_lock()
         } else {
+            source.try_lock_shared()
+        }
+        .map_err(|_| LOCKED)?;
+        self.stamp.verify_locked(&self.path, &source)?;
+        Ok(source)
+    }
+}
+
+impl Run<'_> {
+    pub(super) fn deliver(
+        &self,
+        destination: &Delivery,
+        step: &Step,
+        inputs: &[Input],
+        out: &Item,
+        data: Vec<u8>,
+    ) -> Result<(PathBuf, Stamp)> {
+        let first = &self.ready[&inputs[0]];
+        let path = &first.path;
+        let update = *destination == Delivery::InPlace;
+        let (dir, error) = match destination {
+            Delivery::Results(dir) => {
+                std::fs::create_dir_all(dir).map_err(|_| WRITE)?;
+                (dir.as_path(), WRITE)
+            }
+            Delivery::Folder(dir) => (dir.as_path(), WRITE),
+            Delivery::Beside => (path.parent().ok_or(BESIDE)?, BESIDE),
+            Delivery::InPlace => (path.parent().ok_or(LOCKED)?, LOCKED),
+        };
+        let permissions = if update {
+            if first.stamp.hash == <[u8; 32]>::from(Sha256::digest(&data)) {
+                first.stamp.checked(path)?;
+                self.progress.check()?;
+                return Ok((path.clone(), first.stamp.clone()));
+            }
             let permissions = std::fs::symlink_metadata(path)
                 .map_err(|_| READ)?
                 .permissions();
@@ -71,36 +98,34 @@ impl Artifact {
                 return Err(LOCKED);
             }
             Some(permissions)
+        } else {
+            None
         };
-        let (tmp, stamp) = stage(data, kind, dir, permissions, BESIDE)?;
-        let source = File::options()
-            .read(true)
-            .write(!copy)
-            .open(path)
-            .map_err(|_| LOCKED)?;
-        if copy {
-            source.try_lock_shared()
-        } else {
-            source.try_lock()
+        let (tmp, stamp) = stage(data, out.kind, dir, permissions, error)?;
+        // Revalidate all sources after encoding, keeping locks until publication.
+        let mut locks = Vec::with_capacity(inputs.len());
+        for key in inputs {
+            self.progress.check()?;
+            locks.push(self.ready[key].lock(update)?);
         }
-        .map_err(|_| LOCKED)?;
-        self.stamp.verify_locked(path, &source)?;
-        let output = if copy {
-            let mut name = path.file_stem().ok_or(INVALID)?.to_owned();
-            name.push(" - Resized.");
-            name.push(kind.ext());
-            publish_new(tmp, &dir.join(name), p, BESIDE)?
-        } else {
-            // MoveFileEx cannot overwrite an open destination. Close our handle and
-            // recheck the path, identity and content immediately before publication.
+        let output = if update {
             #[cfg(windows)]
             {
-                drop(source);
-                self.stamp.checked(path)?;
+                drop(locks);
+                first.stamp.checked(path)?;
             }
-            p.check()?;
-            tmp.persist(path).map_err(|_| BESIDE)?;
+            self.progress.check()?;
+            tmp.persist(path).map_err(|_| error)?;
             path.clone()
+        } else {
+            let requested = if step.tool.document() {
+                dir.join(&out.name)
+            } else {
+                let mut name = path.file_stem().ok_or(INVALID)?.to_owned();
+                name.push(format!(" - {}.{}", step.name, out.kind.ext()));
+                dir.join(name)
+            };
+            publish_new(tmp, &requested, self.progress, error)?
         };
         Ok((output, stamp))
     }

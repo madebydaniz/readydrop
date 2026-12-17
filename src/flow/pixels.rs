@@ -94,6 +94,9 @@ pub(super) fn dimensions(w: u32, h: u32, o: Options) -> Result<(u32, u32)> {
     checked(scale(w), scale(h))
 }
 impl Picture {
+    pub fn has_alpha(&self) -> bool {
+        self.pixels.color().has_alpha()
+    }
     pub fn kind(&self) -> Kind {
         Kind::Image(self.format, self.pixels.width(), self.pixels.height())
     }

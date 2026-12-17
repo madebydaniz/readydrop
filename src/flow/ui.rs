@@ -66,6 +66,8 @@ struct Model {
     active: usize,
     shelf: Defaults,
     dir: PathBuf,
+    results: PathBuf,
+    folder: Option<PathBuf>,
     more: bool,
     keep: bool,
     replace: bool,
@@ -129,6 +131,14 @@ pub(crate) fn open(
                 active: 0,
                 shelf,
                 dir,
+                results: cx
+                    .try_global::<Store>()
+                    .map(Store::results)
+                    .unwrap_or_default(),
+                folder: cx
+                    .try_global::<Store>()
+                    .and_then(|store| store.library.last_pdf_dir.clone())
+                    .filter(|p| tool.is_some_and(Tool::document) && p.is_absolute() && p.is_dir()),
                 more: false,
                 keep: false,
                 replace: false,
@@ -157,14 +167,48 @@ impl Model {
             .map(|s| s.library.defaults.effective(&self.shelf))
             .unwrap_or_else(|| self.shelf.clone())
     }
-    fn quick_resize(&self) -> bool {
-        self.mode == Mode::Quick(Resize)
+    fn is_quick(&self) -> bool {
+        matches!(self.mode, Mode::Quick(_))
+    }
+    fn in_place(&self) -> bool {
+        matches!(self.mode, Mode::Quick(tool) if tool.can_update() && !self.copy)
+    }
+    fn save_row(&self) -> bool {
+        self.is_quick() && self.show == Show::Manager && !self.in_place()
+    }
+    fn needs_folder(&self) -> bool {
+        self.save_row()
+            && self.step().tool.document()
+            && !self.folder.as_ref().is_some_and(|p| p.is_dir())
+    }
+    fn offer_alternate(&self) -> bool {
+        self.is_quick()
+            && !self.in_place()
+            && self
+                .report
+                .errors
+                .iter()
+                .any(|e| matches!(e.2, "quick-write" | "flow-write"))
+    }
+    fn delivery(&self) -> job::Delivery {
+        use job::Delivery;
+        if self.in_place() {
+            Delivery::InPlace
+        } else if (self.save_row() || self.offer_alternate())
+            && let Some(dir) = &self.folder
+        {
+            Delivery::Folder(dir.clone())
+        } else if self.step().tool.document() {
+            Delivery::Results(self.results.clone())
+        } else {
+            Delivery::Beside
+        }
     }
     fn job(&self) -> Job {
         Job {
             plan: self.plan.clone(),
-            destination: if self.quick_resize() {
-                job::Destination::QuickResize { copy: self.copy }
+            destination: if self.is_quick() {
+                job::Destination::Quick(self.delivery())
             } else {
                 job::Destination::Flow {
                     dir: self.dir.clone(),
@@ -174,21 +218,10 @@ impl Model {
             },
         }
     }
-    fn step_error(&self, index: usize, preview: &Result<Vec<Item>>) -> Option<&'static str> {
-        let step = &self.plan.steps[index];
-        preview.as_ref().err().copied().or_else(|| {
-            (step.tool == Merge && step.inputs.len() < 2).then_some("flow-merge-minimum")
-        })
-    }
-
     fn valid(&self) -> bool {
         !self.plan.steps.is_empty()
-            && self
-                .plan
-                .preview()
-                .iter()
-                .enumerate()
-                .all(|(i, output)| self.step_error(i, output).is_none())
+            && !self.needs_folder()
+            && self.plan.preview().iter().all(Result::is_ok)
     }
 }
 fn number(s: &str) -> String {
@@ -242,14 +275,14 @@ impl Fields<Field> for Panel {
 }
 impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
-        if self.quick_resize() && self.screen != Screen::Tools {
+        if self.is_quick() && self.screen != Screen::Tools {
             let height = match self.screen {
                 Screen::Scan | Screen::Edit => self.quick_height(),
                 Screen::Run => 180.,
                 Screen::Pick => (110. + self.plan.files.len() as f32 * 52.).clamp(210., 430.),
                 _ => 320.,
             };
-            return gpui::size(px(440.), px(height));
+            return gpui::size(px(408.), px(height));
         }
         gpui::size(px(408.), px(526.))
     }
@@ -300,7 +333,7 @@ impl Panel {
                 cx.notify()
             }
             Screen::Tools if !self.plan.steps.is_empty() => self.edit(self.active, cx),
-            Screen::Pick if self.quick_resize() => self.go(Screen::Edit, cx),
+            Screen::Pick if self.is_quick() => self.go(Screen::Edit, cx),
             Screen::Change | Screen::Pick | Screen::Defaults | Screen::Save => {
                 self.edit(self.active, cx)
             }
@@ -318,6 +351,10 @@ impl Panel {
             let _ = this.update(cx, |s, cx| {
                 s.picker = None;
                 match result {
+                    Ok(Some(dir)) if s.is_quick() => {
+                        s.folder = Some(dir);
+                        s.note = None;
+                    }
                     Ok(Some(dir)) => s.dir = dir,
                     Err(_) => s.note = Some("flow-write"),
                     _ => (),
@@ -362,30 +399,71 @@ impl Panel {
         let p = self.progress.clone();
         self.go(Screen::Run, cx);
         let previous = prior.len();
+        let remember = match &job.destination {
+            job::Destination::Quick(job::Delivery::Folder(dir)) if self.step().tool.document() => {
+                Some(dir.clone())
+            }
+            _ => None,
+        };
         let work = cx.background_spawn(async move { job.run(&p, &prior) });
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
             let report = work.await;
             let _ = this.update_in(cx, |s, w, cx| {
                 if let Some(view) = w.root::<ShelfWindow>().flatten() {
-                    if s.quick_resize() {
+                    if s.is_quick() {
                         let success = !report.cancelled && report.errors.is_empty();
+                        let save_failed = success
+                            && remember.is_some_and(|dir| {
+                                cx.try_global::<Store>().is_some()
+                                    && cx
+                                        .global_mut::<Store>()
+                                        .update(|l| l.last_pdf_dir = Some(dir))
+                                        .is_err()
+                            });
                         view.update(cx, |v, cx| {
                             s.present(&report.files[previous.min(report.files.len())..], v, w, cx);
-                            if success {
+                            if success && !save_failed {
+                                v.notify_result(s.result_text(&report), cx);
                                 v.restore_shelf(w, cx);
                             }
                         });
-                        if success {
+                        if success && !save_failed {
+                            return;
+                        }
+                        if save_failed {
+                            s.report = report;
+                            s.go(Screen::Done, cx);
+                            s.note = Some("flow-store-error");
                             return;
                         }
                     } else if !report.files.is_empty() {
                         view.update(cx, |v, cx| s.publish(v, &report, w, cx))
                     }
                 }
+                if s.is_quick() && s.show != Show::Manager && !retry {
+                    s.folder = None;
+                }
                 s.report = report;
                 s.go(Screen::Done, cx);
             });
         }));
+    }
+    fn result_text(&self, report: &Report) -> String {
+        let same = report.files.iter().filter(|f| f.unchanged).count();
+        let unchanged = if self.step().tool == Optimize {
+            "flow-no-win"
+        } else {
+            "quick-unchanged"
+        };
+        format!(
+            "{} {} · {} {} · {} {}",
+            tr("quick-ok"),
+            report.files.len() - same,
+            tr(unchanged),
+            same,
+            tr("flow-errors"),
+            report.errors.len()
+        )
     }
     fn publish(
         &self,

@@ -99,7 +99,7 @@ impl Panel {
             .child(row().child(heading(tr(s.tool.label()))))
             .child(actions);
         let preview = self.plan.preview();
-        if let Some(e) = self.step_error(active, &preview[active]) {
+        if let Err(e) = preview[active] {
             body = body.child(error(e))
         }
         body = body.child(self.controls(cx)).child(self.order(cx));
@@ -207,7 +207,9 @@ impl Panel {
             let mut actions = row();
             for reset in [false, true] {
                 let key = if reset { "flow-reset" } else { "flow-apply" };
-                let allowed = reset || (s.validate().is_ok() && (1..=100).contains(&o.quality));
+                let allowed = reset
+                    || (s.validate().is_ok()
+                        && (s.tool == Strip || (1..=100).contains(&o.quality)));
                 actions = actions.child(
                     crate::ui::components::button::with_state(
                         (key, usize::from(shelf)),
@@ -245,19 +247,26 @@ impl Panel {
         let r = &self.report;
         let mut body = stack().child(
             row()
-                .child(heading(format!(
-                    "{} {}   ·   {} {}",
-                    tr("flow-finished"),
-                    r.files.len(),
-                    tr("flow-errors"),
-                    r.errors.len()
-                )))
-                .when(!self.quick_resize(), |b| {
+                .child(heading(if self.is_quick() {
+                    self.result_text(r)
+                } else {
+                    format!(
+                        "{} {} · {} {}",
+                        tr("flow-finished"),
+                        r.files.len(),
+                        tr("flow-errors"),
+                        r.errors.len()
+                    )
+                }))
+                .when(!self.is_quick(), |b| {
                     b.child(action("flow-edit", false, cx, |v, _, cx| {
                         v.edit(v.active, cx)
                     }))
                 }),
         );
+        if self.offer_alternate() {
+            body = body.child(self.save_in(cx));
+        }
         if r.cancelled {
             body = body.child(error("flow-stopped"))
         }
@@ -273,7 +282,7 @@ impl Panel {
                     .child(error(key)),
             )
         }
-        if self.quick_resize() {
+        if self.is_quick() {
             return body;
         }
         for f in &r.files {
@@ -321,7 +330,7 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.quick_resize() && matches!(self.screen, Screen::Scan | Screen::Edit) {
+        if self.is_quick() && matches!(self.screen, Screen::Scan | Screen::Edit) {
             return self.quick(w, cx);
         }
         let title = match self.screen {

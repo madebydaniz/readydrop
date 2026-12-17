@@ -60,12 +60,12 @@ impl Panel {
         let mut changes = HashMap::new();
         let mut paths = Vec::new();
         for f in files {
+            gpui::ImageSource::from(f.path.clone()).remove_asset(cx);
+            paths.push(f.path.clone());
             let Some(source) = self.plan.files.iter().find(|i| Some(i.key) == f.replace) else {
                 continue;
             };
             let Ok((old, _)) = &source.info else { continue };
-            gpui::ImageSource::from(f.path.clone()).remove_asset(cx);
-            paths.push(f.path.clone());
             changes.insert(
                 source.path.clone(),
                 Change {
@@ -76,10 +76,15 @@ impl Panel {
             );
         }
         let current = self.show == Show::Current;
-        if current || !self.copy {
+        if current && self.step().tool.document() {
+            view.collect(&paths, w, cx);
+            for item in &mut view.shelf.items {
+                item.selected = paths.contains(&item.path);
+            }
+        } else if current || self.in_place() {
             refresh(view, &changes, current, w, cx);
         }
-        if !self.copy {
+        if self.in_place() {
             let owner = w.window_handle().window_id();
             cx.defer(move |cx| {
                 for other in cx
@@ -92,7 +97,6 @@ impl Panel {
                 }
             });
         }
-        view.notify_result(crate::i18n::counted("quick-finished", files.len()), cx);
         match self.show {
             Show::New => ShelfWindow::show_new(paths, cx),
             Show::Manager => ShelfWindow::show_files(paths, cx),

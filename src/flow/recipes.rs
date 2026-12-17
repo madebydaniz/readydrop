@@ -148,6 +148,8 @@ impl Defaults {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Library {
+    #[serde(default)]
+    pub last_pdf_dir: Option<PathBuf>,
     pub defaults: Defaults,
     pub recipes: BTreeMap<String, Recipe>,
 }
@@ -157,6 +159,9 @@ pub(super) struct Store {
     pub unreadable: bool,
 }
 impl Store {
+    pub fn results(&self) -> PathBuf {
+        self.file.with_file_name("Results")
+    }
     pub fn open(file: PathBuf) -> Self {
         let content = match fs::read(&file) {
             Ok(bytes) => serde_json::from_slice::<Library>(&bytes).ok().filter(|v| {

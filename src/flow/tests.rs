@@ -395,7 +395,11 @@ fn quick(paths: &[PathBuf], limit: u32, copy: bool) -> Job {
     );
     Job {
         plan,
-        destination: job::Destination::QuickResize { copy },
+        destination: job::Destination::Quick(if copy {
+            job::Delivery::Beside
+        } else {
+            job::Delivery::InPlace
+        }),
     }
 }
 
@@ -492,4 +496,178 @@ fn quick_rejects_replaced_or_changed_inputs_and_never_updates_flow_originals() {
     task.plan.add(Images, Options::default());
     assert!(task.run(&Progress::default(), &[]).files.is_empty());
     assert_eq!(fs::read(&path).unwrap(), png(10, 6, 40));
+}
+
+fn single_job(paths: &[PathBuf], tool: Tool, dest: job::Delivery) -> Job {
+    let mut plan = Plan {
+        files: paths.iter().cloned().map(source).collect(),
+        steps: vec![],
+    };
+    plan.add(tool, Options::default());
+    Job {
+        plan,
+        destination: job::Destination::Quick(dest),
+    }
+}
+#[test]
+fn same_kind_edits_commit_actual_content_and_preserve_noops() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pdf = book(&[&png(2, 2, 42)]);
+    pdf.extend(vec![b' '; 16384]);
+    let jpeg = metadata::tests::sample();
+    for (tool, name, original) in [
+        (Strip, "tags.jpg", jpeg.clone()),
+        (Compress, "small.jpg", jpeg),
+        (Optimize, "doc.pdf", pdf),
+    ] {
+        let path = dir.path().join(name);
+        fs::write(&path, &original).unwrap();
+        let kind = inspect(&original).unwrap();
+        let job = single_job(std::slice::from_ref(&path), tool, job::Delivery::InPlace);
+        let r = job.run(&Progress::default(), &[]);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.files.len(), 1);
+        assert!(!r.files[0].unchanged);
+        let edited = fs::read(&path).unwrap();
+        assert_ne!(original, edited);
+        assert_eq!(inspect(&edited).unwrap(), kind);
+        if tool == Strip {
+            let again = single_job(std::slice::from_ref(&path), tool, job::Delivery::InPlace)
+                .run(&Progress::default(), &[]);
+            assert!(again.files[0].unchanged);
+            assert_eq!(r.files[0].stamp, again.files[0].stamp);
+        }
+    }
+}
+#[test]
+fn new_outputs_are_required_for_convert_and_documents_and_paths_survive_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("flows.json");
+    let store = recipes::Store::open(app.clone());
+    let paths = ["red.png", "first.pdf", "second.pdf"].map(|file| dir.path().join(file));
+    let image = png(4, 4, 43);
+    fs::write(&paths[0], &image).unwrap();
+    fs::write(&paths[1], book(&[&image, &image])).unwrap();
+    fs::write(&paths[2], book(&[&image])).unwrap();
+    for tool in [Images, Combine, Merge, Convert] {
+        let mut job = single_job(&paths, tool, job::Delivery::InPlace);
+        assert!(job.run(&Progress::default(), &[]).files.is_empty());
+        let target = if tool.document() {
+            job::Delivery::Results(store.results())
+        } else {
+            job::Delivery::Folder(dir.path().to_owned())
+        };
+        job.destination = job::Destination::Quick(target);
+        let report = job.run(&Progress::default(), &[]);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(report.files.len(), 1);
+        let file = &report.files[0];
+        let kind = inspect(&fs::read(&file.path).unwrap()).unwrap();
+        if tool.document() {
+            assert_eq!(file.replace, None);
+            assert_eq!(
+                kind,
+                Kind::Pdf(match tool {
+                    Images => 1,
+                    Merge => 3,
+                    _ => 4,
+                })
+            );
+            assert_eq!(file.path.parent().unwrap(), store.results());
+        } else {
+            assert!(file.replace.is_some());
+            assert_eq!(file.path, dir.path().join("red - Converted.webp"));
+            assert_eq!(kind, Kind::Image(Format::Webp, 4, 4));
+        }
+        let second = job.run(&Progress::default(), &[]);
+        assert_ne!(second.files[0].path, file.path);
+        assert_eq!(fs::read(&paths[0]).unwrap(), image);
+    }
+    drop(store);
+    let restored = recipes::Store::open(app);
+    assert_eq!(fs::read_dir(restored.results()).unwrap().count(), 6);
+    let single = single_job(
+        &paths[..2],
+        Merge,
+        job::Delivery::Results(restored.results()),
+    );
+    assert_eq!(
+        single.run(&Progress::default(), &[]).errors[0].2,
+        "flow-merge-minimum"
+    );
+}
+#[test]
+fn legacy_defaults_and_recipes_load_selective_metadata_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = setup(dir.path());
+    p.add(Strip, Options::default());
+    let mut lib = recipes::Library::default();
+    lib.defaults.set(Strip, Some(Options::default()));
+    lib.recipes.insert("Clean".into(), p.recipe());
+    let mut encoded = serde_json::to_value(lib).unwrap();
+    encoded.as_object_mut().unwrap().remove("last_pdf_dir");
+    encoded["defaults"][Strip.label()]
+        .as_object_mut()
+        .unwrap()
+        .remove("metadata");
+    encoded["recipes"]["Clean"][0]["options"]
+        .as_object_mut()
+        .unwrap()
+        .remove("metadata");
+    let lib: recipes::Library = serde_json::from_value(encoded).unwrap();
+    assert_eq!(
+        lib.defaults.get(Strip).metadata,
+        metadata::Selection::default()
+    );
+    p.load(&lib.recipes["Clean"]);
+    assert_eq!(p.steps[0].options.metadata, metadata::Selection::default());
+}
+
+#[test]
+fn retry_into_alternate_directory_only_writes_failed_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["a.png", "b.png"].map(|name| dir.path().join(name));
+    for path in &paths {
+        fs::write(path, png(8, 6, 42)).unwrap();
+    }
+    let mut job = single_job(&paths, Convert, job::Delivery::Beside);
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&paths[1])
+        .unwrap();
+    lock.lock().unwrap();
+    let first = job.run(&Progress::default(), &[]);
+    assert_eq!((first.files.len(), first.errors.len()), (1, 1));
+    drop(lock);
+    let dest = dir.path().join("chosen");
+    job.destination = job::Destination::Quick(job::Delivery::Folder(dest.clone()));
+    let failed = job.run(&Progress::default(), &first.files);
+    assert_eq!(failed.errors[0].2, "flow-write");
+    fs::create_dir(&dest).unwrap();
+    let retry = job.run(&Progress::default(), &failed.files);
+    assert!(retry.errors.is_empty());
+    assert_eq!(retry.files.len(), 2);
+    assert_eq!(retry.files[0].path, first.files[0].path);
+    assert_eq!(retry.files[1].path.parent(), Some(dest.as_path()));
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
+}
+
+#[test]
+fn optimized_document_without_savings_is_reported_as_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.pdf");
+    let mut data = book(&[&png(6, 4, 0)]);
+    for _ in 0..3 {
+        data = pdf::optimize(&data).unwrap();
+    }
+    fs::write(&path, &data).unwrap();
+    let job = single_job(
+        std::slice::from_ref(&path),
+        Optimize,
+        job::Delivery::InPlace,
+    );
+    let report = job.run(&Progress::default(), &[]);
+    assert!(report.files[0].unchanged);
+    assert_eq!(fs::read(&path).unwrap(), data);
 }

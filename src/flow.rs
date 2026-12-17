@@ -52,6 +52,9 @@ impl Tool {
     fn document(self) -> bool {
         matches!(self, Images | Merge | Combine)
     }
+    fn can_update(self) -> bool {
+        matches!(self, Resize | Compress | Strip | Optimize)
+    }
     fn accepts(self, kind: Kind) -> bool {
         match self {
             Merge | Optimize => matches!(kind, Kind::Pdf(_)),

@@ -34,7 +34,7 @@ fn explicit_selection_and_replacement_keep_original_and_skip_late_files(
         panel.update(cx, |v, cx| {
             assert_eq!(v.plan.files.len(), 2);
             assert_eq!(v.step().inputs.len(), 1);
-            assert!(v.quick_resize() && v.copy && v.show == Show::Current);
+            assert!(v.is_quick() && v.copy && v.show == Show::Current);
             v.start(false, w, cx)
         });
     });
@@ -150,7 +150,7 @@ fn jpeg_quality_uses_one_live_slider_and_survives_other_edits(cx: &mut gpui::Tes
             v.edit(0, cx);
         });
         w.run_until_parked();
-        assert!(w.debug_bounds("flow-quality").is_some());
+        assert_eq!(w.debug_bounds("flow-quality").is_some(), tool != Strip);
     }
 }
 
@@ -236,13 +236,13 @@ fn quick_controls_keep_selection_settings_and_promote_without_replacing(
     form::click(w, "flow-done");
     w.update(|_, cx| {
         let p = panel.read(cx);
-        assert!(p.quick_resize() && !p.copy && p.show == Show::New);
+        assert!(p.is_quick() && !p.copy && p.show == Show::New);
         assert!(p.step().options.axis == Axis::Width);
         assert_eq!(p.step().inputs.len(), 1);
         assert_eq!(p.step().options.limit, 1280);
         assert!(matches!(
             p.job().destination,
-            job::Destination::QuickResize { copy: false }
+            job::Destination::Quick(job::Delivery::InPlace)
         ));
     });
     assert!(w.debug_bounds("quick-add").is_none());
@@ -260,7 +260,7 @@ fn quick_controls_keep_selection_settings_and_promote_without_replacing(
             ));
             v.plan.steps.pop();
             v.edit(0, cx);
-            assert!(!v.quick_resize());
+            assert!(!v.is_quick());
         })
     });
 }
@@ -330,10 +330,10 @@ fn quick_resize_has_its_final_geometry_before_scan_and_ignores_late_completion(
         let (panel, initial) = w.update(|window, cx| {
             let panel = owner.read(cx).panel::<Panel>();
             let p = panel.read(cx);
-            assert!(p.quick_resize() && p.screen == Screen::Scan && !p.valid());
+            assert!(p.is_quick() && p.screen == Screen::Scan && !p.valid());
             assert!(p.plan.steps.is_empty() && p.plan.files.is_empty());
             let size = p.size(cx);
-            assert_eq!(size, gpui::size(px(440.), px(321.)));
+            assert_eq!(size, gpui::size(px(408.), px(321.)));
             assert_eq!(window.bounds().size, size);
             window.simulate_next_frame(cx);
             (panel, size)
@@ -357,7 +357,7 @@ fn quick_resize_has_its_final_geometry_before_scan_and_ignores_late_completion(
         w.run_until_parked();
         w.update(|window, cx| {
             let p = panel.read(cx);
-            assert!(p.quick_resize() && p.screen == Screen::Edit && p.valid());
+            assert!(p.is_quick() && p.screen == Screen::Edit && p.valid());
             assert_eq!(p.size(cx), initial);
             assert_eq!(owner.read(cx).action_panel.is_none(), close);
             assert_eq!(window.bounds().size, expected);
@@ -441,7 +441,7 @@ fn portable_all_actions_opens_resize_for_both_images_in_a_mixed_shelf(
     w.update(|_, cx| {
         let panel = owner.read(cx).panel::<Panel>();
         let panel = panel.read(cx);
-        assert!(panel.quick_resize() && panel.valid());
+        assert!(panel.is_quick() && panel.valid());
         assert_eq!(panel.step().inputs.len(), 2);
     });
 }
@@ -487,4 +487,137 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
             }
         });
     }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestAppContext) {
+    let d = tempfile::tempdir().unwrap();
+    let mut paths: Vec<_> = super::super::tests::setup(d.path())
+        .files
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+    paths.push(d.path().join("More.pdf"));
+    fs::copy(&paths[2], &paths[4]).unwrap();
+    cx.update(|cx| install(cx, d.path().join("flows.json")));
+    for tool in Tool::GROUPS.into_iter().flatten() {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|window, cx| {
+            owner.update(cx, |v, cx| {
+                v.shelf.add(&paths);
+                for item in &mut v.shelf.items {
+                    item.selected = item.path != paths[1];
+                }
+                v.perform(ShelfAction::Flow(Some(tool)), window, cx);
+            })
+        });
+        let (panel, initial) = w.update(|window, cx| {
+            let p = owner.read(cx).panel::<Panel>();
+            assert!(p.read(cx).screen == Screen::Scan);
+            window.simulate_next_frame(cx);
+            (p, window.bounds().size)
+        });
+        assert!(w.debug_bounds("quick-apply").is_some());
+        w.run_until_parked();
+        panel.read_with(w, |p, cx| {
+            assert_eq!(initial.width, px(408.));
+            assert_eq!(p.size(cx), initial);
+            assert!(p.valid() && p.is_quick() && p.selected);
+            assert_eq!(
+                p.step().inputs.len(),
+                match tool {
+                    Combine => 3,
+                    Merge | Optimize => 2,
+                    _ => 1,
+                }
+            );
+            assert_eq!(
+                p.delivery(),
+                if tool.document() {
+                    job::Delivery::Results(d.path().join("Results"))
+                } else {
+                    job::Delivery::Beside
+                }
+            );
+        });
+        for k in [
+            "flow-change",
+            "flow-add",
+            "flow-save-as",
+            "flow-defaults",
+            "flow-name",
+            "arc-destination",
+            "flow-run",
+        ] {
+            assert!(w.debug_bounds(k).is_none(), "{tool:?} exposed {k}");
+        }
+        assert_eq!(w.debug_bounds("quick-copy").is_some(), tool.can_update());
+        assert!(
+            w.debug_bounds(if tool.document() {
+                "quick-order"
+            } else {
+                "quick-change"
+            })
+            .is_some()
+        );
+        panel.update(w, |p, cx| {
+            p.set_show(Show::Manager);
+            cx.notify()
+        });
+        w.run_until_parked();
+        assert!(w.debug_bounds("arc-destination").is_some());
+        panel.update(w, |p, cx| {
+            assert_eq!(p.valid(), !tool.document());
+            p.folder = Some(d.path().to_owned());
+            assert!(p.valid() && matches!(p.delivery(), job::Delivery::Folder(_)));
+            p.copy = false;
+            assert_eq!(p.in_place(), tool.can_update());
+            cx.notify()
+        });
+        w.run_until_parked();
+        assert_eq!(
+            w.debug_bounds("arc-destination").is_none(),
+            tool.can_update()
+        );
+        panel.update(w, |p, _| {
+            p.set_show(Show::New);
+            assert!(!p.save_row() && !matches!(p.delivery(), job::Delivery::Folder(_)));
+        });
+    }
+}
+#[gpui::test]
+fn current_shelf_selects_new_pdf_and_keeps_all_inputs(cx: &mut gpui::TestAppContext) {
+    let d = tempfile::tempdir().unwrap();
+    let paths: Vec<_> = super::super::tests::setup(d.path())
+        .files
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+    cx.update(|cx| install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&paths);
+            v.perform(ShelfAction::Flow(Some(Combine)), w, cx);
+        })
+    });
+    w.run_until_parked();
+    w.update(|w, cx| {
+        owner
+            .read(cx)
+            .panel::<Panel>()
+            .update(cx, |p, cx| p.start(false, w, cx))
+    });
+    w.run_until_parked();
+    owner.read_with(w, |v, _| {
+        assert_eq!(v.shelf.items.len(), paths.len() + 1);
+        assert_eq!(v.shelf.selection_count(), 1);
+        for path in paths {
+            assert!(v.shelf.items.iter().any(|i| i.path == path));
+        }
+        let result = v.shelf.items.iter().find(|i| i.selected).unwrap();
+        assert_eq!(result.path, d.path().join("Results/Document.pdf"));
+        assert_eq!(inspect(&fs::read(&result.path).unwrap()), Ok(Kind::Pdf(5)));
+    });
 }

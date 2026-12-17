@@ -54,9 +54,24 @@ pub(super) enum Destination {
         keep: bool,
         replace: bool,
     },
-    QuickResize {
-        copy: bool,
-    },
+    Quick(Delivery),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Delivery {
+    Beside,
+    InPlace,
+    Folder(PathBuf),
+    Results(PathBuf),
+}
+impl Delivery {
+    fn supports(&self, tool: Tool) -> bool {
+        match self {
+            Self::InPlace => tool.can_update(),
+            Self::Beside => !tool.document(),
+            Self::Results(dir) => tool.document() && dir.is_absolute(),
+            Self::Folder(dir) => dir.is_absolute(),
+        }
+    }
 }
 #[derive(Clone)]
 pub(super) struct Published {
@@ -66,6 +81,7 @@ pub(super) struct Published {
     pub before: u64,
     pub after: u64,
     pub replace: Option<Input>,
+    pub unchanged: bool,
 }
 #[derive(Default)]
 pub(super) struct Report {
@@ -104,8 +120,8 @@ impl Job {
             return report;
         }
         let temp = match &self.destination {
-            Destination::QuickResize { .. } => {
-                if plan.steps.len() != 1 || plan.steps[0].tool != Resize {
+            Destination::Quick(destination) => {
+                if plan.steps.len() != 1 || !destination.supports(plan.steps[0].tool) {
                     report.errors.push((0, String::new(), INVALID));
                     return report;
                 }
@@ -242,16 +258,19 @@ impl Run<'_> {
         }
         let after = data.len() as u64;
         let (dir, keep, replace) = match &self.job.destination {
-            Destination::QuickResize { copy } => {
-                let file = &self.ready[&inputs[0]];
-                let (path, stamp) = file.resize(data, out.kind, *copy, self.progress)?;
+            Destination::Quick(destination) => {
+                let (path, stamp) = self.deliver(destination, step, inputs, out, data)?;
+                let replace = (!step.tool.document()).then_some(inputs[0]);
+                let unchanged =
+                    replace.is_some_and(|key| self.ready[&key].stamp.hash == stamp.hash);
                 self.report.files.push(Published {
                     key: out.key,
                     path,
                     stamp,
                     before,
                     after,
-                    replace: Some(inputs[0]),
+                    replace,
+                    unchanged,
                 });
                 return Ok(());
             }
@@ -276,6 +295,7 @@ impl Run<'_> {
                     key: out.key,
                     path: path.clone(),
                     stamp: ready_stamp.clone(),
+                    unchanged: false,
                     before,
                     after,
                     replace,

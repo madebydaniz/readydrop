@@ -113,20 +113,31 @@ pub(super) struct Original {
     pub key: Input,
     pub path: PathBuf,
     pub info: Result<(Stamp, Kind)>,
+    pub alpha: bool,
 }
 impl Original {
     pub fn scan(source: Source) -> Self {
         let path = source.path;
         source.reference.remember(&path);
+        let mut alpha = false;
         let info = if source.directory {
             Err("flow-folder")
         } else {
-            Stamp::read(&path, source.reference.identity().as_ref())
-                .and_then(|(stamp, data)| Ok((stamp, inspect(&data)?)))
+            Stamp::read(&path, source.reference.identity().as_ref()).and_then(|(stamp, data)| {
+                let kind = if data.starts_with(b"%PDF-") {
+                    inspect(&data)?
+                } else {
+                    let picture = pixels::decode(&data)?;
+                    alpha = picture.has_alpha();
+                    picture.kind()
+                };
+                Ok((stamp, kind))
+            })
         };
         Self {
             key: Input::Shelf(Uuid::new_v4()),
             path,
+            alpha,
             info,
         }
     }
@@ -166,6 +177,12 @@ impl Step {
             || !crate::transfer::batch_rename::valid(&self.name)
         {
             return Err("flow-invalid-name");
+        }
+        if self.tool == Merge && self.inputs.len() < 2 {
+            return Err("flow-merge-minimum");
+        }
+        if self.tool == Strip && self.options.metadata.empty() {
+            return Err("quick-select-tags");
         }
         if self.inputs.is_empty() {
             return Err(EMPTY);
@@ -247,7 +264,9 @@ impl Step {
                     (Convert, Kind::Image(_, w, h)) => Kind::Image(o.format, w, h),
                     _ => i.kind,
                 };
-                if matches!(kind, Kind::Image(Format::Jpeg, ..)) && !(1..=100).contains(&o.quality)
+                if self.tool != Strip
+                    && matches!(kind, Kind::Image(Format::Jpeg, ..))
+                    && !(1..=100).contains(&o.quality)
                 {
                     return Err("flow-quality-error");
                 }
