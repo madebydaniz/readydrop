@@ -12,7 +12,7 @@ features = {"archive", "flow", "settings", "shelf", "transfer"}
 # Check specific control factories, not arbitrary GPUI layout or feature state.
 factories = re.compile(
     r"\bfn\s+(?:quick_header|show_in_picker|loading_apps|pill|picker|"
-    r"header|back_button|icon_button|info_button|button|radio|switch|"
+    r"header|back_button|icon_button|info_button|button|radio|switch|percent_slider|"
     r"card|shell|input|loading|validation|choice_label)\s*[(<]"
     r"|\bfn\s+(?:control|row|section|secondary|hint|toggle)\s*[(<].*"
     r"->\s*(?:Stateful<Div>|Div\b|gpui::AnyElement\b)"
@@ -24,11 +24,11 @@ legacy = re.compile(r"\bui::(?:input|form)\b")
 internal = re.compile(r"\bbutton::(?:control|styled|header_size)\b|\bheader_size\s*\(")
 raw_control = re.compile(
     r"pub(?:\(crate\))?\s+fn\s+(?:button|action|submit|with_state|secondary|dialog|"
-    r"icon_button|info_button|header|input|field|select|switch|radio|checkbox|subtitle_action)"
+    r"icon_button|info_button|percent_slider|header|input|field|select|switch|radio|checkbox|subtitle_action)"
     r"\b[^;{]*?->\s*(?:gpui::)?(?:Stateful\s*<|Div\b)"
 )
 errors = []
-for name in ("button", "form", "input", "picker"):
+for name in ("button", "form", "input", "picker", "slider"):
     code = (components / f"{name}.rs").read_text(encoding="utf-8")
     if raw_control.search(code):
         errors.append(f"ui/components/{name}.rs exposes a raw control")

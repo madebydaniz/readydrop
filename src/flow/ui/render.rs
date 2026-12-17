@@ -62,7 +62,7 @@ impl Panel {
                         if let Some(r) = cx.global::<Store>().library.recipes.get(&name) {
                             v.mode = Mode::Flow;
                             v.plan.load(r);
-                            v.fields[4] = name.clone().into();
+                            v.fields[Field::Title as usize] = name.clone().into();
                             v.edit(0, cx)
                         }
                     },
@@ -393,7 +393,7 @@ impl Render for Panel {
                     .global::<Store>()
                     .library
                     .recipes
-                    .contains_key(self.fields[4].trim());
+                    .contains_key(self.fields[Field::Title as usize].trim());
                 card()
                     .child(self.field_row("flow-title", Field::Title, cx))
                     .child(form::hint(tr("flow-rebind")))

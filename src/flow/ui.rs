@@ -33,13 +33,12 @@ pub(crate) fn install(cx: &mut App, path: PathBuf) {
 enum Field {
     Name,
     Pixels,
-    Quality,
     Margin,
     Title,
 }
 impl FieldKey for Field {
     fn numeric(self) -> bool {
-        matches!(self, Self::Pixels | Self::Quality)
+        matches!(self, Self::Pixels)
     }
     fn left_aligned(self) -> bool {
         true
@@ -64,7 +63,7 @@ struct Model {
     show: Show,
     copy: bool,
     plan: Plan,
-    fields: [Editor; 5],
+    fields: [Editor; 4],
     active: usize,
     shelf: Defaults,
     dir: PathBuf,
@@ -218,10 +217,9 @@ impl Fields<Field> for Panel {
             return;
         }
         let s = &mut m.plan.steps[m.active];
-        let [name, limit, quality, margin, _] = &m.fields;
+        let [name, limit, margin, _] = &m.fields;
         s.name = name.to_string();
         s.options.limit = number(limit).parse().unwrap_or_default();
-        s.options.quality = number(quality).parse().unwrap_or_default();
         s.options.margin = number(margin).parse().unwrap_or(u32::MAX);
     }
     fn focus_order(&self, _: &App) -> Vec<Field> {
@@ -277,14 +275,9 @@ impl Panel {
         let s = self.step();
         let o = s.options;
         let name = s.name.clone();
-        for (i, t) in [
-            name,
-            o.limit.to_string(),
-            o.quality.to_string(),
-            o.margin.to_string(),
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, t) in [name, o.limit.to_string(), o.margin.to_string()]
+            .into_iter()
+            .enumerate()
         {
             self.fields[i] = t.into()
         }

@@ -44,7 +44,7 @@ impl Panel {
         let mut h = 356.;
         if self.more {
             h += 54.;
-            if self.visible_fields().contains(&Field::Quality) {
+            if self.formats().contains(&Format::Jpeg) {
                 h += 41.;
             }
         }
@@ -148,16 +148,8 @@ impl Panel {
                                 cx.notify()
                             },
                         ))
-                        .when(self.visible_fields().contains(&Field::Quality), |section| {
-                            section
-                                .child(divider())
-                                .child(field_row("flow-quality").child(
-                                    row().w(px(100.)).child(self.input(
-                                        "flow-quality",
-                                        Field::Quality,
-                                        cx,
-                                    )),
-                                ))
+                        .when(self.formats().contains(&Format::Jpeg), |section| {
+                            section.child(divider()).child(self.quality_row(cx))
                         }),
                 )
             })

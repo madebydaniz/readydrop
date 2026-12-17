@@ -76,7 +76,7 @@ pub(super) fn heading(text: String) -> Div {
         .font_weight(gpui::FontWeight::SEMIBOLD)
 }
 impl Model {
-    fn formats(&self) -> Vec<Format> {
+    pub(super) fn formats(&self) -> Vec<Format> {
         let s = self.step();
         if s.tool == Convert {
             return vec![s.options.format];
@@ -100,11 +100,6 @@ impl Model {
         let t = self.step().tool;
         if t == Resize {
             fields.push(Field::Pixels)
-        }
-        if (t == Compress || t == Convert || (self.more && matches!(t, Resize | Strip)))
-            && self.formats().contains(&Format::Jpeg)
-        {
-            fields.push(Field::Quality)
         }
         if self.more && matches!(t, Images | Combine) {
             fields.push(Field::Margin)
@@ -143,7 +138,7 @@ impl Model {
                 o.margin
             ),
             Compress => format!(
-                "JPEG {} · PNG {}",
+                "JPEG {}% · PNG {}",
                 o.quality,
                 tr(if o.best { "flow-best" } else { "flow-fast" })
             ),
@@ -392,6 +387,18 @@ impl Model {
     }
 }
 impl Panel {
+    pub(super) fn quality_row(&self, cx: &Context<Self>) -> Div {
+        form::field_row("flow-quality").child(crate::ui::components::slider::percent_slider(
+            "flow-quality",
+            self.step().options.quality,
+            cx.listener(|v, value: &u8, _, cx| {
+                v.field = None;
+                v.note = None;
+                v.step_mut().options.quality = *value;
+                cx.notify();
+            }),
+        ))
+    }
     pub(super) fn field_row(&self, key: &'static str, f: Field, cx: &Context<Self>) -> Div {
         row().child(label(tr(key))).child(self.input(key, f, cx))
     }
@@ -518,7 +525,7 @@ impl Panel {
         }
         if matches!(s.tool, Convert | Compress) || (self.more && matches!(s.tool, Resize | Strip)) {
             if formats.contains(&Format::Jpeg) {
-                body = body.child(self.field_row("flow-quality", Field::Quality, cx))
+                body = body.child(self.quality_row(cx))
             }
             if formats.contains(&Format::Png) {
                 body = body.child(

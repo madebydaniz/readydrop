@@ -80,7 +80,7 @@ fn add_steps_before_running_and_reload_a_recipe_without_shelf_paths(cx: &mut gpu
             assert!(!v.valid());
             let pdf = v.plan.files[2].key;
             v.step_mut().inputs.push(pdf);
-            v.fields[4] = "Book".to_string().into();
+            v.fields[Field::Title as usize] = "Book".to_string().into();
             v.save(cx);
             assert!(!d.path().join("Images.pdf").exists());
             v.start(false, w, cx)
@@ -96,6 +96,62 @@ fn add_steps_before_running_and_reload_a_recipe_without_shelf_paths(cx: &mut gpu
         let output = shelf.items.iter().find(|i| i.selected).unwrap();
         assert_eq!(inspect(&fs::read(&output.path).unwrap()), Ok(Kind::Pdf(5)));
     });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn jpeg_quality_uses_one_live_slider_and_survives_other_edits(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseButton, point};
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("photo.jpg");
+    image::RgbImage::new(4, 4).save(&path).unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[path]);
+            v.perform(ShelfAction::Flow(Some(Resize)), w, cx);
+        });
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    assert!(w.debug_bounds("flow-quality").is_none());
+    form::click(w, "quick-more");
+    let track = w.debug_bounds("flow-quality").unwrap();
+    let mid = track.center();
+    let read =
+        |w: &mut gpui::VisualTestContext| panel.read_with(w, |v, _| v.step().options.quality);
+    assert_eq!(read(w), 85);
+    w.simulate_mouse_down(mid, MouseButton::Left, Default::default());
+    assert_eq!(read(w), 51);
+    for (x, expected) in [(track.left() - px(12.), 1), (track.right() + px(12.), 100)] {
+        w.simulate_mouse_move(point(x, mid.y), MouseButton::Left, Default::default());
+        w.run_until_parked();
+        assert_eq!(read(w), expected);
+    }
+    w.simulate_mouse_up(
+        point(track.right() + px(12.), mid.y),
+        MouseButton::Left,
+        Default::default(),
+    );
+    w.simulate_keystrokes("left");
+    assert_eq!(read(w), 99);
+    form::click(w, "quick-size");
+    w.simulate_keystrokes("backspace");
+    assert_eq!(read(w), 99);
+    form::click(w, "quick-more");
+    form::click(w, "quick-more");
+    assert_eq!(read(w), 99);
+    for tool in [Compress, Convert, Strip, Resize] {
+        panel.update(w, |v, cx| {
+            v.mode = Mode::Flow;
+            v.step_mut().tool = tool;
+            v.step_mut().options.format = Format::Jpeg;
+            v.more = true;
+            v.edit(0, cx);
+        });
+        w.run_until_parked();
+        assert!(w.debug_bounds("flow-quality").is_some());
+    }
 }
 
 #[cfg(debug_assertions)]
