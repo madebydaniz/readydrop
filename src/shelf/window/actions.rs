@@ -1,4 +1,6 @@
 use super::*;
+use crate::flow::Tool;
+
 #[derive(Clone, Copy)]
 pub(crate) enum ShelfAction {
     Transfer(Transfer),
@@ -6,7 +8,7 @@ pub(crate) enum ShelfAction {
     GetInfo,
     Trash,
     RenameFiles,
-    Flow(Option<crate::flow::Tool>),
+    Flow(Option<Tool>),
     Archive,
     ArchiveSettings,
     #[cfg(not(target_os = "macos"))]
@@ -38,7 +40,7 @@ impl ShelfAction {
         if nonempty {
             for (title, tools) in ["menu-image-actions", "menu-pdf-actions"]
                 .into_iter()
-                .zip(crate::flow::Tool::GROUPS)
+                .zip(Tool::GROUPS)
             {
                 groups.push(ActionGroup {
                     title,
@@ -72,7 +74,21 @@ impl ShelfAction {
 
     pub(crate) fn icon_path(self) -> &'static str {
         match self {
-            Self::Flow(_) => "M4 20l-1-2L15 6l3 3L6 21zM12 9l3 3M5 3v6M2 6h6M19 13v6M16 16h6",
+            Self::Flow(Some(tool)) => match tool {
+                Tool::Resize => "M3 3l7 7M4 10h6V4M21 21l-7-7m6 0h-6v6",
+                Tool::Convert => {
+                    "M5 18V4l-4 4m4-4 4 4M19 6v14l-4-4m4 4 4-4M5 18q0 2 2 2h4M19 6q0-2-2-2h-4"
+                }
+                Tool::Compress => "M12 1v6m-3-3 3 3 3-3M4 10h16v4H4zM12 23v-6m-3 3 3-3 3 3",
+                Tool::Strip => "M3 3l18 18M8 3h7l6 6-4 4M3 8v7l6 6 4-4M11 6h.1",
+                Tool::Images => {
+                    "M5 10V2h9l5 5v15h-6M14 2v6h5M2 17a5 5 0 1 0 10 0 5 5 0 1 0-10 0M5 17h4m-2-2v4"
+                }
+                Tool::Merge => "M4 21q8-4 8-11V3m-4 4 4-4 4 4M20 21q-8-4-8-11",
+                Tool::Combine => "M7 6V3h14v14h-2M2 9h15v12H2zM2 19l5-5 4 4 2-2 4 4M13 12h.1",
+                Tool::Optimize => "M5 22V2h9l5 5v15zM14 2v6h5M8 12h8m-6-1.5v3M8 17h8m-2-1.5v3",
+            },
+            Self::Flow(None) => "M4 20l-1-2L15 6l3 3L6 21zM12 9l3 3M5 3v6M2 6h6M19 13v6M16 16h6",
             Self::Archive | Self::ArchiveSettings => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
             #[cfg(not(target_os = "macos"))]
             Self::AppSettings => SLIDERS,
@@ -235,5 +251,14 @@ impl ShelfWindow {
 
     pub(crate) fn can_transfer(&self) -> bool {
         !self.transferring && self.shelf.batch_items().next().is_some()
+    }
+}
+
+#[test]
+fn portable_media_tools_have_distinct_icons() {
+    let mut icons = std::collections::HashSet::new();
+    for tool in Tool::GROUPS.into_iter().flatten() {
+        let path = ShelfAction::Flow(Some(tool)).icon_path();
+        assert!(!path.is_empty() && icons.insert(path), "{}", tool.label());
     }
 }

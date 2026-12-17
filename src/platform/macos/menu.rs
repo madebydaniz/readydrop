@@ -37,6 +37,23 @@ define_class!(
     }
 );
 
+fn tool_symbols(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "flow-resize" => (
+            "arrow.down.right.and.arrow.up.left",
+            "arrow.up.left.and.arrow.down.right",
+        ),
+        "flow-convert" => ("arrow.2.squarepath", "arrow.triangle.2.circlepath"),
+        "flow-compress" => ("rectangle.compress.vertical", "arrow.down.to.line"),
+        "flow-strip" => ("tag.slash.fill", "tag"),
+        "flow-images" => ("doc.badge.plus", "doc"),
+        "flow-merge" => ("arrow.merge", "arrow.triangle.merge"),
+        "flow-combine" => ("photo.on.rectangle.angled", "photo.on.rectangle"),
+        "flow-optimize" => ("doc.badge.gearshape", "wand.and.stars"),
+        _ => return None,
+    })
+}
+
 fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     if key == "new-shelf" {
         return Some(status_icon());
@@ -61,10 +78,14 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
     if !objc2::available!(macos = 11.0) {
         return None;
     }
+    let system_image = |name: &str| {
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None)
+    };
+    if let Some((symbol, fallback)) = tool_symbols(key) {
+        return system_image(symbol).or_else(|| system_image(fallback));
+    }
     let symbol = match key {
         "flow-library" => "square.stack",
-        "flow-resize" | "flow-convert" | "flow-compress" | "flow-strip" => "photo",
-        "flow-images" | "flow-merge" | "flow-combine" | "flow-optimize" => "doc",
         "about" => "info.circle",
         "app-settings" => "gearshape",
         "quit" => "power",
@@ -100,7 +121,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "largest" => "chart.bar",
         _ => return None,
     };
-    NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None)
+    system_image(symbol)
 }
 
 fn set_menu_image(item: &NSMenuItem, image: Option<&NSImage>) {
@@ -659,6 +680,19 @@ mod tests {
     }
 
     #[test]
+    fn native_media_tools_have_distinct_symbols() {
+        let mut names = std::collections::HashSet::new();
+        for tool in crate::flow::Tool::GROUPS.into_iter().flatten() {
+            let key = tool.label();
+            let (symbol, fallback) = super::tool_symbols(key).unwrap();
+            assert!(names.insert(symbol) && names.insert(fallback), "{key}");
+            if objc2::available!(macos = 11.0) {
+                assert!(super::menu_symbol(key).is_some(), "{key}");
+            }
+        }
+    }
+
+    #[test]
     fn native_menu_actions_have_symbols() {
         if objc2::available!(macos = 11.0) {
             let actions = crate::shelf::window::menu::file_menu()
@@ -681,6 +715,7 @@ mod tests {
                 "menu-copy-to",
                 "menu-move-to",
                 "menu-all",
+                "flow-library",
                 "menu-customize",
                 "menu-rename",
                 "menu-rename-files",
