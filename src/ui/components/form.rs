@@ -23,11 +23,17 @@ pub(crate) fn dark(window: &Window) -> bool {
         WindowAppearance::Dark | WindowAppearance::VibrantDark
     )
 }
+const INSET: f32 = 12.;
+const SECTION_GAP: f32 = 10.;
+const HEADER_HEIGHT: f32 = 36.;
+
+// Inline shelves have a one-point border around the padded form.
+pub(crate) const INLINE_CHROME: f32 = 2. * (INSET + 1.) + HEADER_HEIGHT + SECTION_GAP;
 pub(crate) fn shell(focus: &FocusHandle, dark: bool) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(SECTION_GAP))
         .text_size(px(13.))
         .line_height(px(18.))
         .track_focus(focus)
@@ -175,7 +181,7 @@ pub(crate) fn header<T: 'static>(
 ) -> ControlGroup {
     let content = row()
         .flex_none()
-        .h(px(36.))
+        .h(px(HEADER_HEIGHT))
         .gap(px(8.))
         .child(back_button(close, dark, cx))
         .child(
@@ -207,7 +213,7 @@ pub(crate) fn inline(focus: &FocusHandle, dark: bool) -> Div {
 pub(crate) fn surface(content: Div, dark: bool) -> Div {
     content
         .size_full()
-        .p(px(12.))
+        .p(px(INSET))
         .bg(rgb(if dark { 0x29292c } else { 0xfafafa }))
 }
 
@@ -321,7 +327,7 @@ pub(crate) fn subtitle_action<T: 'static>(
 }
 
 pub(crate) fn stack() -> Div {
-    div().flex().flex_col().gap(px(10.))
+    div().flex().flex_col().gap(px(SECTION_GAP))
 }
 pub(crate) fn scroll(id: &'static str, handle: &gpui::ScrollHandle) -> Stateful<Div> {
     div()
@@ -330,6 +336,23 @@ pub(crate) fn scroll(id: &'static str, handle: &gpui::ScrollHandle) -> Stateful<
         .min_h_0()
         .overflow_y_scroll()
         .track_scroll(handle)
+}
+pub(crate) fn measured_body(body: Div, changed: impl Fn(f32, &mut gpui::App) + 'static) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w_full()
+        .on_children_prepainted(move |children, _, cx| {
+            if let Some(bounds) = children.first() {
+                changed(f32::from(bounds.size.height).ceil() + INLINE_CHROME, cx)
+            }
+        })
+        .child(
+            body.flex_none()
+                .id("inline-body")
+                .debug_selector(|| "inline-body".into()),
+        )
 }
 pub(crate) fn toggle_row<T: 'static>(
     key: &'static str,

@@ -333,7 +333,7 @@ fn quick_resize_has_its_final_geometry_before_scan_and_ignores_late_completion(
             assert!(p.is_quick() && p.screen == Screen::Scan && !p.valid());
             assert!(p.plan.steps.is_empty() && p.plan.files.is_empty());
             let size = p.size(cx);
-            assert_eq!(size, gpui::size(px(408.), px(321.)));
+            assert_eq!(size, gpui::size(px(408.), px(313.)));
             assert_eq!(window.bounds().size, size);
             window.simulate_next_frame(cx);
             (panel, size)
@@ -520,9 +520,20 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
         });
         assert!(w.debug_bounds("quick-apply").is_some());
         w.run_until_parked();
+        let assert_inset = |w: &mut gpui::VisualTestContext| {
+            let body = w.debug_bounds("inline-body").expect("measured quick form");
+            let height = panel.read_with(w, |p, cx| p.size(cx).height);
+            assert_eq!(height - body.bottom(), px(13.), "{tool:?} bottom inset");
+        };
+        assert_inset(w);
         panel.read_with(w, |p, cx| {
             assert_eq!(initial.width, px(408.));
-            assert_eq!(p.size(cx), initial);
+            if tool == Optimize {
+                // A short translation can use one line in the test font.
+                assert!([initial.height, initial.height - px(16.)].contains(&p.size(cx).height));
+            } else {
+                assert_eq!(p.size(cx), initial);
+            }
             assert!(p.valid() && p.is_quick() && p.selected);
             assert_eq!(
                 p.step().inputs.len(),
@@ -566,6 +577,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
             cx.notify()
         });
         w.run_until_parked();
+        assert_inset(w);
         assert!(w.debug_bounds("arc-destination").is_some());
         panel.update(w, |p, cx| {
             assert_eq!(p.valid(), !tool.document());

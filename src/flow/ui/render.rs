@@ -411,6 +411,16 @@ impl Render for Panel {
             }
             Screen::Done => self.results(cx),
         };
+        if self.is_quick() && matches!(self.screen, Screen::Pick | Screen::Done | Screen::Run) {
+            let content = if let Some(n) = self.note {
+                form::stack().child(small(tr(n))).child(body)
+            } else {
+                body
+            };
+            return root.child(
+                form::scroll("flow-content", &self.scroll).child(self.fit_body(content, cx)),
+            );
+        }
         if let Some(n) = self.note {
             root = root.child(small(tr(n)))
         }

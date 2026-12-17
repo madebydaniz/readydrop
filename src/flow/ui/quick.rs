@@ -67,43 +67,55 @@ impl Panel {
         })
     }
 
-    pub(super) fn quick_height(&self) -> f32 {
-        let Mode::Quick(tool) = self.mode else {
-            unreachable!()
-        };
-        let mut h = match tool {
-            Resize => 321.,
-            Convert => 263.,
-            Compress => 307.,
-            Strip => 480.,
-            Images | Combine => 260.,
-            Merge => 200.,
-            Optimize => 216.,
-        };
-        if self.screen == Screen::Scan {
-            return h;
-        }
-        if self.more {
-            h += match tool {
-                Resize => {
-                    54. + if self.formats().contains(&Format::Jpeg) {
-                        41.
-                    } else {
-                        0.
+    pub(super) fn loading_height(tool: Tool, sources: &[crate::shelf::Source]) -> f32 {
+        // Only reserve space while scanning. The actual controls use decoded file types.
+        let rows = |count: usize| 3. + 41. * count as f32;
+        let delivery = rows(1 + usize::from(tool.can_update()));
+        let more = 35.;
+        let settings = match tool {
+            Resize => rows(2) + 26. + more,
+            Convert => rows(2),
+            Compress => {
+                let mut formats = [false; 3];
+                for file in sources.iter().filter(|f| !f.directory) {
+                    let Some(ext) = file.path.extension().and_then(|v| v.to_str()) else {
+                        continue;
+                    };
+                    match ext.to_ascii_lowercase().as_str() {
+                        "jpg" | "jpeg" => formats[0] = true,
+                        "png" => formats[1] = true,
+                        "webp" => formats[2] = true,
+                        _ => (),
                     }
                 }
-                Convert if self.matte() => 54.,
-                Images | Combine => 137.,
-                _ => 0.,
-            };
-        }
-        if self.save_row() {
-            h += 45.;
-        }
-        if self.issue().is_some() {
-            h += 32.;
-        }
-        h
+                rows(formats.into_iter().filter(|v| *v).count().max(1))
+            }
+            Strip => 3. + 34. * TAG_LABELS.len() as f32,
+            Images | Combine => rows(2) + more,
+            Merge => rows(1),
+            Optimize => 32.,
+        };
+        form::INLINE_CHROME + settings + 10. + delivery
+    }
+
+    pub(super) fn fit_body(&self, body: Div, cx: &Context<Self>) -> Div {
+        let panel = cx.weak_entity();
+        let screen = self.screen;
+        let last = self.content_height;
+        form::measured_body(body, move |height, cx| {
+            let next = height.min(526.);
+            if Some(next) != last {
+                let panel = panel.clone();
+                cx.defer(move |cx| {
+                    let _ = panel.update(cx, |v, cx| {
+                        if v.screen == screen && v.content_height != Some(next) && v.is_quick() {
+                            v.content_height = Some(next);
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        })
     }
 
     fn count_label(&self) -> String {
@@ -408,7 +420,7 @@ impl Panel {
                 .when(self.more, |b| b.child(extra))
             })
             .when_some(self.issue(), |b, e| b.child(form::validation(tr(e))));
-        root.child(form::scroll("quick-controls", &self.scroll).child(body))
+        root.child(form::scroll("quick-controls", &self.scroll).child(self.fit_body(body, cx)))
     }
 
     pub(super) fn set_axis(&mut self, axis: Axis) {

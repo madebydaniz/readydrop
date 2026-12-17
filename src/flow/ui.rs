@@ -58,6 +58,8 @@ enum Screen {
 type Panel = TextForm<Model, Field>;
 struct Model {
     screen: Screen,
+    content_height: Option<f32>,
+    loading_height: f32,
     mode: Mode,
     show: Show,
     copy: bool,
@@ -108,6 +110,7 @@ pub(crate) fn open(
             .unwrap_or_default();
         let progress = Arc::new(Progress::default());
         let p = progress.clone();
+        let loading_height = tool.map_or(526., |t| Panel::loading_height(t, &sources));
         let work = cx.background_spawn(async move { job::scan(sources, &p) });
         let task = cx.spawn(async move |this, cx| {
             let files = work.await;
@@ -123,6 +126,8 @@ pub(crate) fn open(
         let panel = Panel::new(
             Model {
                 screen: Screen::Scan,
+                content_height: None,
+                loading_height,
                 mode: tool.map_or(Mode::Flow, Mode::Quick),
                 show: Show::Current,
                 copy: true,
@@ -276,12 +281,12 @@ impl Fields<Field> for Panel {
 impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
         if self.is_quick() && self.screen != Screen::Tools {
-            let height = match self.screen {
-                Screen::Scan | Screen::Edit => self.quick_height(),
+            let height = self.content_height.unwrap_or(match self.screen {
+                Screen::Scan | Screen::Edit => self.loading_height,
                 Screen::Run => 180.,
                 Screen::Pick => (110. + self.plan.files.len() as f32 * 52.).clamp(210., 430.),
                 _ => 320.,
-            };
+            });
             return gpui::size(px(408.), px(height));
         }
         gpui::size(px(408.), px(526.))
@@ -291,6 +296,7 @@ impl Panel {
         self.cancel_drag();
         self.scroll.set_offset(Default::default());
         self.note = None;
+        self.content_height = None;
         self.screen = screen;
         cx.notify();
     }
