@@ -85,6 +85,11 @@ impl Drop for Model {
         self.progress.cancel.store(true, Relaxed);
     }
 }
+fn effective_defaults(shelf: &Defaults, cx: &App) -> Defaults {
+    cx.try_global::<Store>()
+        .map(|s| s.library.defaults.effective(shelf))
+        .unwrap_or_else(|| shelf.clone())
+}
 pub(crate) fn open(
     view: &ShelfWindow,
     tool: Option<Tool>,
@@ -110,7 +115,9 @@ pub(crate) fn open(
             .unwrap_or_default();
         let progress = Arc::new(Progress::default());
         let p = progress.clone();
-        let loading_height = tool.map_or(526., |t| Panel::loading_height(t, &sources));
+        let loading_height = tool.map_or(526., |t| {
+            Panel::loading_height(t, &sources, effective_defaults(&shelf, cx).get(t))
+        });
         let work = cx.background_spawn(async move { job::scan(sources, &p) });
         let task = cx.spawn(async move |this, cx| {
             let files = work.await;
@@ -168,9 +175,7 @@ impl Model {
         &mut self.plan.steps[self.active]
     }
     fn defaults(&self, cx: &App) -> Defaults {
-        cx.try_global::<Store>()
-            .map(|s| s.library.defaults.effective(&self.shelf))
-            .unwrap_or_else(|| self.shelf.clone())
+        effective_defaults(&self.shelf, cx)
     }
     fn is_quick(&self) -> bool {
         matches!(self.mode, Mode::Quick(_))

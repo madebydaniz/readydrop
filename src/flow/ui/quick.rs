@@ -67,30 +67,42 @@ impl Panel {
         })
     }
 
-    pub(super) fn loading_height(tool: Tool, sources: &[crate::shelf::Source]) -> f32 {
+    pub(super) fn loading_height(
+        tool: Tool,
+        sources: &[crate::shelf::Source],
+        options: Options,
+    ) -> f32 {
         // Only reserve space while scanning. The actual controls use decoded file types.
+        let formats = || {
+            sources.iter().filter(|f| !f.directory).filter_map(|file| {
+                let ext = file.path.extension()?.to_str()?;
+                match ext.to_ascii_lowercase().as_str() {
+                    "jpg" | "jpeg" => Some(Format::Jpeg),
+                    "png" => Some(Format::Png),
+                    "webp" => Some(Format::Webp),
+                    _ => None,
+                }
+            })
+        };
         let rows = |count: usize| 3. + 41. * count as f32;
         let delivery = rows(1 + usize::from(tool.can_update()));
         let more = 35.;
         let settings = match tool {
             Resize => rows(2) + 26. + more,
+            // PNG and WebP may need the JPEG background control once alpha is decoded.
+            Convert if options.format == Format::Jpeg && formats().any(|f| f != Format::Jpeg) => {
+                rows(2) + more
+            }
             Convert => rows(2),
             Compress => {
-                let mut formats = [false; 3];
-                for file in sources.iter().filter(|f| !f.directory) {
-                    let Some(ext) = file.path.extension().and_then(|v| v.to_str()) else {
-                        continue;
-                    };
-                    match ext.to_ascii_lowercase().as_str() {
-                        "jpg" | "jpeg" => formats[0] = true,
-                        "png" => formats[1] = true,
-                        "webp" => formats[2] = true,
-                        _ => (),
-                    }
+                let mut present = [false; FORMATS.len()];
+                for format in formats() {
+                    present[format as usize] = true;
                 }
-                rows(formats.into_iter().filter(|v| *v).count().max(1))
+                rows(present.into_iter().filter(|v| *v).count().max(1))
             }
             Strip => 3. + 34. * TAG_LABELS.len() as f32,
+            Combine if formats().next().is_none() => rows(1),
             Images | Combine => rows(2) + more,
             Merge => rows(1),
             Optimize => 32.,

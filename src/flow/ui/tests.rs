@@ -490,6 +490,80 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
 }
 
 #[cfg(debug_assertions)]
+fn assert_quick_scan_height(
+    cx: &mut gpui::TestAppContext,
+    paths: &[PathBuf],
+    tool: Tool,
+    shelf_format: Option<Format>,
+    expected: f32,
+) {
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|window, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(paths);
+            if let Some(format) = shelf_format {
+                v.media.set(
+                    Convert,
+                    Some(Options {
+                        format,
+                        ..Default::default()
+                    }),
+                );
+            }
+            v.perform(ShelfAction::Flow(Some(tool)), window, cx);
+        })
+    });
+    let (panel, initial) = w.update(|window, cx| {
+        let panel = owner.read(cx).panel::<Panel>();
+        assert!(panel.read(cx).screen == Screen::Scan);
+        window.simulate_next_frame(cx);
+        (panel, window.bounds().size)
+    });
+    w.run_until_parked();
+    let body = w.debug_bounds("inline-body").unwrap();
+    panel.read_with(w, |p, cx| {
+        assert!(p.screen == Screen::Edit && p.valid());
+        assert_eq!(p.content_height, Some(expected));
+        assert_eq!(p.size(cx).height - body.bottom(), px(13.));
+        assert_eq!(initial, p.size(cx), "{tool:?} scan vs measured");
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn quick_scan_combine_pdf_only_matches_measured_form(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let files = super::super::tests::setup(dir.path()).files;
+    let second = dir.path().join("More.PDF");
+    fs::copy(&files[2].path, &second).unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    assert_quick_scan_height(cx, &[files[2].path.clone(), second], Combine, None, 170.);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn quick_scan_convert_uses_app_and_shelf_defaults(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let files = super::super::tests::setup(dir.path()).files;
+    let png = std::slice::from_ref(&files[1].path);
+    let mut store = Store::open(dir.path().join("flows.json"));
+    store.library.defaults.set(
+        Convert,
+        Some(Options {
+            format: Format::Jpeg,
+            ..Default::default()
+        }),
+    );
+    cx.update(|cx| cx.set_global(store));
+    assert_quick_scan_height(cx, png, Convert, None, 246.);
+    assert_quick_scan_height(cx, png, Convert, Some(Format::Png), 211.);
+    assert_quick_scan_height(cx, png, Convert, Some(Format::Webp), 211.);
+    let jpeg = dir.path().join("Opaque.jpg");
+    fs::write(&jpeg, metadata::tests::sample()).unwrap();
+    assert_quick_scan_height(cx, &[jpeg], Convert, None, 211.);
+}
+
+#[cfg(debug_assertions)]
 #[gpui::test]
 fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestAppContext) {
     let d = tempfile::tempdir().unwrap();
