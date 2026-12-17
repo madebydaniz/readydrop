@@ -479,7 +479,7 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
                 assert_eq!(panel.step().tool, tool);
                 let count = match tool {
                     Merge | Optimize => 1,
-                    Combine => 3,
+                    Combine | Extract => 3,
                     _ => 2,
                 };
                 assert_eq!(panel.step().inputs.len(), count);
@@ -577,7 +577,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
     paths.push(d.path().join("More.pdf"));
     fs::copy(&paths[2], &paths[4]).unwrap();
     cx.update(|cx| install(cx, d.path().join("flows.json")));
-    for tool in Tool::GROUPS.into_iter().flatten() {
+    for tool in Tool::GROUPS.into_iter().flatten().chain([Extract]) {
         let (owner, w) = cx.add_window_view(ShelfWindow::new);
         w.update(|window, cx| {
             owner.update(cx, |v, cx| {
@@ -614,14 +614,14 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
             assert_eq!(
                 p.step().inputs.len(),
                 match tool {
-                    Combine => 3,
+                    Combine | Extract => 3,
                     Merge | Optimize => 2,
                     _ => 1,
                 }
             );
             assert_eq!(
                 p.delivery(),
-                if tool.document() {
+                if tool.combined() {
                     job::Delivery::Results(d.path().join("Results"))
                 } else {
                     job::Delivery::Beside
@@ -641,7 +641,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
         }
         assert_eq!(w.debug_bounds("quick-copy").is_some(), tool.can_update());
         assert!(
-            w.debug_bounds(if tool.document() {
+            w.debug_bounds(if tool.combined() {
                 "quick-order"
             } else {
                 "quick-change"
@@ -656,7 +656,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
         assert_inset(w);
         assert!(w.debug_bounds("arc-destination").is_some());
         panel.update(w, |p, cx| {
-            assert_eq!(p.valid(), !tool.document());
+            assert_eq!(p.valid(), !tool.combined());
             p.folder = Some(d.path().to_owned());
             assert!(p.valid() && matches!(p.delivery(), job::Delivery::Folder(_)));
             p.copy = false;
@@ -716,9 +716,11 @@ fn ocr_quick_preview_copy_and_selected_delivery(cx: &mut gpui::TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr");
+    let history = dir.join("history.json");
     let paths = ["en.png", "native.pdf", "en.txt"].map(|s| fixtures.join(s));
     cx.update(|cx| {
         install(cx, dir.join("flows.json"));
+        crate::app::recovery::install(cx, history.clone());
         cx.write_to_clipboard(gpui::ClipboardItem::new_string("unchanged".into()));
     });
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
@@ -761,6 +763,9 @@ fn ocr_quick_preview_copy_and_selected_delivery(cx: &mut gpui::TestAppContext) {
         let item = shelf.items.iter().find(|i| i.selected).unwrap();
         assert!(item.available());
         assert_eq!(item.path, dir.join("Results/Extracted Text.txt"));
+        let batch = shelf.batch();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].resolve().as_ref(), Some(&item.path));
         let bytes = fs::read_to_string(&item.path).unwrap();
         assert!(bytes.contains("ReadyDrop") && bytes.contains("native PDF"));
         assert_eq!(
@@ -771,4 +776,69 @@ fn ocr_quick_preview_copy_and_selected_delivery(cx: &mut gpui::TestAppContext) {
     });
     form::click(w, "ocr-copy");
     w.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), content));
+    w.update(|_, cx| {
+        owner.update(cx, |v, cx| {
+            crate::app::recovery::snapshot(v, cx).unwrap().detach()
+        });
+    });
+    w.run_until_parked();
+    let saved = crate::history::History::load(history).unwrap();
+    assert!(saved.open.values().any(|entry| {
+        entry
+            .paths
+            .contains(&dir.join("Results/Extracted Text.txt"))
+    }));
+}
+
+#[gpui::test]
+fn ocr_new_shelf_folder_and_remembered_languages(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("chosen");
+    fs::create_dir(&folder).unwrap();
+    let store = dir.path().join("flows.json");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/native.pdf");
+    cx.update(|cx| {
+        Store::open(store.clone())
+            .update(|l| l.languages = Some([true, true, true]))
+            .unwrap();
+        install(cx, store);
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&file));
+            v.perform(ShelfAction::Flow(Some(Extract)), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    w.update(|w, cx| {
+        panel.update(cx, |v, cx| {
+            assert_eq!(v.step().options.ocr.languages, [true; 3]);
+            v.show = Show::Manager;
+            v.folder = Some(folder.clone());
+            let report = v.job().run(&Progress::default(), &[]);
+            assert!(report.errors.is_empty());
+            assert_eq!(report.files[0].path.parent(), Some(folder.as_path()));
+            v.show = Show::New;
+            v.start(false, w, cx);
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let path = &panel.read(cx).report.files[0].path;
+        assert_eq!(path, &dir.path().join("Results/Extracted Text.txt"));
+        assert_eq!(owner.read(cx).shelf.items.len(), 1);
+        assert_eq!(owner.read(cx).shelf.items[0].path, file);
+        assert!(
+            cx.windows()
+                .into_iter()
+                .filter_map(|h| h.downcast::<ShelfWindow>())
+                .filter_map(|h| h.read(cx).ok())
+                .any(|v| v.shelf.items.len() == 1
+                    && v.shelf.items[0].selected
+                    && v.shelf.items[0].available()
+                    && &v.shelf.items[0].path == path)
+        );
+    });
 }

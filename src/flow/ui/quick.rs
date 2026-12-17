@@ -156,7 +156,7 @@ impl Panel {
             Images | Combine => rows(2) + more,
             Merge => rows(1),
             Optimize => 32.,
-            Extract => rows(3) + more,
+            Extract => 4. + 16. + 3. * 33. + more,
         };
         form::INLINE_CHROME + settings + 10. + delivery
     }
