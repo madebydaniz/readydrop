@@ -118,6 +118,12 @@ fn shelf_actions_clear_only_references(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     assert!(view.read_with(cx, |v, _| v.popup.is_none()));
     cx.simulate_click(menu, Default::default());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: point(px(90.), px(100.)),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-30.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
     cx.simulate_click(point(px(90.), px(180.)), Default::default());
     assert!(view.read_with(cx, |v, _| v.shelf.items.is_empty() && v.popup.is_none()));
     assert!(path.exists());

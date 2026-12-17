@@ -41,6 +41,7 @@ pub(crate) struct InlinePanel {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShelfMenu {
     Actions,
+    AllActions,
     Sort,
 }
 

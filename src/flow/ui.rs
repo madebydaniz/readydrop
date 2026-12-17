@@ -178,8 +178,21 @@ impl Model {
             },
         }
     }
+    fn step_error(&self, index: usize, preview: &Result<Vec<Item>>) -> Option<&'static str> {
+        let step = &self.plan.steps[index];
+        preview.as_ref().err().copied().or_else(|| {
+            (step.tool == Merge && step.inputs.len() < 2).then_some("flow-merge-minimum")
+        })
+    }
+
     fn valid(&self) -> bool {
-        !self.plan.steps.is_empty() && self.plan.preview().iter().all(Result::is_ok)
+        !self.plan.steps.is_empty()
+            && self
+                .plan
+                .preview()
+                .iter()
+                .enumerate()
+                .all(|(i, output)| self.step_error(i, output).is_none())
     }
 }
 fn number(s: &str) -> String {

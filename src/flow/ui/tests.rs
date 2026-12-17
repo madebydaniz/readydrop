@@ -77,6 +77,7 @@ fn add_steps_before_running_and_reload_a_recipe_without_shelf_paths(cx: &mut gpu
             v.dir = d.path().to_owned();
             v.add(Merge, cx);
             assert_eq!(v.step().inputs.len(), 1);
+            assert!(!v.valid());
             let pdf = v.plan.files[2].key;
             v.step_mut().inputs.push(pdf);
             v.fields[4] = "Book".to_string().into();
@@ -270,6 +271,130 @@ fn quick_resize_has_its_final_geometry_before_scan_and_ignores_late_completion(
             assert_eq!(p.size(cx), initial);
             assert_eq!(owner.read(cx).action_panel.is_none(), close);
             assert_eq!(window.bounds().size, expected);
+        });
+    }
+}
+
+#[test]
+fn shelf_tools_are_unique_and_only_in_all_actions() {
+    for expanded in [false, true] {
+        let root = ShelfAction::menu(false, expanded);
+        assert!(
+            root.iter()
+                .all(|(a, k)| !matches!(a, ShelfAction::Flow(_)) && *k != "flow-tools")
+        );
+    }
+    assert!(ShelfAction::all_actions(false, false, vec![]).is_empty());
+    for nested in [
+        vec![],
+        vec![
+            (ShelfAction::RenameFiles, "menu-rename-files"),
+            (ShelfAction::Archive, "arc-create"),
+        ],
+    ] {
+        let groups = ShelfAction::all_actions(true, !nested.is_empty(), nested);
+        assert_eq!(groups[0].title, "menu-image-actions");
+        assert_eq!(groups[1].title, "menu-pdf-actions");
+        let actions: Vec<_> = groups
+            .iter()
+            .flat_map(|g| &g.items)
+            .filter_map(|(action, label)| {
+                if let ShelfAction::Flow(tool) = action {
+                    Some((*tool, *label))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let tools = [
+            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize,
+        ];
+        let expected: Vec<_> = tools
+            .into_iter()
+            .map(|t| (Some(t), t.label()))
+            .chain([(None, "flow-library")])
+            .collect();
+        assert_eq!(actions, expected);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn portable_all_actions_opens_resize_for_both_images_in_a_mixed_shelf(
+    cx: &mut gpui::TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths: Vec<_> = super::super::tests::setup(dir.path())
+        .files
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.simulate_resize(crate::panel_size(false));
+    owner.update(w, |view, cx| {
+        view.shelf.add(&paths);
+        view.shelf.apply_scan(view.shelf.scan()());
+        cx.notify();
+    });
+    w.run_until_parked();
+    form::click(w, "shelf-actions");
+    for key in ["menu-all", "menu-all", "menu-all", "flow-resize"] {
+        let nested = w.debug_bounds("flow-library").is_some();
+        assert_eq!(w.debug_bounds("arc-create").is_some(), !nested);
+        assert!(w.debug_bounds("flow-tools").is_none());
+        for tool in Tool::GROUPS.into_iter().flatten() {
+            assert_eq!(w.debug_bounds(tool.label()).is_some(), nested);
+        }
+        form::click(w, key);
+    }
+    w.update(|_, cx| {
+        let panel = owner.read(cx).panel::<Panel>();
+        let panel = panel.read(cx);
+        assert!(panel.quick_resize() && panel.valid());
+        assert_eq!(panel.step().inputs.len(), 2);
+    });
+}
+
+#[gpui::test]
+fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths: Vec<_> = super::super::tests::setup(dir.path())
+        .files
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    for (action, _) in ShelfAction::all_actions(true, false, vec![])
+        .into_iter()
+        .flat_map(|group| group.items)
+    {
+        let ShelfAction::Flow(tool) = action else {
+            panic!("unexpected tool action")
+        };
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|window, cx| {
+            owner.update(cx, |view, cx| {
+                view.shelf.add(&paths);
+                view.perform(action, window, cx);
+            })
+        });
+        w.run_until_parked();
+        w.update(|_, cx| {
+            let panel = owner.read(cx).panel::<Panel>();
+            let panel = panel.read(cx);
+            if let Some(tool) = tool {
+                assert_eq!(panel.step().tool, tool);
+                let count = match tool {
+                    Merge | Optimize => 1,
+                    Combine => 3,
+                    _ => 2,
+                };
+                assert_eq!(panel.step().inputs.len(), count);
+                assert_eq!(panel.valid(), tool != Merge);
+            } else {
+                assert!(panel.screen == Screen::Tools);
+            }
         });
     }
 }

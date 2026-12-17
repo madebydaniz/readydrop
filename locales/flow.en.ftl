@@ -6,6 +6,7 @@ flow-convert = Convert format
 flow-compress = Compress images
 flow-strip = Remove image metadata
 flow-images = Images to PDF
+flow-merge-minimum = Select at least two PDFs to merge.
 flow-merge = Merge PDFs
 flow-combine = Combine images and PDFs
 flow-optimize = Optimize PDFs

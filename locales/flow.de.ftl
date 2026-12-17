@@ -6,6 +6,7 @@ flow-convert = Format konvertieren
 flow-compress = Bilder komprimieren
 flow-strip = Bildmetadaten entfernen
 flow-images = Bilder in PDF
+flow-merge-minimum = Wähle mindestens zwei PDFs zum Zusammenführen aus.
 flow-merge = PDFs zusammenführen
 flow-combine = Bilder und PDFs kombinieren
 flow-optimize = PDFs optimieren

@@ -6,6 +6,7 @@ flow-convert = تبدیل فرمت
 flow-compress = فشرده‌سازی تصویر
 flow-strip = حذف فرادادهٔ تصویر
 flow-images = تصویر به PDF
+flow-merge-minimum = برای ادغام، حداقل دو فایل PDF انتخاب کنید.
 flow-merge = ادغام PDF
 flow-combine = ترکیب تصویر و PDF
 flow-optimize = بهینه‌سازی PDF

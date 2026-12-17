@@ -20,11 +20,11 @@ fn entry(id: impl Into<gpui::ElementId>, title: String) -> Stateful<Div> {
 impl Panel {
     fn tools(&self, cx: &Context<Self>) -> Div {
         let mut body = stack();
-        for (i, key) in ["flow-photo", "flow-pdf"].into_iter().enumerate() {
+        for (key, tools) in ["flow-photo", "flow-pdf"].into_iter().zip(Tool::GROUPS) {
             let mut list = card()
                 .gap(px(1.))
                 .child(row().px(px(9.)).child(heading(tr(key))));
-            for t in Tool::ALL.into_iter().skip(i * 4).take(4) {
+            for t in tools {
                 list = list.child(
                     entry(t.label(), tr(t.label()))
                         .debug_selector(move || t.label().into())
@@ -103,11 +103,12 @@ impl Panel {
             body = body.child(row().child(heading(tr(s.tool.label()))))
         }
         body = body.child(actions);
-        if let Err(e) = self.plan.preview()[active] {
+        let preview = self.plan.preview();
+        if let Some(e) = self.step_error(active, &preview[active]) {
             body = body.child(error(e))
         }
         body = body.child(self.controls(cx)).child(self.order(cx));
-        if let Ok(outputs) = &self.plan.preview()[active]
+        if let Ok(outputs) = &preview[active]
             && outputs.len() > 1
         {
             let mut list = card().child(row().child(heading(tr("flow-outputs"))));

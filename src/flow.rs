@@ -32,8 +32,9 @@ pub(crate) enum Tool {
 use Tool::*;
 
 impl Tool {
-    pub(crate) const ALL: [Self; 8] = [
-        Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize,
+    pub(crate) const GROUPS: [[Self; 4]; 2] = [
+        [Resize, Convert, Compress, Strip],
+        [Images, Merge, Combine, Optimize],
     ];
     pub(crate) fn label(self) -> &'static str {
         match self {

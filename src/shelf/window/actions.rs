@@ -23,7 +23,48 @@ pub(crate) enum ShelfAction {
     Sort(Sort),
 }
 
+pub(crate) struct ActionGroup {
+    pub title: &'static str,
+    pub items: Vec<(ShelfAction, &'static str)>,
+}
+
 impl ShelfAction {
+    pub(crate) fn all_actions(
+        nonempty: bool,
+        nested_text: bool,
+        mut general: Vec<(Self, &'static str)>,
+    ) -> Vec<ActionGroup> {
+        let mut groups = Vec::new();
+        if nonempty {
+            for (title, tools) in ["menu-image-actions", "menu-pdf-actions"]
+                .into_iter()
+                .zip(crate::flow::Tool::GROUPS)
+            {
+                groups.push(ActionGroup {
+                    title,
+                    items: tools
+                        .into_iter()
+                        .map(|tool| (Self::Flow(Some(tool)), tool.label()))
+                        .collect(),
+                });
+            }
+            general.insert(0, (Self::Flow(None), "flow-library"));
+        }
+        if nested_text {
+            groups.push(ActionGroup {
+                title: "menu-text-actions",
+                items: vec![(Self::CopyText, "menu-text")],
+            });
+        }
+        if !general.is_empty() {
+            groups.push(ActionGroup {
+                title: "menu-general",
+                items: general,
+            });
+        }
+        groups
+    }
+
     pub(crate) const TRANSFERS: [(Self, &'static str); 2] = [
         (Self::Transfer(Transfer::Copy), "menu-copy-to"),
         (Self::Transfer(Transfer::Move), "menu-move-to"),
@@ -87,7 +128,6 @@ impl ShelfAction {
             actions.push((Self::GetInfo, "menu-info"));
             actions.push((Self::RenameFiles, "menu-rename-files"));
             actions.push((Self::Archive, "arc-create"));
-            actions.push((Self::Flow(None), "flow-tools"));
         }
         actions.push((Self::ArchiveSettings, "arc-shelf"));
         if !empty {
