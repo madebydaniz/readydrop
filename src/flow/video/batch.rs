@@ -40,6 +40,7 @@ fn leaf(steps: &[Step], n: usize) -> bool {
     !steps.iter().any(|s| s.from == Some(n))
 }
 fn group_end(steps: &[Step], mut n: usize) -> usize {
+    let first = n;
     while let Some(next) = steps.get(n + 1) {
         let current = &steps[n];
         if current.keep
@@ -59,7 +60,11 @@ fn group_end(steps: &[Step], mut n: usize) -> usize {
                     | Tool::Compress
                     | Tool::Convert
             )
-            || (current.tool == Tool::Strip && next.tool == Tool::Convert)
+            // Strip runs on the rendered container. Keep a leading strip on the
+            // private source copy and never carry a pending strip across conversion.
+            || steps[first].tool == Tool::Strip
+            || (next.tool == Tool::Convert
+                && steps[first..=n].iter().any(|s| s.tool == Tool::Strip))
         {
             break;
         }

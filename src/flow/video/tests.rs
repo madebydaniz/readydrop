@@ -356,3 +356,45 @@ fn stop_a_live_child() {
     thread.join().unwrap();
     assert!(p.micros.load(Relaxed) > 0);
 }
+
+#[test]
+fn strip_resize_webm_respects_keep() {
+    let Some(rt) = rt() else { return };
+    if !rt.encoders.iter().any(|e| e.codec == Codec::Vp9) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let input = fixture(rt, dir.path());
+    let original = fs::read(&input).unwrap();
+    for keep in [false, true] {
+        let mut steps = [Tool::Strip, Tool::Resize, Tool::Convert].map(Step::new);
+        steps[0].keep = keep;
+        steps[1].size = 160;
+        steps[1].from = Some(0);
+        steps[2].from = Some(1);
+        steps[2].output = Codec::Vp9.into();
+        let reports = batch::run(
+            rt,
+            vec![source(input.clone())],
+            &steps,
+            &Progress::default(),
+        );
+        let report = &reports[0];
+        assert_eq!(report.error, None, "keep={keep}");
+        assert_eq!(report.files.len(), 1 + usize::from(keep));
+        for file in &report.files {
+            assert!(
+                !file
+                    .after
+                    .tags
+                    .keys()
+                    .any(|k| k.eq_ignore_ascii_case("artist"))
+            );
+        }
+        let output = report.files.last().unwrap();
+        assert_eq!(output.after.container, Container::Webm);
+        assert_eq!(output.after.codec(), Some(Codec::Vp9));
+        assert_eq!(output.after.dims(), (160, 90));
+    }
+    assert_eq!(original, fs::read(input).unwrap());
+}
