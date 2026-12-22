@@ -53,7 +53,10 @@ function readingOrder({line, words}) {
     const run = words.slice(start, i);
     if (run.some(b => /[a-z]/i.test(b.word)) && run.some(b => /[0-9]/.test(b.word))
         && run.every((b, j) => !j || b.x + b.w <= run[j - 1].x)) {
-      for (let j = start; j < i; j++) tokens[j] = run[i - j - 1].word;
+      for (let j = start; j < i; j++) {
+        words[j] = run[i - j - 1];
+        tokens[j] = words[j].word;
+      }
     }
     i++;
   }

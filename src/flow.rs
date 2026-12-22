@@ -32,13 +32,14 @@ pub(crate) enum Tool {
     Combine,
     Optimize,
     Extract,
+    Searchable,
 }
 use Tool::*;
 
 impl Tool {
-    pub(crate) const GROUPS: [[Self; 4]; 2] = [
-        [Resize, Convert, Compress, Strip],
-        [Images, Merge, Combine, Optimize],
+    pub(crate) const GROUPS: [&'static [Self]; 2] = [
+        &[Resize, Convert, Compress, Strip],
+        &[Images, Merge, Combine, Optimize, Searchable],
     ];
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -51,6 +52,7 @@ impl Tool {
             Combine => "flow-combine",
             Optimize => "flow-optimize",
             Extract => "flow-extract",
+            Searchable => "flow-searchable",
         }
     }
     fn document(self) -> bool {
@@ -59,12 +61,18 @@ impl Tool {
     fn combined(self) -> bool {
         self.document() || self == Extract
     }
+    fn uses_ocr(self) -> bool {
+        matches!(self, Extract | Searchable)
+    }
+    fn uses_results(self) -> bool {
+        self.combined() || self == Searchable
+    }
     fn can_update(self) -> bool {
         matches!(self, Resize | Compress | Strip | Optimize)
     }
     fn accepts(self, kind: Kind) -> bool {
         match self {
-            Merge | Optimize => matches!(kind, Kind::Pdf(_)),
+            Merge | Optimize | Searchable => matches!(kind, Kind::Pdf(_)),
             Combine => matches!(kind, Kind::Image(..) | Kind::Pdf(_)),
             Extract => matches!(kind, Kind::Image(..) | Kind::Pdf(_) | Kind::ReadPdf(_)),
             _ => matches!(kind, Kind::Image(..)),

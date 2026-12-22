@@ -1,15 +1,15 @@
 // A fresh, offline process for one page. Input and output are private file descriptors.
 const fs = require('node:fs');
-const [langs, force, page, total, width, height] = process.argv.slice(1);
+const [langs, force, page, total, width, height, output] = process.argv.slice(1);
 const cap = 12_000_000;
 
-function finish(status, text = '', quality) {
+function finish(status, text = '', quality, placement) {
   text = text.replace(/\r\n?/g, '\n').trim();
   if (Buffer.byteLength(text) > 512 * 1024) process.exit(21);
-  fs.writeFileSync(1, JSON.stringify({ status, text, quality }));
+  fs.writeFileSync(1, JSON.stringify({ status, text, quality, placement }));
 }
 
-async function recognize(data, w, h) {
+async function recognize(data, w, h, view) {
   if (!data.some(x => x < 245)) return finish('blank');
   const core = await require('./tesseract-core-simd-lstm.cjs')();
   for (const code of langs.split('+')) {
@@ -30,19 +30,20 @@ async function recognize(data, w, h) {
     return text;
   }
   const text = read();
-  if (!text || !langs.split('+').includes('fas') || !+width || data.length > 2_000_000) {
-    return finish(text ? 'ocr' : 'empty', text);
-  }
+  if (!text) return finish('empty');
+  const compare = langs.split('+').includes('fas') && +width && data.length <= 2_000_000;
+  if (+width && !compare) return finish('ocr', text);
   let lines = layout(api, text);
-  const quality = {confidence: api.MeanTextConf(), coverage: coverage(lines, data, w)};
-  if (langs !== 'fas' && lines.some(ambiguous)) {
+  const quality = compare ? {confidence: api.MeanTextConf(), coverage: coverage(lines, data, w)} : undefined;
+  if (compare && langs !== 'fas' && lines.some(ambiguous)) {
     api.End();
     if (api.Init('/', 'fas', 1) === 0) {
       const other = layout(api, read());
       lines = lines.map((line, i) => strongerLine(line, other[i]));
     }
   }
-  finish('ocr', lines.map(readingOrder).join('\n'), quality);
+  const ordered = lines.map(readingOrder).join('\n');
+  finish('ocr', ordered, quality, view ? placed(lines, view, w, h) : undefined);
 }
 
 function usable(p, text) {
@@ -65,8 +66,8 @@ async function run() {
   const p = doc.getPage(+page);
   try {
     if (p.getObjectCount() > 20000) process.exit(21);
+    let text = '';
     if (force !== '1') {
-      let text;
       try { text = p.getText(); } catch { text = ''; }
       if (usable(p, text)) return finish('native', text);
     }
@@ -76,7 +77,8 @@ async function run() {
       process.exit(21);
     const bitmap = await p.render({ scale, colorSpace: 'Gray', render: 'bitmap', transparent: false });
     if (bitmap.width * bitmap.height !== bitmap.data.length) process.exit(23);
-    await recognize(bitmap.data, bitmap.width, bitmap.height);
+    const view = output === 'layer' && geometry(p, bitmap.width, bitmap.height, /[\p{Letter}\p{Number}]/u.test(text));
+    await recognize(bitmap.data, bitmap.width, bitmap.height, view);
   } finally {
     p.close();
     doc.destroy();

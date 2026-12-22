@@ -108,6 +108,12 @@ const PNG: [(bool, &str); 2] = [(false, "flow-fast"), (true, "flow-best")];
 
 impl Panel {
     fn issue(&self) -> Option<&'static str> {
+        if self.step().tool == Searchable
+            && self.step().inputs.is_empty()
+            && let Some((_, reason)) = self.scan_errors().next()
+        {
+            return Some(reason);
+        }
         self.note.or_else(|| {
             self.plan
                 .preview()
@@ -156,7 +162,7 @@ impl Panel {
             Images | Combine => rows(2) + more,
             Merge => rows(1),
             Optimize => 32.,
-            Extract => 4. + 16. + 3. * 33. + more,
+            Extract | Searchable => 4. + 16. + 3. * 33. + if tool == Extract { more } else { 0. },
         };
         form::INLINE_CHROME + settings + 10. + delivery
     }
@@ -187,7 +193,7 @@ impl Panel {
         if matches!(step.tool, Combine | Extract) {
             return format!("{} {n}", tr("flow-inputs"));
         }
-        if matches!(step.tool, Merge | Optimize) {
+        if matches!(step.tool, Merge | Optimize | Searchable) {
             return format!("{n} PDF");
         }
         if n == 1 {
@@ -344,7 +350,7 @@ impl Panel {
             Compress => group.when(!step.inputs.is_empty(), |r| {
                 r.child(self.codecs(cx, section()))
             }),
-            Extract => group.child(self.languages(cx)),
+            Extract | Searchable => group.child(self.languages(cx)),
             Strip => group.child(self.checklist(cx)),
             Optimize => group.child(form::hint(tr("flow-lossless"))),
             _ => unreachable!(),
@@ -400,7 +406,7 @@ impl Panel {
     pub(super) fn save_in(&self, cx: &Context<Self>) -> Div {
         save_in(
             self.folder.as_deref(),
-            self.step().tool.combined(),
+            self.step().tool.uses_results(),
             cx,
             |v, _, cx| {
                 v.folder = None;
@@ -478,7 +484,7 @@ impl Panel {
                 r.child(divider()).child(self.save_in(cx))
             });
         let body = form::stack()
-            .when(tool == Extract, |b| {
+            .when(tool.uses_ocr(), |b| {
                 let skipped = self.scan_errors().count();
                 b.when(skipped > 0, |b| {
                     b.child(form::hint(format!("{} {skipped}", tr("flow-skipped"))))

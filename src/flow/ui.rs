@@ -87,16 +87,21 @@ impl Drop for Model {
     }
 }
 fn effective_defaults(shelf: &Defaults, cx: &App) -> Defaults {
-    let Some(store) = cx.try_global::<Store>() else {
-        return shelf.clone();
-    };
-    let mut defaults = store.library.defaults.effective(shelf);
+    let store = cx.try_global::<Store>();
+    let mut defaults = store.map_or_else(|| shelf.clone(), |s| s.library.defaults.effective(shelf));
     if !defaults.custom(Extract)
-        && let Some(languages) = store.library.languages.filter(|l| l.contains(&true))
+        && let Some(languages) = store
+            .and_then(|s| s.library.languages)
+            .filter(|l| l.contains(&true))
     {
         let mut options = Options::default();
         options.ocr.languages = languages;
         defaults.set(Extract, Some(options));
+    }
+    if !shelf.custom(Searchable) && (shelf.custom(Extract) || !defaults.custom(Searchable)) {
+        let mut options = defaults.get(Searchable);
+        options.ocr.languages = defaults.get(Extract).ocr.languages;
+        defaults.set(Searchable, Some(options));
     }
     defaults
 }
@@ -199,7 +204,7 @@ impl Model {
     }
     fn needs_folder(&self) -> bool {
         self.save_row()
-            && self.step().tool.combined()
+            && self.step().tool.uses_results()
             && !self.folder.as_ref().is_some_and(|p| p.is_dir())
     }
     fn offer_alternate(&self) -> bool {
@@ -217,7 +222,7 @@ impl Model {
             self.in_place(),
             self.step()
                 .tool
-                .combined()
+                .uses_results()
                 .then_some(self.results.as_path()),
             self.offer_alternate(),
         )
@@ -456,14 +461,18 @@ impl Panel {
                                         .update(|l| l.last_pdf_dir = Some(dir))
                                         .is_err()
                             });
+                        let close = success
+                            && !save_failed
+                            && s.step().tool != Extract
+                            && !(s.step().tool == Searchable && s.scan_errors().next().is_some());
                         view.update(cx, |v, cx| {
                             s.present(&report.files[previous.min(report.files.len())..], v, w, cx);
-                            if success && !save_failed && s.step().tool != Extract {
+                            if close {
                                 v.notify_result(s.result_text(&report), cx);
                                 v.restore_shelf(w, cx);
                             }
                         });
-                        if success && !save_failed && s.step().tool != Extract {
+                        if close {
                             return;
                         }
                         if save_failed {
@@ -511,6 +520,11 @@ impl Panel {
             same,
             tr("flow-errors"),
             report.errors.len()
+                + if self.step().tool == Searchable {
+                    self.scan_errors().count()
+                } else {
+                    0
+                }
         )
     }
     fn publish(

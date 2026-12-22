@@ -143,7 +143,7 @@ impl Model {
                 o.quality,
                 tr(if o.best { "flow-best" } else { "flow-fast" })
             ),
-            Merge | Optimize => tr("flow-pdf"),
+            Merge | Optimize | Searchable => tr("flow-pdf"),
             Extract => tr("flow-extract"),
             Strip => tr("flow-strip"),
         }
@@ -188,7 +188,11 @@ impl Model {
     }
     pub(super) fn scan_errors(&self) -> impl Iterator<Item = (&Path, &'static str)> {
         self.plan.files.iter().filter_map(|file| {
-            let reason = *file.info.as_ref().err()?;
+            let reason = match &file.info {
+                Err(reason) => *reason,
+                Ok((_, Kind::ReadPdf(_))) if self.step().tool == Searchable => "flow-form",
+                _ => return None,
+            };
             (!matches!(reason, UNSUPPORTED | "flow-folder"))
                 .then_some((file.path.as_path(), reason))
         })
@@ -484,7 +488,7 @@ impl Panel {
                         })),
                 )
             }
-            Extract => body = body.child(self.languages(cx)),
+            Extract | Searchable => body = body.child(self.languages(cx)),
             Optimize => body = body.child(form::hint(tr("flow-lossless"))),
             Merge => body = body.child(form::hint(tr("flow-merge-note"))),
             Compress => (),

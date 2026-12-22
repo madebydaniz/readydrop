@@ -190,6 +190,7 @@ impl Step {
             Combine => "Document",
             Optimize => "Optimized",
             Extract => "Extracted Text",
+            Searchable => "Searchable",
         };
         Self {
             id: Uuid::new_v4(),
@@ -213,7 +214,7 @@ impl Step {
         if self.tool == Strip && self.options.metadata.empty() {
             return Err("quick-select-tags");
         }
-        if self.tool == Extract && !self.options.ocr.languages.contains(&true) {
+        if self.tool.uses_ocr() && !self.options.ocr.languages.contains(&true) {
             return Err("ocr-language");
         }
         Input::validate(&self.inputs)?;

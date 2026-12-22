@@ -399,7 +399,7 @@ fn shelf_tools_are_unique_and_only_in_all_actions() {
             })
             .collect();
         let tools = [
-            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Extract,
+            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Searchable, Extract,
         ];
         let expected: Vec<_> = tools
             .into_iter()
@@ -478,7 +478,7 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
             if let Some(tool) = tool {
                 assert_eq!(panel.step().tool, tool);
                 let count = match tool {
-                    Merge | Optimize => 1,
+                    Merge | Optimize | Searchable => 1,
                     Combine | Extract => 3,
                     _ => 2,
                 };
@@ -577,7 +577,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
     paths.push(d.path().join("More.pdf"));
     fs::copy(&paths[2], &paths[4]).unwrap();
     cx.update(|cx| install(cx, d.path().join("flows.json")));
-    for tool in Tool::GROUPS.into_iter().flatten().chain([Extract]) {
+    for tool in Tool::GROUPS.into_iter().flatten().copied().chain([Extract]) {
         let (owner, w) = cx.add_window_view(ShelfWindow::new);
         w.update(|window, cx| {
             owner.update(cx, |v, cx| {
@@ -615,13 +615,13 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
                 p.step().inputs.len(),
                 match tool {
                     Combine | Extract => 3,
-                    Merge | Optimize => 2,
+                    Merge | Optimize | Searchable => 2,
                     _ => 1,
                 }
             );
             assert_eq!(
                 p.delivery(),
-                if tool.combined() {
+                if tool.uses_results() {
                     job::Delivery::Results(d.path().join("Results"))
                 } else {
                     job::Delivery::Beside
@@ -656,7 +656,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
         assert_inset(w);
         assert!(w.debug_bounds("arc-destination").is_some());
         panel.update(w, |p, cx| {
-            assert_eq!(p.valid(), !tool.combined());
+            assert_eq!(p.valid(), !tool.uses_results());
             p.folder = Some(d.path().to_owned());
             assert!(p.valid() && matches!(p.delivery(), job::Delivery::Folder(_)));
             p.copy = false;
@@ -912,4 +912,79 @@ fn ocr_shelf_languages_survive_other_shelves_and_explicit_recipes(cx: &mut gpui:
         assert_eq!(v.step().options.ocr.languages, EN);
         assert_eq!(v.defaults(cx).get(Extract).ocr.languages, FA);
     });
+}
+
+#[gpui::test]
+fn searchable_quick_delivery_and_ocr_defaults(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("chosen");
+    fs::create_dir(&folder).unwrap();
+    let input = dir.path().join("input.pdf");
+    let other = dir.path().join("unrelated.png");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr");
+    fs::copy(fixtures.join("scan.pdf"), &input).unwrap();
+    fs::copy(fixtures.join("en.png"), &other).unwrap();
+    let original = fs::read(&input).unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    for show in [Show::Current, Show::New] {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|w, cx| {
+            owner.update(cx, |v, cx| {
+                let mut options = Options::default();
+                options.ocr.languages = [true, true, false];
+                v.media.set(Extract, Some(options));
+                v.shelf.add(&[input.clone(), other.clone()]);
+                v.perform(ShelfAction::Flow(Some(Searchable)), w, cx);
+            })
+        });
+        w.run_until_parked();
+        let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+        assert!(w.debug_bounds("ocr-force").is_none());
+        w.update(|w, cx| {
+            panel.update(cx, |v, cx| {
+                assert_eq!(v.step().options.ocr.languages, [true, true, false]);
+                assert_eq!(v.step().inputs.len(), 1);
+                if show == Show::Current {
+                    v.show = Show::Manager;
+                    v.folder = None;
+                    assert!(v.save_row() && !v.valid());
+                    v.folder = Some(folder.clone());
+                    let report = v.job().run(&Progress::default(), &[]);
+                    assert!(report.errors.is_empty());
+                    assert_eq!(report.files[0].path.parent(), Some(folder.as_path()));
+                }
+                v.folder = None;
+                v.show = show;
+                assert!(v.valid() && !v.save_row() && !v.in_place());
+                v.start(false, w, cx);
+            })
+        });
+        w.run_until_parked();
+        w.update(|_, cx| {
+            let shelf = &owner.read(cx).shelf;
+            assert_eq!(shelf.items.len(), 2);
+            assert!(shelf.items.iter().any(|i| i.path == other));
+            assert_eq!(
+                shelf.items.iter().any(|i| i.path == input),
+                show == Show::New
+            );
+            let output = |v: &ShelfWindow| {
+                v.shelf.items.iter().any(|i| {
+                    i.selected && i.available() && i.path.starts_with(dir.path().join("Results"))
+                })
+            };
+            if show == Show::New {
+                assert!(
+                    cx.windows()
+                        .into_iter()
+                        .filter_map(|h| h.downcast::<ShelfWindow>())
+                        .filter_map(|h| h.read(cx).ok())
+                        .any(|v| v.shelf.items.len() == 1 && output(v))
+                );
+            } else {
+                assert!(output(owner.read(cx)));
+            }
+        });
+        assert_eq!(fs::read(&input).unwrap(), original);
+    }
 }

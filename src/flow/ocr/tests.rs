@@ -128,6 +128,7 @@ fn ocr_scale_choice_requires_evidence_beyond_line_count() {
     let candidate = |text: &str, confidence, coverage| PageText {
         status: Status::Ocr,
         text: text.into(),
+        placement: None,
         quality: Some(Quality {
             confidence,
             coverage,
@@ -234,7 +235,7 @@ fn ocr_flow_independent_inputs_typed_artifacts_and_old_ids() {
         let out = plan.preview()[1].as_ref().unwrap()[0].clone();
         assert_eq!(out.kind, Kind::Text);
         for (i, t) in [
-            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Extract,
+            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Extract, Searchable,
         ]
         .into_iter()
         .enumerate()
@@ -304,7 +305,7 @@ fn ocr_read_only_forms_locked_bad_files_and_missing_assets() {
     let kind = job.plan.files[0].info.as_ref().unwrap().1;
     assert!(matches!(kind, Kind::ReadPdf(1)));
     assert!(Extract.accepts(kind));
-    for tool in [Merge, Optimize, Combine] {
+    for tool in [Merge, Optimize, Combine, Searchable] {
         assert!(!tool.accepts(kind));
     }
     let bytes = fs::read(root.join("form.pdf")).unwrap();
@@ -343,8 +344,16 @@ fn ocr_blank_and_no_text_are_distinct() {
 
 #[test]
 fn ocr_cancel_active_process_and_leave_no_output() {
+    for tool in [Extract, Searchable] {
+        cancel_active(tool);
+    }
+}
+
+mod searchable;
+fn cancel_active(tool: Tool) {
     let d = tempfile::tempdir().unwrap();
-    let job = quick(d.path(), &["mixed.pdf"]);
+    let mut job = quick(d.path(), &["mixed.pdf"]);
+    job.plan.steps[0].tool = tool;
     let p = Progress::default();
     let report = std::thread::scope(|s| {
         s.spawn(|| {

@@ -46,7 +46,8 @@ impl ShelfAction {
                 groups.push(ActionGroup {
                     title,
                     items: tools
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .map(|tool| (Self::Flow(Some(tool)), tool.label()))
                         .collect(),
                 });
@@ -120,6 +121,9 @@ impl ShelfAction {
                 Tool::Merge => "M4 21q8-4 8-11V3m-4 4 4-4 4 4M20 21q-8-4-8-11",
                 Tool::Combine => "M7 6V3h14v14h-2M2 9h15v12H2zM2 19l5-5 4 4 2-2 4 4M13 12h.1",
                 Tool::Extract => "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6M7 8h10M7 12h10M7 16h6",
+                Tool::Searchable => {
+                    "M13 21H4V3h10l5 5v4M14 3v5h5M7 11h5M7 15h3M20 17a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 20l3 3"
+                }
                 Tool::Optimize => "M5 22V2h9l5 5v15zM14 2v6h5M8 12h8m-6-1.5v3M8 17h8m-2-1.5v3",
             },
             Self::Flow(None) => "M4 20l-1-2L15 6l3 3L6 21zM12 9l3 3M5 3v6M2 6h6M19 13v6M16 16h6",
@@ -292,7 +296,7 @@ impl ShelfWindow {
 #[test]
 fn portable_media_tools_have_distinct_icons() {
     let mut icons = std::collections::HashSet::new();
-    for tool in Tool::GROUPS.into_iter().flatten() {
+    for &tool in Tool::GROUPS.into_iter().flatten() {
         let path = ShelfAction::Flow(Some(tool)).icon_path();
         assert!(!path.is_empty() && icons.insert(path), "{}", tool.label());
     }

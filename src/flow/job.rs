@@ -72,7 +72,7 @@ impl Delivery {
         match self {
             Self::InPlace => tool.can_update(),
             Self::Beside => !tool.combined(),
-            Self::Results(dir) => tool.combined() && dir.is_absolute(),
+            Self::Results(dir) => tool.uses_results() && dir.is_absolute(),
             Self::Folder(dir) => dir.is_absolute(),
         }
     }
@@ -86,6 +86,7 @@ pub(super) struct Published {
     pub after: u64,
     pub replace: Option<Input>,
     pub unchanged: bool,
+    indexed_from: Option<([u8; 32], ocr::Settings)>,
 }
 #[derive(Default)]
 pub(super) struct Report {
@@ -179,7 +180,11 @@ impl Job {
                 } else {
                     &step.inputs[i..=i]
                 };
-                let gate = if step.tool == Extract { &OCR } else { &CODEC };
+                if step.tool == Searchable {
+                    p.file.store(i + 1, Relaxed);
+                    p.pages.store(0, Relaxed);
+                }
+                let gate = if step.tool.uses_ocr() { &OCR } else { &CODEC };
                 let _guard = loop {
                     use std::sync::TryLockError;
                     match gate.try_lock() {
@@ -198,9 +203,11 @@ impl Job {
                     run.report.cancelled = true;
                     break 'steps;
                 }
-                // Reuse only independent completed files. A rebuilt parent always invalidates its children.
+                // Searchable also verifies the exact parent bytes and OCR settings on retry.
                 let cached = previous.iter().find(|f| {
-                    f.key == item.key && inputs.iter().all(|k| matches!(k, Input::Shelf(_)))
+                    f.key == item.key
+                        && (step.tool == Searchable
+                            || inputs.iter().all(|k| matches!(k, Input::Shelf(_))))
                 });
                 if step.tool != Extract && run.temp.is_none() && cached.is_some() {
                     p.done.fetch_add(1, Relaxed);
@@ -230,6 +237,29 @@ impl Job {
         run.report
     }
 }
+impl Artifact {
+    fn ocr(
+        &self,
+        bytes: &[u8],
+        step: &Step,
+        input: Input,
+    ) -> Result<(ocr::Document, ocr::Section)> {
+        let settings = ocr::Settings {
+            force: step.tool == Extract && step.options.ocr.force,
+            ..step.options.ocr
+        };
+        let doc = ocr::Document::open(bytes, self.kind, settings)?;
+        Ok((
+            doc,
+            ocr::Section {
+                step: step.id,
+                input,
+                hash: self.stamp.hash,
+                settings,
+            },
+        ))
+    }
+}
 impl Run<'_> {
     fn extract(&mut self, idx: usize, step: &Step) -> Result<(Vec<u8>, u64)> {
         use std::fmt::Write as _;
@@ -254,13 +284,7 @@ impl Run<'_> {
             let open = || {
                 let file = self.ready.get(key).ok_or(MISSING)?;
                 let bytes = file.stamp.checked(&file.path)?;
-                let doc = ocr::Document::open(&bytes, file.kind, step.options.ocr)?;
-                let section = ocr::Section {
-                    step: step.id,
-                    input: *key,
-                    hash: file.stamp.hash,
-                    settings: step.options.ocr,
-                };
+                let (doc, section) = file.ocr(&bytes, step, *key)?;
                 Ok((doc, section, file.kind.pages(), bytes.len() as u64))
             };
             let (mut doc, section, pages, len) = match open() {
@@ -354,6 +378,41 @@ impl Run<'_> {
             before += bytes.len() as u64;
             if let Some(b) = &mut book {
                 b.push(&bytes, file.kind, step.options)?
+            } else if step.tool == Searchable {
+                if let Some(old) = cached.filter(|old| {
+                    old.indexed_from == Some((file.stamp.hash, step.options.ocr))
+                        && old.stamp.checked(&old.path).is_ok()
+                }) {
+                    self.ready.insert(
+                        out.key,
+                        Artifact {
+                            path: old.path.clone(),
+                            stamp: old.stamp.clone(),
+                            kind: out.kind,
+                        },
+                    );
+                    self.report.files.push(old.clone());
+                    self.progress.done.fetch_add(1, Relaxed);
+                    return Ok(());
+                }
+                let pages = file.kind.pages();
+                let mut overlay = pdf::searchable::Overlay::new(&bytes, pages)?;
+                let (mut doc, section) = file.ocr(&bytes, step, *key)?;
+                self.progress.page.store(0, Relaxed);
+                self.progress.pages.store(pages, Relaxed);
+                for n in 0..pages {
+                    self.progress.check()?;
+                    self.progress.page.store(n + 1, Relaxed);
+                    if let Some(layout) =
+                        self.report
+                            .text
+                            .layer(&mut doc, &section, n, self.progress)?
+                    {
+                        overlay.add(n, layout)?;
+                    }
+                }
+                self.progress.check()?;
+                data = overlay.finish(bytes)?;
             } else if step.tool == Optimize {
                 data = pdf::optimize(&bytes)?
             } else {
@@ -394,6 +453,7 @@ impl Run<'_> {
                     after,
                     replace,
                     unchanged,
+                    indexed_from: None,
                 });
                 return Ok(());
             }
@@ -419,6 +479,8 @@ impl Run<'_> {
                     path: path.clone(),
                     stamp: ready_stamp.clone(),
                     unchanged: false,
+                    indexed_from: (step.tool == Searchable)
+                        .then(|| (self.ready[&inputs[0]].stamp.hash, step.options.ocr)),
                     before,
                     after,
                     replace,

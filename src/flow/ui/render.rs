@@ -21,8 +21,8 @@ impl Panel {
     fn tools(&self, cx: &Context<Self>) -> Div {
         let mut body = stack();
         for (key, tools) in [
-            ("flow-photo", &Tool::GROUPS[0][..]),
-            ("flow-pdf", &Tool::GROUPS[1][..]),
+            ("flow-photo", Tool::GROUPS[0]),
+            ("flow-pdf", Tool::GROUPS[1]),
             ("menu-text-actions", &[Extract][..]),
         ] {
             let mut list = card()
@@ -278,7 +278,7 @@ impl Panel {
                     }))
                 }),
         );
-        if self.is_quick() && self.step().tool == Extract && self.scan_errors().next().is_some() {
+        if self.is_quick() && self.step().tool.uses_ocr() && self.scan_errors().next().is_some() {
             let skipped = self.scan_errors().fold(
                 card().child(heading(tr("flow-skipped"))),
                 |list, (path, reason)| list.child(Model::scan_warning(path, reason)),

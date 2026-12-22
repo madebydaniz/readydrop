@@ -39,8 +39,23 @@ struct PageText {
     status: Status,
     text: String,
     quality: Option<Quality>,
+    placement: Option<Placement>,
 }
 
+#[derive(Deserialize)]
+pub(super) struct Placement {
+    pub matrix: [f32; 6],
+    pub rows: Vec<Vec<Word>>,
+}
+#[derive(Deserialize)]
+pub(super) struct Word {
+    pub word: String,
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub native: bool,
+}
 #[derive(Deserialize)]
 struct Quality {
     confidence: u8,
@@ -183,9 +198,9 @@ impl Document {
             langs: languages.join("+"),
         })
     }
-    fn process(&mut self, n: usize, force: bool, p: &Progress) -> Result<PageText> {
+    fn process(&mut self, n: usize, force: bool, layer: bool, p: &Progress) -> Result<PageText> {
         let started = Instant::now();
-        let first = self.at_scale(n, force, p, started)?;
+        let first = self.at_scale(n, force, layer, p, started)?;
         if let Some(gray) = self.scaled.take()
             && first.needs_retry()
         {
@@ -193,7 +208,7 @@ impl Document {
             self.input.rewind().map_err(|_| FAILED)?;
             self.input.write_all(&gray).map_err(|_| FAILED)?;
             (self.w, self.h) = gray.dimensions();
-            let second = self.at_scale(n, force, p, started)?;
+            let second = self.at_scale(n, force, layer, p, started)?;
             if second.improves(&first) {
                 return Ok(second);
             }
@@ -204,6 +219,7 @@ impl Document {
         &mut self,
         n: usize,
         force: bool,
+        layer: bool,
         p: &Progress,
         started: Instant,
     ) -> Result<PageText> {
@@ -230,6 +246,8 @@ impl Document {
                 concat!(
                     include_str!("ocr/layout.cjs"),
                     "\n",
+                    include_str!("ocr/geometry.cjs"),
+                    "\n",
                     include_str!("ocr/page.cjs")
                 ),
                 "--",
@@ -237,6 +255,7 @@ impl Document {
                 if force { "1" } else { "0" },
             ])
             .args([n, self.count, self.w as usize, self.h as usize].map(|v| v.to_string()))
+            .arg(if layer { "layer" } else { "text" })
             .stdin(self.input.try_clone().map_err(|_| FAILED)?)
             .stdout(output.try_clone().map_err(|_| FAILED)?)
             .stderr(Stdio::null())
@@ -247,6 +266,7 @@ impl Document {
                 Ok(Some(status)) => match status.code() {
                     Some(0) => break,
                     Some(21) => return Err(LIMIT),
+                    Some(24) => return Err("ocr-layout"),
                     Some(22) => return Err("ocr-language-missing"),
                     _ => return Err(FAILED),
                 },
@@ -275,13 +295,14 @@ pub(super) struct Section {
     pub settings: Settings,
 }
 impl ResultText {
-    pub fn page(
+    fn recognize(
         &mut self,
         doc: &mut Document,
         source: &Section,
         n: usize,
         p: &Progress,
-    ) -> Result<&str> {
+        layer: bool,
+    ) -> Result<&PageText> {
         let key = Key {
             step: source.step,
             input: source.input,
@@ -301,11 +322,21 @@ impl ResultText {
                         return Err(FAILED);
                     }
                 }
-                let result = doc.process(n, source.settings.force, p)?;
-                if result.text.len() + self.cache.bytes > MAX_TEXT {
+                let result = doc.process(n, source.settings.force, layer, p)?;
+                let placements = result.placement.as_ref().map_or(0, |layout| {
+                    layout
+                        .rows
+                        .iter()
+                        .map(|row| {
+                            row.len() * std::mem::size_of::<Word>()
+                                + row.iter().map(|w| w.word.len()).sum::<usize>()
+                        })
+                        .sum::<usize>()
+                });
+                if result.text.len() + placements + self.cache.bytes > MAX_TEXT {
                     return Err(LIMIT);
                 }
-                self.cache.bytes += result.text.len();
+                self.cache.bytes += result.text.len() + placements;
                 e.insert(result)
             }
         };
@@ -315,6 +346,30 @@ impl ResultText {
             Status::Native => self.native += 1,
             Status::Ocr => self.recognized += 1,
         }
+        Ok(page)
+    }
+    pub fn layer(
+        &mut self,
+        doc: &mut Document,
+        source: &Section,
+        n: usize,
+        p: &Progress,
+    ) -> Result<Option<&Placement>> {
+        let page = self.recognize(doc, source, n, p, true)?;
+        match page.status {
+            Status::Blank | Status::Native => Ok(None),
+            Status::Empty => Err("ocr-empty"),
+            Status::Ocr => page.placement.as_ref().map(Some).ok_or("ocr-layout"),
+        }
+    }
+    pub fn page(
+        &mut self,
+        doc: &mut Document,
+        source: &Section,
+        n: usize,
+        p: &Progress,
+    ) -> Result<&str> {
+        let page = self.recognize(doc, source, n, p, false)?;
         Ok(match page.status {
             Status::Blank => "[Blank page]",
             Status::Empty => "[No text found]",
