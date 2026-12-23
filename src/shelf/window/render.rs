@@ -190,10 +190,7 @@ impl ShelfWindow {
             .overflow_y_scroll()
             .children(rows)
             .when(kind == ShelfMenu::Actions && !self.expanded, |el| {
-                el.when(
-                    !recovery::pins(cx).is_empty() || recovery::recent(cx).next().is_some(),
-                    |s| s.child(self.history_menu(cx)),
-                )
+                el.children(self.history_menu(cx))
             });
         let menu = match kind {
             ShelfMenu::Sort => {
@@ -233,9 +230,13 @@ impl ShelfWindow {
             .child(menu)
     }
 
-    fn history_menu(&self, cx: &Context<Self>) -> Div {
+    fn history_menu(&self, cx: &Context<Self>) -> Option<Div> {
         let entries: Vec<_> = recovery::recent(cx).collect();
         let pins = recovery::pins(cx);
+        if entries.is_empty() && pins.is_empty() {
+            return None;
+        }
+        let pinned = !pins.is_empty();
         let limit = if self.all_shelves {
             entries.len()
         } else {
@@ -266,7 +267,7 @@ impl ShelfWindow {
             .border_t_1()
             .border_color(rgba(0x00000016))
             .when(i18n::rtl(), |s| s.text_right())
-            .when(!pins.is_empty(), |el| el.child(section("pinned-shelves")))
+            .when(pinned, |el| el.child(section("pinned-shelves")))
             .children(pins.into_iter().enumerate().map(|(index, entry)| {
                 let id = entry.id;
                 row(("pin", index).into(), entry.title.clone(), PIN)
@@ -285,47 +286,52 @@ impl ShelfWindow {
                     }))
             }));
         if entries.is_empty() {
-            return menu;
+            return Some(menu);
         }
-        menu.child(section(if self.all_shelves {
-            "all-shelves"
-        } else {
-            "recent-shelves"
-        }))
-        .children(
-            entries
-                .iter()
-                .take(limit)
-                .enumerate()
-                .map(|(index, entry)| {
-                    row(("history", index).into(), entry.title.clone(), HISTORY).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.popup = None;
-                            cx.defer(move |cx| recovery::reopen(index, cx));
-                            cx.notify();
-                        }),
-                    )
-                }),
-        )
-        .child(
-            row(
-                "history-more".into(),
-                tr(if self.all_shelves {
-                    "clear-history"
-                } else {
-                    "all-shelves"
-                }),
-                if self.all_shelves { TRASH } else { STACK },
+        Some(
+            menu.when(pinned, |el| {
+                el.child(div().border_t_1().border_color(rgba(0x00000016)))
+            })
+            .child(section(if self.all_shelves {
+                "all-shelves"
+            } else {
+                "recent-shelves"
+            }))
+            .children(
+                entries
+                    .iter()
+                    .take(limit)
+                    .enumerate()
+                    .map(|(index, entry)| {
+                        row(("history", index).into(), entry.title.clone(), HISTORY).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.popup = None;
+                                cx.defer(move |cx| recovery::reopen(index, cx));
+                                cx.notify();
+                            }),
+                        )
+                    }),
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                if this.all_shelves {
-                    recovery::clear(cx);
-                    this.popup = None;
-                } else {
-                    this.all_shelves = true;
-                }
-                cx.notify();
-            })),
+            .child(
+                row(
+                    "history-more".into(),
+                    tr(if self.all_shelves {
+                        "clear-history"
+                    } else {
+                        "all-shelves"
+                    }),
+                    if self.all_shelves { TRASH } else { STACK },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.all_shelves {
+                        recovery::clear(cx);
+                        this.popup = None;
+                    } else {
+                        this.all_shelves = true;
+                    }
+                    cx.notify();
+                })),
+            ),
         )
     }
 
@@ -1024,4 +1030,31 @@ impl Render for ShelfWindow {
             })
             .when_some(self.editor.clone(), |el, editor| el.child(editor))
     }
+}
+
+#[gpui::test]
+fn pin_section_only_appears_for_saved_pins(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|c| recovery::install(c, dir.path().join("history.json")));
+    let (view, panel) = cx.add_window_view(ShelfWindow::new);
+    let path = tempfile::NamedTempFile::new().unwrap();
+    panel.update(|w, c| {
+        view.update(c, |v, c| {
+            v.collect(&[path.path().to_owned()], w, c);
+            assert!(v.history_menu(c).is_none());
+            for pinned in [true, false] {
+                v.apply_settings(
+                    Settings {
+                        pinned,
+                        ..v.settings.clone()
+                    },
+                    w,
+                    c,
+                );
+                assert_eq!(v.history_menu(c).is_some(), pinned);
+                assert_eq!(recovery::pins(c).len(), usize::from(pinned));
+                assert_eq!(recovery::recent(c).count(), 0);
+            }
+        })
+    });
 }

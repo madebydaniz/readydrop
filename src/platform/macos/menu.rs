@@ -296,7 +296,11 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
         .setKeyEquivalent(ns_string!(","));
     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 4);
     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 2);
-    assign_shortcuts(&menu);
+    menu.itemArray()
+        .iter()
+        .last()
+        .unwrap()
+        .setKeyEquivalent(ns_string!("q"));
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu {
         menu,
@@ -304,6 +308,7 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
         about,
         history_target,
         pin_target: Default::default(),
+        recent_start: Cell::new(HISTORY_START),
     });
     cx.on_app_quit(move |_| {
         let _keep_alive = &target;
@@ -318,17 +323,13 @@ struct StatusMenu {
     menu: Retained<NSMenu>,
     about: Retained<NSMenuItem>,
     history_target: Retained<ReadyDropMenuTarget>,
+    recent_start: Cell<usize>,
     pin_target: std::cell::RefCell<Option<Retained<ReadyDropMenuTarget>>>,
 }
 impl Global for StatusMenu {}
 
-// New Shelf, clipboard and the saved pins precede the separator. Quit always comes last.
-fn pin_end(menu: &NSMenu) -> usize {
-    menu.itemArray()
-        .iter()
-        .take_while(|item| !item.isSeparatorItem())
-        .count()
-}
+// New Shelf, clipboard and the fixed separator precede both history groups.
+const HISTORY_START: usize = 3;
 
 fn shelf_menu_label(title: &str) -> String {
     use unicode_segmentation::UnicodeSegmentation;
@@ -376,7 +377,7 @@ pub fn refresh_shortcuts(cx: &App) {
         return;
     };
     let menu = &status.menu;
-    let start = pin_end(menu) + 1;
+    let start = status.recent_start.get();
     let bindings = cx
         .global::<crate::settings::activation::Activation>()
         .shortcuts
@@ -425,11 +426,14 @@ pub(crate) fn refresh_history<'a>(
     };
     let menu = &status.menu;
     let mtm = menu.mtm();
-    for _ in 2..pin_end(menu) {
-        menu.removeItemAtIndex(2);
+    let start = HISTORY_START as isize;
+    for _ in start..menu.indexOfItem(&status.about) {
+        menu.removeItemAtIndex(start);
     }
+    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(&status.about));
     status.pin_target.take();
     if !pins.is_empty() {
+        let shortcut_count = pins.len() + 3;
         let ids: Vec<_> = pins.iter().map(|p| p.id).collect();
         let app = cx.to_async();
         let target = menu_target(mtm, move |index| {
@@ -445,7 +449,7 @@ pub(crate) fn refresh_history<'a>(
             item.setTitle(&title);
             item
         };
-        menu.insertItem_atIndex(&header, 2);
+        insert(&header);
         for (index, pin) in pins.into_iter().enumerate() {
             let item = menu_item(ns_string!(""), &target);
             item.setTag(index as isize);
@@ -460,24 +464,24 @@ pub(crate) fn refresh_history<'a>(
                     shelf_menu_label(&pin.title)
                 )));
             }
-            menu.insertItem_atIndex(&item, index as isize + 3);
+            item.setKeyEquivalent(&NSString::from_str(status_key(index + 2, shortcut_count)));
+            item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+            insert(&item);
         }
         status.pin_target.replace(Some(target));
+        insert(&NSMenuItem::separatorItem(mtm));
     }
-    assign_shortcuts(menu);
+    status
+        .recent_start
+        .set(menu.indexOfItem(&status.about) as usize);
     let bindings = cx
         .global::<crate::settings::activation::Activation>()
         .shortcuts
         .0;
-    let start = pin_end(menu) as isize + 1;
-    for _ in start..menu.indexOfItem(&status.about) {
-        menu.removeItemAtIndex(start);
-    }
     let mut entries = entries.peekable();
     if entries.peek().is_none() {
         return;
     }
-    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(&status.about));
     if objc2::available!(macos = 14.0) {
         insert(&NSMenuItem::sectionHeaderWithTitle(
             &NSString::from_str(&tr("recent-shelves")),
@@ -534,24 +538,6 @@ fn status_key(index: usize, count: usize) -> &'static str {
         i if i + 1 == count => "q",
         2..=10 => ["1", "2", "3", "4", "5", "6", "7", "8", "9"][index - 2],
         _ => "",
-    }
-}
-
-fn assign_shortcuts(menu: &NSMenu) {
-    let items = menu.itemArray();
-    let end = pin_end(menu);
-    let heading = usize::from(end > 2);
-    for (i, item) in items
-        .iter()
-        .take(end)
-        .enumerate()
-        .filter_map(|(i, item)| (i != 2 || heading == 0).then_some(item))
-        .chain(items.iter().last())
-        .enumerate()
-        .skip(2)
-    {
-        item.setKeyEquivalent(&NSString::from_str(status_key(i, end + 1 - heading)));
-        item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
     }
 }
 
