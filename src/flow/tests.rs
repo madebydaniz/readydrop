@@ -83,6 +83,7 @@ use super::job::{Job, Progress};
 use std::{fs, sync::atomic::Ordering::Relaxed};
 fn source(path: PathBuf) -> Original {
     Original::scan(crate::shelf::Source {
+        content: Default::default(),
         path,
         directory: false,
         reference: Default::default(),

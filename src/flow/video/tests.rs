@@ -246,6 +246,7 @@ fn hdr_remux_and_explicit_sdr() {
 }
 fn source(path: PathBuf) -> crate::shelf::Source {
     let s = crate::shelf::Source {
+        content: Default::default(),
         path,
         directory: false,
         reference: Default::default(),

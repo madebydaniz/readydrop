@@ -54,6 +54,7 @@ pub enum Availability {
 
 #[derive(Debug)]
 pub struct Item {
+    pub content: crate::content::Kind,
     pub path: PathBuf,
     pub reference: crate::identity::Reference,
     pub directory: bool,
@@ -65,6 +66,7 @@ pub struct Item {
 
 #[derive(Clone)]
 pub struct Source {
+    pub content: crate::content::Kind,
     pub path: PathBuf,
     pub directory: bool,
     pub reference: crate::identity::Reference,
@@ -72,7 +74,7 @@ pub struct Source {
 
 pub(crate) fn source_count(sources: &[Source]) -> String {
     crate::i18n::counted(
-        if sources.iter().any(|s| s.directory) {
+        if sources.iter().any(|s| s.directory || s.content.managed()) {
             "item-count"
         } else {
             "file-count"
@@ -104,6 +106,7 @@ impl Source {
 impl Item {
     pub fn source(&self) -> Source {
         Source {
+            content: self.content,
             path: self.path.clone(),
             directory: self.directory,
             reference: self.reference.clone(),
@@ -130,9 +133,17 @@ pub struct Shelf {
     pub items: Vec<Item>,
     pub sort: Sort,
     next_id: usize,
+    store: Option<crate::content::Store>,
 }
 
 impl Shelf {
+    fn with_store(cx: &gpui::App) -> Self {
+        Self {
+            store: cx.try_global::<crate::content::Store>().cloned(),
+            ..Default::default()
+        }
+    }
+
     pub fn add(&mut self, paths: &[PathBuf]) -> usize {
         let mut seen: HashSet<&Path> = self.items.iter().map(|item| item.path.as_path()).collect();
         let mut skipped = 0;
@@ -146,6 +157,11 @@ impl Shelf {
                 continue;
             }
             added.push(Item {
+                content: self
+                    .store
+                    .as_ref()
+                    .map(|s| s.kind(path))
+                    .unwrap_or_default(),
                 path: path.clone(),
                 reference: Default::default(),
                 directory: false,
@@ -195,6 +211,11 @@ impl Shelf {
             let old = (item.availability, item.directory, item.bytes);
             if let Some((path, meta)) = result {
                 if item.path != path {
+                    item.content = self
+                        .store
+                        .as_ref()
+                        .map(|s| s.kind(&path))
+                        .unwrap_or_default();
                     item.path = path;
                     moved = true;
                 }
@@ -236,7 +257,11 @@ impl Shelf {
         if self.items.is_empty() {
             return "ReadyDrop".into();
         }
-        let key = if self.items.iter().any(|item| item.directory) {
+        let key = if self
+            .items
+            .iter()
+            .any(|item| item.directory || item.content.managed())
+        {
             "item-count"
         } else {
             "file-count"

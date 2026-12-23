@@ -326,6 +326,7 @@ impl Panel {
                                     v.comparison = (n, index);
                                     v.show(Page::Compare, cx);
                                     let after = Source {
+                                        content: Default::default(),
                                         path: path.clone(),
                                         reference: Default::default(),
                                         directory: false,

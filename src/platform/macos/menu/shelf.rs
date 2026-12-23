@@ -164,16 +164,18 @@ impl Builder {
                 }
             }
             place(ShelfAction::GetInfo, "menu-info");
-            if can_transfer {
+            if can_transfer && !shelf.managed {
                 place(ShelfAction::RenameFiles, "menu-rename-files");
             }
             if !shelf.expanded {
                 place(ShelfAction::Review, "review");
             }
             place(ShelfAction::Archive, "arc-create");
-            place(ShelfAction::CopyPaths, "copy-paths");
+            if !shelf.managed {
+                place(ShelfAction::CopyPaths, "copy-paths");
+            }
         }
-        if can_transfer {
+        if can_transfer && !shelf.managed {
             place(ShelfAction::Trash, "menu-trash");
         }
         let nonempty = shelf.nonempty;

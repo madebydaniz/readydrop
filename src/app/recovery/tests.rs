@@ -716,3 +716,63 @@ fn pin_during_gpui_window_creation_reuses_the_reserved_id(cx: &mut TestAppContex
         assert_eq!(v.shelf.batch_paths(), files.map(|p| (p, false)));
     });
 }
+#[gpui::test]
+fn clipboard_pin_keeps_payloads_through_close_clear_and_restart(cx: &mut TestAppContext) {
+    use crate::content::{Kind, Offer, Store};
+    let (dir, db, _) = setup(cx);
+    let next = cx.new_app();
+    let paths = Store::new(dir.path())
+        .import(vec![
+            Offer {
+                text: Some("۱۲۳ می\u{200c}نویسم\nTest".into()),
+                ..Default::default()
+            },
+            Offer {
+                text: Some("https://example.org".into()),
+                ..Default::default()
+            },
+            Offer {
+                image: Some(include_bytes!("../../../tests/ocr/en.png").to_vec()),
+                ..Default::default()
+            },
+        ])
+        .unwrap();
+    let id = pin_view(cx, &paths);
+    cx.update(|c| {
+        let w = c.windows()[0];
+        w.update(c, |_, w, _| w.remove_window()).unwrap();
+    });
+    cx.run_until_parked();
+    cx.update(|c| {
+        assert!(!pins(c)[0].open);
+        clear(c);
+        c.shutdown();
+    });
+    next.update(|c| {
+        install(c, db);
+        open_pin(id, c);
+    });
+    next.run_until_parked();
+    next.update(|c| {
+        let v = c.windows()[0]
+            .downcast::<ShelfWindow>()
+            .unwrap()
+            .read(c)
+            .unwrap();
+        assert_eq!(v.history_id, id);
+        assert!(v.settings.pinned);
+        assert_eq!(
+            v.shelf.items.iter().map(|i| i.content).collect::<Vec<_>>(),
+            [Kind::Text, Kind::Link, Kind::Image]
+        );
+        assert_eq!(
+            fs::read_to_string(&v.shelf.items[0].path).unwrap(),
+            "۱۲۳ می\u{200c}نویسم\nTest"
+        );
+        assert_eq!(
+            v.shelf.items.iter().map(|i| &i.path).collect::<Vec<_>>(),
+            paths.iter().collect::<Vec<_>>()
+        );
+        c.shutdown();
+    });
+}

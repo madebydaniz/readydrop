@@ -13,8 +13,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSCIImageRep, NSDragOperation, NSDraggingDestination, NSDraggingFormation, NSDraggingInfo,
-    NSDraggingItem, NSDraggingItemEnumerationOptions, NSImage, NSPasteboardTypeFileURL, NSView,
-    NSWorkspace,
+    NSDraggingItem, NSDraggingItemEnumerationOptions, NSImage, NSView, NSWorkspace,
 };
 use objc2_core_image::CIImage;
 use objc2_foundation::{NSArray, NSDictionary, NSObjectProtocol, NSPoint, NSRect, NSSize, NSURL};
@@ -32,6 +31,9 @@ define_class!(
     unsafe impl NSDraggingDestination for ReadyDropDestination {
         #[unsafe(method(draggingEntered:))]
         fn entered(&self, sender: &DragInfo) -> NSDragOperation {
+            if super::clipboard::rich(&sender.draggingPasteboard()) {
+                return NSDragOperation::Copy;
+            }
             self.window().map_or(NSDragOperation::None, |panel| unsafe {
                 msg_send![&*panel, draggingEntered: sender]
             })
@@ -39,6 +41,9 @@ define_class!(
 
         #[unsafe(method(draggingUpdated:))]
         fn moved(&self, sender: &DragInfo) -> NSDragOperation {
+            if super::clipboard::rich(&sender.draggingPasteboard()) {
+                return NSDragOperation::Copy;
+            }
             self.window().map_or(NSDragOperation::None, |panel| unsafe {
                 msg_send![&*panel, draggingUpdated: sender]
             })
@@ -55,11 +60,27 @@ define_class!(
 
         #[unsafe(method(performDragOperation:))]
         fn dropped(&self, sender: &DragInfo) -> bool {
-            let location = self.convertPoint_fromView(sender.draggingLocation(), None);
-            self.ivars()
-                .clone()
-                .update(|window, cx| submit(window, cx, location))
-                .unwrap_or(false)
+            let board = sender.draggingPasteboard();
+            if super::clipboard::rich(&board) {
+                let offers = super::clipboard::read(&board);
+                self.ivars()
+                    .clone()
+                    .update(|window, cx| {
+                        let Some(owner) = window.root::<crate::ShelfWindow>().flatten() else {
+                            return false;
+                        };
+                        let task = crate::platform::clipboard::import(offers, cx);
+                        owner.update(cx, |shelf, cx| shelf.receive(task, true, window, cx));
+                        true
+                    })
+                    .unwrap_or(false)
+            } else {
+                let location = self.convertPoint_fromView(sender.draggingLocation(), None);
+                self.ivars()
+                    .clone()
+                    .update(|window, cx| submit(window, cx, location))
+                    .unwrap_or(false)
+            }
         }
 
         #[unsafe(method(concludeDragOperation:))]
@@ -82,7 +103,7 @@ pub(super) fn install(view: &NSView, content: &NSView, cx: AsyncWindowContext) {
     let target: Retained<ReadyDropDestination> =
         unsafe { msg_send![super(target), initWithFrame: view.frame()] };
     target.setAutoresizingMask(view.autoresizingMask());
-    target.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
+    target.registerForDraggedTypes(&super::clipboard::types());
     content.addSubview(&target);
     target.addSubview(view);
     if let Some(panel) = view.window() {

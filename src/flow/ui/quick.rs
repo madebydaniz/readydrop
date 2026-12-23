@@ -141,7 +141,9 @@ impl Panel {
             })
         };
         let rows = |count: usize| 3. + 41. * count as f32;
-        let delivery = rows(1 + usize::from(tool.can_update()));
+        let delivery = rows(
+            1 + usize::from(tool.can_update() && !sources.iter().any(|s| s.content.managed())),
+        );
         let more = 35.;
         let settings = match tool {
             Resize => rows(2) + 26. + more,
@@ -406,7 +408,7 @@ impl Panel {
     pub(super) fn save_in(&self, cx: &Context<Self>) -> Div {
         save_in(
             self.folder.as_deref(),
-            self.step().tool.uses_results(),
+            self.uses_results(),
             cx,
             |v, _, cx| {
                 v.folder = None;
@@ -473,7 +475,7 @@ impl Panel {
             .field("quick-show", self.show, &PLACES, cx, Self::set_show);
         let delivery = section()
             .child(field_row("quick-show").child(show))
-            .when(tool.can_update(), |r| {
+            .when(tool.can_update() && !self.managed_input(), |r| {
                 r.child(divider())
                     .child(form::toggle_row("quick-copy", self.copy, cx, |v, cx| {
                         v.copy = !v.copy;

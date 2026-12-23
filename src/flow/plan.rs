@@ -138,6 +138,7 @@ impl Input {
 }
 #[derive(Clone)]
 pub(super) struct Original {
+    pub managed: bool,
     pub key: Input,
     pub path: PathBuf,
     pub info: Result<(Stamp, Kind)>,
@@ -148,7 +149,9 @@ impl Original {
         let path = source.path;
         source.reference.remember(&path);
         let mut alpha = false;
-        let info = if source.directory {
+        let info = if source.content.textual() {
+            Err("flow-unsupported")
+        } else if source.directory {
             Err("flow-folder")
         } else {
             Stamp::read(&path, source.reference.identity().as_ref()).and_then(|(stamp, data)| {
@@ -164,6 +167,7 @@ impl Original {
         };
         Self {
             key: Input::Shelf(Uuid::new_v4()),
+            managed: source.content.managed(),
             path,
             alpha,
             info,

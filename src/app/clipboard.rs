@@ -1,17 +1,26 @@
 use crate::{
     ShelfWindow,
     app::{open_window, recovery},
-    clipboard_files,
     i18n::tr,
     macos::{self, activation::alert},
+    platform::clipboard,
     settings::activation::{Activation, Destination},
 };
 use gpui::App;
 pub fn paste(cx: &mut App) {
-    let Some(files) = clipboard_files(cx) else {
-        alert(cx, "clipboard-empty", tr("copy-first"));
-        return;
-    };
+    let task = clipboard::read(cx);
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| match result {
+            Ok(Some(files)) => deliver(files, cx),
+            Ok(None) => alert(cx, "clipboard-empty", tr("copy-first")),
+            Err(error) => alert(cx, "add-failed", error.to_string()),
+        });
+    })
+    .detach();
+}
+
+fn deliver(files: gpui::ExternalPaths, cx: &mut App) {
     match cx.global::<Activation>().clipboard {
         Destination::Visible => {
             let mut windows = cx.window_stack().unwrap_or_default();

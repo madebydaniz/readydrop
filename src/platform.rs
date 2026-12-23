@@ -36,24 +36,9 @@ pub(crate) fn clipboard_request(cx: &gpui::App) -> Option<gpui::Task<Option<gpui
         .then(|| cx.background_spawn(async { linux::wayland_clipboard() }))
 }
 
-use gpui::{App, ClipboardEntry, ExternalPaths, PathPromptOptions, Window};
+pub(crate) mod clipboard;
+use gpui::{App, PathPromptOptions, Window};
 use std::path::PathBuf;
-pub(crate) fn clipboard_files(cx: &App) -> Option<ExternalPaths> {
-    #[cfg(target_os = "linux")]
-    if matches!(cx.compositor_name(), "X11" | "Wayland")
-        && let Some(paths) = linux::x11_clipboard()
-    {
-        return Some(paths);
-    }
-    cx.read_from_clipboard()?
-        .into_entries()
-        .find_map(|entry| match entry {
-            ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
-            #[cfg(target_os = "linux")]
-            ClipboardEntry::String(value) => linux::file_uris(value.text.lines()),
-            _ => None,
-        })
-}
 
 pub(crate) fn choose_folder(
     _window: &Window,

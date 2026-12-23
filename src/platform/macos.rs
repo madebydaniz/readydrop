@@ -1,6 +1,7 @@
 pub mod activation;
 pub(crate) mod apps;
 pub(crate) mod bundle;
+pub(crate) mod clipboard;
 pub mod file_reference;
 pub(crate) mod hint;
 mod incoming;

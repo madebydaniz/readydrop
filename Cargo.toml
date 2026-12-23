@@ -15,7 +15,7 @@ cosmic-text = "0.19"
 encoding_rs = "0.8"
 jiff = "0.2"
 regex = "1"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "tiff", "bmp"] }
 crc32fast = "1.5"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 roxmltree = "0.21"
@@ -36,6 +36,7 @@ sys-locale = "0.3.2"
 tempfile = "3"
 trash = "=5.4.2"
 unic-langid = "0.9"
+url = "2"
 unicode-bidi = "0.3"
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["serde", "v4"] }
@@ -49,7 +50,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "NSAlert", "NSApplication", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSCell", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
     "NSBox", "NSEvent", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
     "NSParagraphStyle", "NSScrollView",
-    "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPopover", "NSSavePanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSwitch", "NSText", "NSTextField", "NSUserInterfaceLayout", "NSViewController",
+    "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSDraggingSession", "NSPopover", "NSSavePanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSwitch", "NSText", "NSTextField", "NSUserInterfaceLayout", "NSViewController",
     "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
     "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-image", "objc2-quartz-core",
 ] }

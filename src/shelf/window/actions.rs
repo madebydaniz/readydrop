@@ -201,10 +201,48 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(paths) = files.or_else(|| clipboard_files(cx)) {
-            self.collect(paths.paths(), window, cx);
+        if let Some(files) = files {
+            self.collect(files.paths(), window, cx);
         } else {
-            warn(window, cx, "clipboard-empty", &tr("copy-first"));
+            self.receive(crate::platform::clipboard::read(cx), false, window, cx);
+        }
+    }
+
+    pub(crate) fn receive(
+        &mut self,
+        task: crate::platform::clipboard::Import,
+        drop: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |view, window, cx| match result {
+                Ok(Some(files)) if drop => view.dropped(files.paths(), window, cx),
+                Ok(Some(files)) => view.collect(files.paths(), window, cx),
+                Ok(None) => warn(window, cx, "clipboard-empty", &tr("copy-first")),
+                Err(error) => warn(window, cx, "add-failed", &error.to_string()),
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn dropped(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        let first = self.shelf.items.is_empty();
+        self.collect(paths, window, cx);
+        #[cfg(target_os = "macos")]
+        if first
+            && !self.shelf.items.is_empty()
+            && crate::settings::interaction::Interaction::get(cx).is_some_and(|p| p.move_aside)
+            && let Some(motion) = &mut self.motion
+        {
+            motion.place(crate::platform::shelf::Placement::Corner, cx);
         }
     }
 
@@ -220,7 +258,7 @@ impl ShelfWindow {
             ShelfAction::CopyText => text_copy::copy(&self.shelf, window, cx),
             ShelfAction::GetInfo => properties::show(self.available_paths(), window, cx),
             ShelfAction::RenameFiles | ShelfAction::Trash => {
-                if self.can_transfer() {
+                if self.can_transfer() && !self.has_managed() {
                     let sources = self.shelf.batch();
                     if matches!(action, ShelfAction::Trash) {
                         transfer::trash::open(sources, window, cx);
@@ -287,6 +325,9 @@ impl ShelfWindow {
             .items
             .iter()
             .any(|i| crate::flow::video::is_video(&i.path))
+    }
+    pub(crate) fn has_managed(&self) -> bool {
+        self.shelf.batch_items().any(|i| i.content.managed())
     }
     pub(crate) fn can_transfer(&self) -> bool {
         !self.transferring && self.shelf.batch_items().next().is_some()

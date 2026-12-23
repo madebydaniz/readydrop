@@ -8,7 +8,7 @@ use crate::macos;
 use crate::{
     Shelf, Sort,
     app::recovery,
-    archive, clipboard_files, close_panel,
+    archive, close_panel,
     grip::Grip,
     i18n::{counted, tr},
     preview::{blurred, stack},
@@ -116,7 +116,7 @@ impl ShelfWindow {
         let dock = crate::platform::shelf::Dock::default();
         Self {
             _subscriptions: [release, changes, activation],
-            shelf: Shelf::default(),
+            shelf: Shelf::with_store(cx),
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
             media: Default::default(),

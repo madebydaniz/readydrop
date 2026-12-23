@@ -196,16 +196,23 @@ impl Model {
     fn is_quick(&self) -> bool {
         matches!(self.mode, Mode::Quick(_))
     }
+    fn managed_input(&self) -> bool {
+        self.plan
+            .files
+            .iter()
+            .any(|f| f.managed && self.step().inputs.contains(&f.key))
+    }
+    fn uses_results(&self) -> bool {
+        self.step().tool.uses_results() || self.managed_input()
+    }
     fn in_place(&self) -> bool {
-        matches!(self.mode, Mode::Quick(tool) if tool.can_update() && !self.copy)
+        matches!(self.mode, Mode::Quick(tool) if tool.can_update() && !self.copy && !self.managed_input())
     }
     fn save_row(&self) -> bool {
         self.is_quick() && self.show.save_row(self.in_place())
     }
     fn needs_folder(&self) -> bool {
-        self.save_row()
-            && self.step().tool.uses_results()
-            && !self.folder.as_ref().is_some_and(|p| p.is_dir())
+        self.save_row() && self.uses_results() && !self.folder.as_ref().is_some_and(|p| p.is_dir())
     }
     fn offer_alternate(&self) -> bool {
         self.is_quick()
@@ -220,10 +227,7 @@ impl Model {
         self.show.delivery(
             self.folder.as_deref(),
             self.in_place(),
-            self.step()
-                .tool
-                .uses_results()
-                .then_some(self.results.as_path()),
+            self.uses_results().then_some(self.results.as_path()),
             self.offer_alternate(),
         )
     }

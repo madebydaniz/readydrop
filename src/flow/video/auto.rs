@@ -107,6 +107,7 @@ impl Queue {
         self.add(stable.into_iter().map(|(path, id)| Job {
             name: name.to_owned(),
             source: Source {
+                content: Default::default(),
                 path,
                 directory: false,
                 reference: Default::default(),
@@ -297,6 +298,7 @@ mod tests {
     use crate::ShelfWindow;
     fn preset(file: &Path) -> Recipe {
         let source = Source {
+            content: Default::default(),
             path: file.to_owned(),
             directory: false,
             reference: Default::default(),

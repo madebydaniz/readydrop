@@ -63,6 +63,9 @@ fn report(cx: &mut App, error: io::Error) {
 }
 
 pub fn install(cx: &mut App, file: PathBuf) {
+    if let Some(dir) = file.parent() {
+        cx.set_global(crate::content::Store::new(dir));
+    }
     let history = History::load(file).unwrap_or_else(|err| {
         report(cx, err);
         History::default()

@@ -31,6 +31,16 @@ pub(crate) struct Outcome {
 }
 
 impl Transfer {
+    fn for_source(self, source: &Source) -> Self {
+        // Moving a managed item detaches this shelf to a new external file.
+        // Another shelf or an active drag may still own the original payload.
+        if source.content.managed() {
+            Self::Copy
+        } else {
+            self
+        }
+    }
+
     pub(crate) fn choose(
         self,
         shelf: &mut ShelfWindow,
@@ -94,7 +104,10 @@ impl Transfer {
         let mut planned = Vec::new();
         let mut decisions = Decisions::new(requests);
         for source in super::top_level(sources) {
-            match self.prepare(source, &folder, &mut decisions) {
+            match self
+                .for_source(source)
+                .prepare(source, &folder, &mut decisions)
+            {
                 Ok(Some(item)) => planned.push(item),
                 Ok(None) => {}
                 Err(error) => result
@@ -107,7 +120,10 @@ impl Transfer {
                 break;
             }
             let source = item.source;
-            match item.execute(self, &mut decisions, &mut result.errors).await {
+            match item
+                .execute(self.for_source(source), &mut decisions, &mut result.errors)
+                .await
+            {
                 Ok(Some(path)) if self == Self::Move => {
                     result.record(source, path);
                 }
@@ -230,6 +246,7 @@ impl Outcome {
                 if item.reference.identity() == original.identity() {
                     item.path = path.clone();
                     item.reference = reference.clone();
+                    item.content = Default::default();
                 }
             } else if let Some(path) = self.relocated(&item.path) {
                 // A folder move also relocates children listed separately on the shelf.

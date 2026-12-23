@@ -4,6 +4,7 @@ use std::fs;
 
 fn scan_source(path: PathBuf) -> Original {
     Original::scan(crate::shelf::Source {
+        content: Default::default(),
         path,
         directory: false,
         reference: Default::default(),
@@ -370,4 +371,63 @@ fn cancel_active(tool: Tool) {
     });
     assert!(report.cancelled && report.files.is_empty());
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+}
+#[gpui::test]
+fn clipboard_image_resizes_then_extracts_without_touching_the_source(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::content::{Offer, Store};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path());
+    let paths = store
+        .import(vec![
+            Offer {
+                image: Some(include_bytes!("../../../tests/ocr/en.png").to_vec()),
+                ..Default::default()
+            },
+            Offer {
+                text: Some("https://example.org/foo.png".into()),
+                ..Default::default()
+            },
+            Offer {
+                text: Some("%PDF-1.6 is a string".into()),
+                ..Default::default()
+            },
+        ])
+        .unwrap();
+    let before = fs::read(&paths[0]).unwrap();
+    cx.update(|c| c.set_global(store));
+    let (view, w) = cx.add_window_view(crate::ShelfWindow::new);
+    let files = view.update(w, |v, _| {
+        v.shelf.add(&paths);
+        v.shelf.apply_scan(v.shelf.scan()());
+        v.shelf.batch().into_iter().map(Original::scan).collect()
+    });
+    let mut plan = Plan {
+        files,
+        steps: vec![],
+    };
+    for tool in [Convert, Images, Extract, Resize] {
+        plan.steps.clear();
+        plan.add(
+            tool,
+            Options {
+                limit: 700,
+                ..Default::default()
+            },
+        );
+        assert_eq!(plan.steps[0].inputs, [plan.files[0].key]);
+    }
+    plan.add(Extract, Options::default());
+    assert_eq!(plan.steps[1].inputs[0].producer(), Some(plan.steps[0].id));
+    let result = run(&Job {
+        plan,
+        destination: Destination::Flow {
+            dir: dir.path().into(),
+            keep: false,
+            replace: false,
+        },
+    });
+    assert!(result.text.preview.unwrap().contains("ReadyDrop"));
+    assert_eq!(fs::read(&paths[0]).unwrap(), before);
 }

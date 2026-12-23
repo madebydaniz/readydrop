@@ -1,13 +1,14 @@
 mod app;
 mod archive;
+mod content;
 mod flow;
 mod grip;
 mod history;
 mod i18n;
 mod platform;
+use platform::identity;
 #[cfg(target_os = "macos")]
 use platform::macos;
-use platform::{clipboard_files, identity};
 #[cfg(any(local_model, test))]
 mod naming;
 mod path_serde;

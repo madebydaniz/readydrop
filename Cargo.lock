@@ -5412,6 +5412,7 @@ dependencies = [
  "unic-langid",
  "unicode-bidi",
  "unicode-segmentation",
+ "url",
  "uuid",
  "windows 0.62.2",
  "windows-bindgen",

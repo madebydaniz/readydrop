@@ -183,9 +183,10 @@ impl ShelfWindow {
                         .filter(|(action, _)| match action {
                             ShelfAction::CopyText => has_files,
                             ShelfAction::GetInfo => available,
-                            ShelfAction::Transfer(_)
-                            | ShelfAction::RenameFiles
-                            | ShelfAction::Trash => can_transfer,
+                            ShelfAction::Transfer(_) => can_transfer,
+                            ShelfAction::RenameFiles | ShelfAction::Trash => {
+                                can_transfer && !self.has_managed()
+                            }
                             _ => true,
                         })
                         .map(item),
@@ -1025,18 +1026,7 @@ impl Render for ShelfWindow {
             }))
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(colors.focus)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                #[cfg(target_os = "macos")]
-                let first = this.shelf.items.is_empty();
-                this.collect(paths.paths(), window, cx);
-                #[cfg(target_os = "macos")]
-                if first
-                    && !this.shelf.items.is_empty()
-                    && crate::settings::interaction::Interaction::get(cx)
-                        .is_some_and(|p| p.move_aside)
-                    && let Some(motion) = &mut this.motion
-                {
-                    motion.place(Placement::Corner, cx);
-                }
+                this.dropped(paths.paths(), window, cx);
             }))
             .when(constrained, |el| {
                 el.overflow_scroll().justify_start().items_start()

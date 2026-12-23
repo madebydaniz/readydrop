@@ -3,6 +3,7 @@ use super::*;
 pub(crate) struct MenuState<'a> {
     pub count: usize,
     pub can_transfer: bool,
+    pub managed: bool,
     pub expanded: bool,
     pub nonempty: bool,
     pub has_files: bool,
@@ -16,6 +17,7 @@ impl ShelfWindow {
         MenuState {
             count: self.shelf.items.iter().filter(|i| i.available()).count(),
             can_transfer: self.can_transfer(),
+            managed: self.has_managed(),
             expanded: self.expanded,
             nonempty: !self.shelf.items.is_empty(),
             has_video: self.has_video(),
