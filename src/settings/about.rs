@@ -64,6 +64,10 @@ impl About {
             .unwrap_or_else(|| env!("RD_BUILD").into());
         #[cfg(not(target_os = "macos"))]
         let build = env!("RD_BUILD");
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        let id = uuid::Uuid::parse_str(&id)
+            .map(|id| URL_SAFE_NO_PAD.encode(id.as_bytes()))
+            .unwrap_or(id);
         let version = format!("{} ({build})", VERSION);
         Self {
             focus: None,
@@ -180,12 +184,6 @@ impl Render for About {
                                     .text_size(px(12.))
                                     .child(if self.id.is_empty() {
                                         tr("pref-id-failed")
-                                    } else if self.id.len() > 20 {
-                                        format!(
-                                            "{}…{}",
-                                            &self.id[..8],
-                                            &self.id[self.id.len() - 6..]
-                                        )
                                     } else {
                                         self.id.clone()
                                     }),
@@ -280,5 +278,29 @@ mod tests {
         );
         panel.simulate_keystrokes("escape");
         cx.update(|cx| assert!(cx.windows().is_empty()));
+    }
+
+    #[gpui::test]
+    fn about_uuid_is_reversible_and_copies_the_visible_id(cx: &mut TestAppContext) {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        let raw = "091e7f53-4228-4463-b022-0639ac2f167f";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("installation-id");
+        std::fs::write(&file, raw).unwrap();
+        cx.update(|cx| crate::settings::profile::install(dir.path(), "de-AT", cx));
+        let about = cx.new(|cx| About::sheet(logo(), cx));
+        let shown = about.update(cx, |v, cx| {
+            v.copy_id(cx);
+            v.id.clone()
+        });
+        assert_eq!(shown, "CR5_U0IoRGOwIgY5rC8Wfw");
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), shown);
+        assert_eq!(
+            uuid::Uuid::from_slice(&URL_SAFE_NO_PAD.decode(&shown).unwrap())
+                .unwrap()
+                .to_string(),
+            raw
+        );
+        assert_eq!(std::fs::read_to_string(file).unwrap(), raw);
     }
 }

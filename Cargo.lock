@@ -5375,6 +5375,7 @@ name = "readydrop"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64",
  "block2 0.6.2",
  "cosmic-text",
  "crc32fast",

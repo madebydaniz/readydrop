@@ -28,6 +28,7 @@ sevenz-rust2 = { version = "0.28", default-features = false, features = ["compre
 zeroize = "1"
 dirs = "6"
 fluent-bundle = "0.16"
+base64 = "0.23"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 serde = { version = "1", features = ["derive", "rc"] }
