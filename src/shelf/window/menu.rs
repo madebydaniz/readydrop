@@ -56,12 +56,11 @@ impl Command {
             Self::Copy => {
                 macos::menu::copy_files(&shelf.available_paths());
             }
-            Self::Dock => macos::interaction::move_to(
-                window,
-                cx,
-                crate::settings::interaction::BorderClick::Edge,
-                &mut shelf.transition,
-            ),
+            Self::Dock => {
+                if let Some(motion) = &mut shelf.motion {
+                    motion.dock(crate::settings::interaction::BorderClick::Edge, cx);
+                }
+            }
             Self::Rename => shelf.show_settings(button, window, cx),
             Self::Preferences => cx.defer(settings::preferences::open),
             Self::Color(_) | Self::Pin | Self::Space => {

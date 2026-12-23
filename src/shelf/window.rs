@@ -81,8 +81,8 @@ pub(crate) struct ShelfWindow {
     pub(crate) transfer_dialog: Option<transfer::Dialog>,
     grip: gpui::Entity<Grip>,
     pub(crate) focus: FocusHandle,
-    #[cfg(target_os = "macos")]
-    pub(crate) transition: Option<macos::Transition>,
+    motion: Option<crate::platform::shelf::Motion>,
+    requested: Size<Pixels>,
 }
 
 impl ShelfWindow {
@@ -148,8 +148,8 @@ impl ShelfWindow {
             transfer_dialog: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
-            #[cfg(target_os = "macos")]
-            transition: macos::Transition::new(window, panel_size(false), true),
+            motion: crate::platform::shelf::Motion::new(window, cx, panel_size(false)),
+            requested: panel_size(false),
         }
     }
 
@@ -276,6 +276,13 @@ impl ShelfWindow {
                 let mut size = measure(panel.read(cx), cx);
                 view.resize_panel(size, w, cx);
                 let resize = cx.observe_in(&panel, w, move |view, panel, w, cx| {
+                    if !view
+                        .action_panel
+                        .as_ref()
+                        .is_some_and(|active| active.view.entity_id() == panel.entity_id())
+                    {
+                        return;
+                    }
                     let next = measure(panel.read(cx), cx);
                     if size != next {
                         size = next;
@@ -324,15 +331,18 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(target_os = "macos")]
-        {
-            self.transition = macos::Transition::new(window, size, false);
-            if self.transition.is_some() {
-                cx.notify();
-                return;
-            }
+        let toggle =
+            self.requested == panel_size(!self.expanded) && size == panel_size(self.expanded);
+        self.requested = size;
+        if let Some(motion) = &mut self.motion {
+            motion.resize(size, toggle, cx);
+        } else {
+            let size = window.display(cx).map_or(size, |display| {
+                let limit = display.visible_bounds().size;
+                gpui::size(size.width.min(limit.width), size.height.min(limit.height))
+            });
+            window.resize(size);
         }
-        window.resize(size);
         cx.notify();
     }
 

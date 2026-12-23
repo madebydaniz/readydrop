@@ -241,13 +241,7 @@ impl Position {
                 center - point(size.width / 2., size.height / 2.)
             }
         };
-        Bounds::new(
-            point(
-                origin.x.clamp(screen.left(), right.max(screen.left())),
-                origin.y.clamp(screen.top(), bottom.max(screen.top())),
-            ),
-            size,
-        )
+        crate::platform::shelf::initial(Bounds::new(origin, size), screen)
     }
 }
 

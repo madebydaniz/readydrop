@@ -66,9 +66,12 @@ fn build_window(
             let screen = display.visible_bounds();
             (
                 Some(display.id()),
-                Bounds::new(
-                    gpui::point(screen.right() - size.width - offset, screen.top() + offset),
-                    size,
+                crate::platform::shelf::initial(
+                    Bounds::new(
+                        gpui::point(screen.right() - size.width - offset, screen.top() + offset),
+                        size,
+                    ),
+                    screen,
                 ),
             )
         } else {

@@ -722,26 +722,33 @@ impl ShelfWindow {
         cx: &mut Context<Self>,
     ) {
         #[cfg(target_os = "macos")]
-        if let Some(prefs) = crate::settings::interaction::Interaction::get(cx) {
+        let align = if let Some(prefs) = crate::settings::interaction::Interaction::get(cx) {
             if self.action_panel.is_none() && _event.click_count == 2 {
                 let body = Bounds::new(Default::default(), window.viewport_size()).inset(px(12.));
                 if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position)
                 {
                     self.perform(ShelfAction::Reveal, window, cx);
-                } else {
-                    macos::interaction::move_to(window, cx, prefs.border, &mut self.transition);
+                } else if let Some(motion) = &mut self.motion {
+                    motion.dock(prefs.border, cx);
                 }
                 return;
             }
-            if prefs.align && !_event.modifiers.platform {
-                macos::interaction::align_on_release::<Self>(window, cx);
-            }
+            prefs.align && !_event.modifiers.platform
+        } else {
+            false
+        };
+        #[cfg(not(target_os = "macos"))]
+        let align = false;
+        if let Some(motion) = &mut self.motion {
+            motion.drag(align, cx);
         }
         if self.action_panel.is_none() && !self.expanded {
             self.grip.update(cx, Grip::press);
         }
         #[cfg(not(test))]
-        window.start_window_move();
+        if self.motion.is_none() {
+            window.start_window_move();
+        }
         #[cfg(test)]
         {
             // GPUI's test window does not implement start_window_move.
@@ -753,10 +760,10 @@ impl ShelfWindow {
 
 impl Render for ShelfWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(target_os = "macos")]
-        let previous = macos::Transition::previous_opacity(&mut self.transition, _window, cx);
-        #[cfg(not(target_os = "macos"))]
-        let previous: Option<f32> = None;
+        let previous = self
+            .motion
+            .as_ref()
+            .and_then(|motion| motion.previous_opacity(_window));
         let surface = div()
             .size_full()
             .rounded(px(RADIUS))
@@ -764,15 +771,36 @@ impl Render for ShelfWindow {
             .border_1()
             .border_color(rgba(0x0000002a))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
+        let viewport = _window.viewport_size();
+        let constrained = (viewport.width + px(1.) < self.requested.width
+            || viewport.height + px(1.) < self.requested.height)
+            && !self.motion.as_ref().is_some_and(|motion| motion.resizing());
+        let fixed = |el: Div| {
+            el.flex_none()
+                .w(self.requested.width - px(2.))
+                .h(self.requested.height - px(2.))
+        };
         if let Some(panel) = &self.action_panel {
-            return surface.id("action-shelf").child(panel.view.clone());
+            // Measure at the destination width throughout the transition.
+            return surface
+                .id("action-shelf")
+                .when(constrained, |el| el.overflow_scroll())
+                .child(
+                    div()
+                        .w(self.requested.width - px(2.))
+                        .h_full()
+                        .flex_none()
+                        .when(constrained, fixed)
+                        .child(panel.view.clone()),
+                );
         }
         if let Some(dialog) = &self.transfer_dialog {
             return surface
                 .id("transfer-shelf")
                 .track_focus(&self.focus)
                 .on_key_down(cx.listener(transfer::Dialog::key))
-                .child(dialog.render(cx));
+                .when(constrained, |el| el.overflow_scroll())
+                .child(dialog.render(cx).when(constrained, fixed));
         }
         #[cfg(target_os = "macos")]
         let surface = surface.capture_any_mouse_down(cx.listener(|this, _, _, cx| {
@@ -864,16 +892,21 @@ impl Render for ShelfWindow {
                     && !this.shelf.items.is_empty()
                     && crate::settings::interaction::Interaction::get(cx)
                         .is_some_and(|p| p.move_aside)
+                    && let Some(motion) = &mut this.motion
                 {
-                    macos::interaction::move_to(
-                        window,
-                        cx,
-                        crate::settings::interaction::BorderClick::Corner,
-                        &mut this.transition,
-                    );
+                    motion.dock(crate::settings::interaction::BorderClick::Corner, cx);
                 }
             }))
-            .child(self.content(previous, cx))
+            .when(constrained, |el| {
+                el.overflow_scroll().justify_start().items_start()
+            })
+            .child(if constrained {
+                fixed(div())
+                    .child(self.content(previous, cx))
+                    .into_any_element()
+            } else {
+                self.content(previous, cx).into_any_element()
+            })
             .child(
                 div()
                     .absolute()
