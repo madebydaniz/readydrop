@@ -64,4 +64,4 @@ rename-access = Zugriff erlauben …
 rename-wrong-folder = Den angezeigten Ordner auswählen.
 pinned-shelves = Angeheftete Ablagen
 pin-open = Offen
-pin-closed = Geschlossen
+history-today = Heute

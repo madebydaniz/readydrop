@@ -43,6 +43,14 @@ pub struct SavedShelf {
 }
 
 impl SavedShelf {
+    pub(crate) fn pin_subtitle(&self, format_date: impl FnOnce(u64) -> String) -> String {
+        if self.open {
+            crate::i18n::tr("pin-open")
+        } else {
+            format_date(self.closed_at)
+        }
+    }
+
     pub(crate) fn localize_count(&mut self) {
         if self.counted && self.settings.name.is_empty() {
             let key = if self.folders.is_empty() {

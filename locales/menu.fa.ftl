@@ -64,4 +64,4 @@ rename-access = دادن دسترسی…
 rename-wrong-folder = پوشهٔ نمایش داده‌شده را انتخاب کنید.
 pinned-shelves = قفسه‌های سنجاق‌شده
 pin-open = باز
-pin-closed = بسته
+history-today = امروز

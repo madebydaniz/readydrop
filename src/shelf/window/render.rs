@@ -4,6 +4,27 @@ use crate::ui::components::button::icon_button as control;
 use crate::ui::components::edge_handle::{self, Direction};
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
+
+fn history_date(seconds: u64) -> String {
+    let Some(stamp) = i64::try_from(seconds)
+        .ok()
+        .and_then(|s| jiff::Timestamp::from_second(s).ok())
+    else {
+        return "—".into();
+    };
+    let now = jiff::Zoned::now();
+    let local = stamp.to_zoned(now.time_zone().clone());
+    if local.date() == now.date() {
+        return format!("{}, {}", tr("history-today"), local.strftime("%H:%M"));
+    }
+    let pattern = match i18n::locale() {
+        "de" => "%d.%m.%y, %H:%M",
+        "fa" => "%Y/%m/%d, %H:%M",
+        _ => "%m/%d/%y, %H:%M",
+    };
+    local.strftime(pattern).to_string()
+}
+
 fn popup_control(
     label: &'static str,
     path: &str,
@@ -277,7 +298,7 @@ impl ShelfWindow {
                             .flex_none()
                             .text_size(px(11.))
                             .text_color(rgb(MUTED))
-                            .child(tr(if entry.open { "pin-open" } else { "pin-closed" })),
+                            .child(entry.pin_subtitle(history_date)),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.popup = None;

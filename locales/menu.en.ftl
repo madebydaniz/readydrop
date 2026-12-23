@@ -64,4 +64,4 @@ rename-access = Allow access…
 rename-wrong-folder = Choose the folder shown above.
 pinned-shelves = Pinned Shelves
 pin-open = Open
-pin-closed = Closed
+history-today = Today

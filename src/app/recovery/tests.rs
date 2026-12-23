@@ -562,6 +562,29 @@ fn pin_view(cx: &mut TestAppContext, files: &[PathBuf]) -> uuid::Uuid {
 }
 
 #[gpui::test]
+fn pin_subtitle_uses_the_saved_close_time_only_while_closed(cx: &mut TestAppContext) {
+    let (_dir, db, files) = setup(cx);
+    let id = pin_view(cx, &files);
+    let check_open = |c: &mut gpui::App| {
+        assert_eq!(
+            pins(c)[0].pin_subtitle(|_| panic!("open pin formatted a date")),
+            crate::i18n::tr("pin-open")
+        );
+    };
+    cx.update(check_open);
+    close_first(cx);
+    let saved = History::load(db).unwrap();
+    let date = saved.entries[0].closed_at;
+    assert!(date > 0);
+    cx.update(|c| {
+        assert_eq!(pins(c)[0].pin_subtitle(|s| s.to_string()), date.to_string());
+        open_pin(id, c);
+    });
+    cx.run_until_parked();
+    cx.update(check_open);
+}
+
+#[gpui::test]
 fn pin_survives_close_clear_and_pending_restore_without_duplicates(cx: &mut TestAppContext) {
     let (_dir, db, files) = setup(cx);
     let id = pin_view(cx, &files);

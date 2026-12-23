@@ -431,6 +431,9 @@ pub(crate) fn refresh_history<'a>(
         menu.removeItemAtIndex(start);
     }
     let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(&status.about));
+    let dates = history_dates(crate::i18n::locale());
+    let history_date =
+        |seconds: u64| dates.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(seconds as f64));
     status.pin_target.take();
     if !pins.is_empty() {
         let shortcut_count = pins.len() + 3;
@@ -454,7 +457,7 @@ pub(crate) fn refresh_history<'a>(
             let item = menu_item(ns_string!(""), &target);
             item.setTag(index as isize);
             set_menu_image(&item, menu_symbol("pin").as_deref());
-            let state = tr(if pin.open { "pin-open" } else { "pin-closed" });
+            let state = pin.pin_subtitle(|seconds| history_date(seconds).to_string());
             if objc2::available!(macos = 14.0) {
                 set_shelf_title(&item, &pin.title);
                 item.setSubtitle(Some(&NSString::from_str(&state)));
@@ -490,11 +493,9 @@ pub(crate) fn refresh_history<'a>(
     }
 
     let all = new_menu(mtm);
-    let dates = history_dates(crate::i18n::locale());
     let icon = menu_symbol("history");
     for (index, (title, closed_at)) in entries.enumerate() {
-        let date = NSDate::dateWithTimeIntervalSince1970(closed_at as f64);
-        let subtitle = dates.stringFromDate(&date);
+        let subtitle = history_date(closed_at);
         let row = || {
             let item = menu_item(ns_string!(""), &status.history_target);
             set_shelf_title(&item, title);
