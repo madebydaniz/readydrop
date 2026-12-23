@@ -65,3 +65,6 @@ rename-wrong-folder = Choose the folder shown above.
 pinned-shelves = Pinned Shelves
 pin-open = Open
 history-today = Today
+clipboard-text = Plain text
+clipboard-link = Web link
+clipboard-image = Clipboard image · PNG

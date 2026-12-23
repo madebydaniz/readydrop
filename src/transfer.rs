@@ -93,7 +93,7 @@ impl Render for DragPreview {
             .items_center()
             .justify_center()
             .when_some(self.paths.0.last(), |el, item| {
-                el.child(preview(&item.path, item.directory, side))
+                el.child(preview(&item.path, item.directory, item.content, side))
             })
     }
 }

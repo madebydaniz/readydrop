@@ -65,3 +65,6 @@ rename-wrong-folder = پوشهٔ نمایش داده‌شده را انتخاب 
 pinned-shelves = قفسه‌های سنجاق‌شده
 pin-open = باز
 history-today = امروز
+clipboard-text = متن ساده
+clipboard-link = پیوند وب
+clipboard-image = تصویر کلیپ‌بورد · PNG

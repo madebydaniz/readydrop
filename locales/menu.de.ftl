@@ -65,3 +65,6 @@ rename-wrong-folder = Den angezeigten Ordner auswählen.
 pinned-shelves = Angeheftete Ablagen
 pin-open = Offen
 history-today = Heute
+clipboard-text = Nur Text
+clipboard-link = Weblink
+clipboard-image = Bild aus Zwischenablage · PNG

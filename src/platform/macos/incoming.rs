@@ -50,6 +50,9 @@ define_class!(
     unsafe impl NSDraggingDestination for ReadyDropDestination {
         #[unsafe(method(draggingEntered:))]
         fn entered(&self, sender: &DragInfo) -> NSDragOperation {
+            if self.is_source(sender) {
+                return NSDragOperation::None;
+            }
             if super::clipboard::rich(&sender.draggingPasteboard()) {
                 return NSDragOperation::Copy;
             }
@@ -60,6 +63,9 @@ define_class!(
 
         #[unsafe(method(draggingUpdated:))]
         fn moved(&self, sender: &DragInfo) -> NSDragOperation {
+            if self.is_source(sender) {
+                return NSDragOperation::None;
+            }
             if super::clipboard::rich(&sender.draggingPasteboard()) {
                 return NSDragOperation::Copy;
             }
@@ -80,7 +86,9 @@ define_class!(
         #[unsafe(method(performDragOperation:))]
         fn dropped(&self, sender: &DragInfo) -> bool {
             let board = sender.draggingPasteboard();
-            if super::clipboard::rich(&board) {
+            if self.is_source(sender) {
+                false
+            } else if super::clipboard::rich(&board) {
                 let offers = super::clipboard::read(&board);
                 self.ivars()
                     .clone()
@@ -115,6 +123,16 @@ define_class!(
         }
     }
 );
+
+impl ReadyDropDestination {
+    fn is_source(&self, sender: &DragInfo) -> bool {
+        sender
+            .draggingSource()
+            .as_deref()
+            .and_then(|source| source.downcast_ref::<Self>())
+            .is_some_and(|source| std::ptr::eq(source, self))
+    }
+}
 
 pub(crate) fn start_drag(sources: &[crate::shelf::Source], window: &Window) -> std::io::Result<()> {
     use crate::content::Output;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::content::Kind;
 use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::icon_button as control;
 use crate::ui::components::edge_handle::{self, Direction};
@@ -551,14 +552,16 @@ impl ShelfWindow {
                                 .text_ellipsis_start()
                                 .text_size(px(11.))
                                 .text_color(rgb(colors.secondary))
-                                .child(if item.content.managed() {
-                                    item.name()
-                                } else {
-                                    item.path
+                                .child(match item.content {
+                                    Kind::Text => tr("clipboard-text"),
+                                    Kind::Link => tr("clipboard-link"),
+                                    Kind::Image => tr("clipboard-image"),
+                                    Kind::External => item
+                                        .path
                                         .parent()
                                         .unwrap_or(&item.path)
                                         .display()
-                                        .to_string()
+                                        .to_string(),
                                 }),
                         )
                     }),

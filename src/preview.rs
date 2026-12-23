@@ -48,7 +48,7 @@ pub fn item_preview(item: &Item, side: f32) -> AnyElement {
     if !item.available() && !item.directory {
         return icon("M5 2h10l4 4v16H5zM15 2v5h4M12 10v5m0 2v1", side, 0x78787e).into_any_element();
     }
-    preview(&item.path, item.directory, side)
+    preview(&item.path, item.directory, item.content, side)
 }
 
 pub fn blurred(item: &Item, side: f32) -> AnyElement {
@@ -70,13 +70,18 @@ pub fn blurred(item: &Item, side: f32) -> AnyElement {
                     .items_center()
                     .justify_center()
                     .opacity(0.5 * wx * wy)
-                    .child(preview(&item.path, item.directory, side))
+                    .child(preview(&item.path, item.directory, item.content, side))
             })
         }))
         .into_any_element()
 }
 
-pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
+pub(crate) fn preview(
+    path: &Path,
+    directory: bool,
+    content: crate::content::Kind,
+    side: f32,
+) -> AnyElement {
     if directory {
         return svg().size(px(side)).text_color(rgb(0x2989e4))
             .data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M1 7V5a2 2 0 0 1 2-2h6l2 2h10a2 2 0 0 1 2 2zM1 8h22v11a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"/></svg>"#)
@@ -96,7 +101,9 @@ pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
         "CSV" | "XLS" | "XLSX" => 0x209966,
         _ => 0x377ce5,
     };
-    let label = if ext.is_empty() || ext.len() > 5 {
+    let label = if content == crate::content::Kind::Link {
+        "URL".to_owned()
+    } else if ext.is_empty() || ext.len() > 5 {
         crate::i18n::tr("file")
     } else {
         ext
