@@ -111,7 +111,13 @@ fn write(items: Vec<Output>, cx: &mut App) -> io::Result<()> {
         #[cfg(target_os = "macos")]
         return super::macos::clipboard::write(&items);
         #[cfg(target_os = "linux")]
-        return super::linux::copy(&items, cx);
+        if cx.compositor_name() != "X11"
+            || !items
+                .iter()
+                .all(|item| matches!(item.value, Value::Text(_)))
+        {
+            return super::linux::copy(&items, cx);
+        }
         #[cfg(windows)]
         if Output::text(&items).is_none()
             && !matches!(
