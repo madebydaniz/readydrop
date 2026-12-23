@@ -1,14 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
-use gpui::{point, px};
-use objc2::runtime::ProtocolObject;
-use objc2_app_kit::NSPasteboard;
-use objc2_foundation::{NSArray, NSURL};
-
 use super::*;
 use crate::{
     Sort,
-    i18n::counted,
     macos::settings,
     settings::interaction::Interaction,
     shelf::window::{
@@ -16,19 +10,7 @@ use crate::{
         menu::{Command, MenuState},
     },
 };
-
-pub(crate) fn copy_files(paths: &[std::path::PathBuf]) {
-    let urls: Vec<_> = paths.iter().filter_map(NSURL::from_file_path).collect();
-    if !urls.is_empty() {
-        let objects = urls
-            .iter()
-            .map(|url| ProtocolObject::from_ref(&**url))
-            .collect::<Vec<_>>();
-        let board = NSPasteboard::generalPasteboard();
-        board.clearContents();
-        board.writeObjects(&NSArray::from_slice(&objects));
-    }
-}
+use gpui::{point, px};
 
 struct Builder {
     target: Retained<ReadyDropMenuTarget>,
@@ -149,15 +131,8 @@ impl Builder {
         }
         place(ShelfAction::Paste, "paste");
         if available {
-            self.item(menu, "menu-copy", Some(Command::Copy))
-                .setTitle(&NSString::from_str(&counted(
-                    if count == 1 {
-                        "menu-copy-one"
-                    } else {
-                        "menu-copy"
-                    },
-                    count,
-                )));
+            self.item(menu, "menu-copy", Some(Command::Shelf(ShelfAction::Copy)))
+                .setTitle(&NSString::from_str(&shelf.copy_label));
             if can_transfer {
                 for (action, key) in ShelfAction::TRANSFERS {
                     place(action, key);
@@ -188,7 +163,8 @@ impl Builder {
         if has_files && !nested_text {
             self.item(menu, "menu-text", copy_text);
         }
-        let groups = ShelfAction::all_actions(nonempty, shelf.has_video, nested_text, nested);
+        let mut groups = ShelfAction::all_actions(nonempty, shelf.has_video, nested_text, nested);
+        shelf.media.filter(&mut groups);
         if !groups.is_empty() {
             let all = self.submenu(menu, "menu-all");
             for group in groups {

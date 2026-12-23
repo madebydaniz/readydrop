@@ -471,3 +471,74 @@ fn offline_shelf_recovers_in_place_and_never_drags_missing_files(cx: &mut TestAp
         assert_eq!(v.shelf.batch_paths(), [(path, false)])
     });
 }
+#[gpui::test]
+fn clipboard_types_selection_and_mixed_copy_round_trip(cx: &mut TestAppContext) {
+    use crate::content::{Kind, Store};
+    use gpui::{ClipboardItem, ClipboardString, Image, ImageFormat};
+    let temp = tempfile::tempdir().unwrap();
+    cx.update(|c| c.set_global(Store::new(temp.path())));
+    let (view, w) = cx.add_window_view(ShelfWindow::new);
+    w.simulate_resize(panel_size(false));
+    let text = "می\u{200c}نویسم ۱۲۳\nReadyDrop 2026 https://example.org\n";
+    let link = "https://example.org/1.png";
+    let png = include_bytes!("../tests/ocr/en.png");
+    for item in [
+        ClipboardItem::new_string(text.into()),
+        ClipboardItem::new_string(link.into()),
+        ClipboardItem {
+            entries: vec![
+                ClipboardEntry::String(ClipboardString::new(link.into())),
+                ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png.to_vec())),
+            ],
+        },
+    ] {
+        w.update(|_, c| c.write_to_clipboard(item));
+        w.simulate_keystrokes("ctrl-v");
+        w.run_until_parked();
+    }
+    let paths = view.read_with(w, |v, _| {
+        assert_eq!(
+            v.shelf.items.iter().map(|i| i.content).collect::<Vec<_>>(),
+            [Kind::Text, Kind::Link, Kind::Image]
+        );
+        v.shelf.batch_paths()
+    });
+    let copy = |indices: &[usize], w: &mut gpui::VisualTestContext| {
+        view.update(w, |v, c| {
+            for (index, i) in v.shelf.items.iter_mut().enumerate() {
+                i.selected = indices.contains(&index);
+            }
+            c.notify();
+        });
+        w.simulate_keystrokes("ctrl-c");
+        w.run_until_parked();
+        w.update(|_, c| c.read_from_clipboard().unwrap())
+    };
+    assert_eq!(copy(&[0], w).text().unwrap(), text);
+    assert_eq!(copy(&[1], w).text().unwrap(), link);
+    assert_eq!(
+        copy(&[0, 1], w).text().unwrap(),
+        format!("{text}\n\n{link}")
+    );
+    let image = copy(&[2], w);
+    let [ClipboardEntry::Image(image)] = image.entries.as_slice() else {
+        panic!()
+    };
+    assert_eq!(
+        image::load_from_memory(image.bytes()).unwrap(),
+        image::load_from_memory(png).unwrap()
+    );
+    let mixed = copy(&[0, 2], w);
+    let [ClipboardEntry::ExternalPaths(files)] = mixed.entries.as_slice() else {
+        panic!()
+    };
+    assert_eq!(files.paths(), &[paths[0].0.clone(), paths[2].0.clone()]);
+    assert_eq!(view.read_with(w, |v, _| v.shelf.selection_count()), 2);
+    assert_eq!(copy(&[0], w).text().unwrap(), text);
+    std::fs::remove_file(&paths[2].0).unwrap();
+    assert_eq!(
+        copy(&[0, 2], w).text().unwrap(),
+        text,
+        "a broken mixed batch must not overwrite the clipboard"
+    );
+}

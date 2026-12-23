@@ -61,6 +61,7 @@ pub struct Item {
     pub selected: bool,
     pub availability: Availability,
     pub bytes: Option<u64>,
+    caption: Option<String>,
     added: usize,
 }
 
@@ -117,6 +118,15 @@ impl Item {
         self.availability == Availability::Available
     }
 
+    pub fn label(&self) -> String {
+        if self.content.textual()
+            && let Some(text) = &self.caption
+        {
+            return text.clone();
+        }
+        self.name()
+    }
+
     pub fn name(&self) -> String {
         self.path
             .file_name()
@@ -126,7 +136,21 @@ impl Item {
     }
 }
 
-type Scan = HashMap<usize, Option<(PathBuf, fs::Metadata)>>;
+pub(crate) struct Scanned {
+    path: PathBuf,
+    meta: fs::Metadata,
+    caption: Option<String>,
+}
+
+fn caption(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = [0; 512];
+    let len = fs::File::open(path).ok()?.read(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes[..len]);
+    Some(text.trim().lines().next()?.chars().take(100).collect())
+}
+
+type Scan = HashMap<usize, Option<Scanned>>;
 
 #[derive(Default)]
 pub struct Shelf {
@@ -168,6 +192,7 @@ impl Shelf {
                 selected: false,
                 availability: Availability::Checking,
                 bytes: None,
+                caption: None,
                 added: self.next_id,
             });
             self.next_id += 1;
@@ -189,12 +214,17 @@ impl Shelf {
                 let id = i.added;
                 let path = i.path.clone();
                 let reference = i.reference.clone();
+                let needs_caption = i.content.textual() && i.caption.is_none();
                 move || {
-                    let found = reference.scan(path);
-                    (
-                        id,
-                        found.filter(|(_, meta)| meta.is_file() || meta.is_dir()),
-                    )
+                    let result = reference
+                        .scan(path)
+                        .filter(|(_, meta)| meta.is_file() || meta.is_dir())
+                        .map(|(path, meta)| Scanned {
+                            caption: if needs_caption { caption(&path) } else { None },
+                            path,
+                            meta,
+                        });
+                    (id, result)
                 }
             })
             .collect();
@@ -209,7 +239,15 @@ impl Shelf {
                 continue;
             };
             let old = (item.availability, item.directory, item.bytes);
-            if let Some((path, meta)) = result {
+            if let Some(Scanned {
+                path,
+                meta,
+                caption,
+            }) = result
+            {
+                if caption.is_some() {
+                    item.caption = caption;
+                }
                 if item.path != path {
                     item.content = self
                         .store
@@ -325,9 +363,8 @@ impl Shelf {
     }
 
     pub fn available_files(&self) -> impl Iterator<Item = &Item> {
-        self.items
-            .iter()
-            .filter(|item| item.available() && !item.directory)
+        self.batch_items()
+            .filter(|item| !item.directory && item.content != crate::content::Kind::Image)
     }
 
     pub fn batch_items(&self) -> impl Iterator<Item = &Item> {

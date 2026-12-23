@@ -20,13 +20,13 @@ terms = Terms of Use
 privacy = Privacy Policy
 acknowledgements = Acknowledgements
 
-drop-files = Drop files here
+drop-files = Drop items here
 close-shelf = Close shelf
 shelf-actions = Shelf actions
 review = Review items
-paste = Paste files
+paste = Paste
 clear = Clear shelf
-drag-files = Drag files
+drag-files = Drag items
 folder = Folder
 file = FILE
 
@@ -54,8 +54,8 @@ shelf-only = Only for this shelf
 done = Done
 
 ok = OK
-clipboard-empty = No files on the clipboard
-copy-first = Copy files or folders first.
+clipboard-empty = No supported clipboard content
+copy-first = Copy files, text, a web link or an image first.
 add-failed = Some items could not be added
 skipped = Unavailable or unsupported items: { $count }
 missing = File unavailable

@@ -32,12 +32,29 @@ pub fn read(cx: &App) -> Import {
         );
     }
     #[cfg(target_os = "linux")]
-    if !cx.is_test()
-        && matches!(cx.compositor_name(), "X11" | "Wayland")
-        && let Some(paths) = super::linux::x11_clipboard()
-    {
-        return Task::ready(Ok(Some(paths)));
+    if !cx.is_test() {
+        if cx.compositor_name() == "Wayland" {
+            return cx.spawn(async move |cx| {
+                let offers = cx
+                    .background_spawn(async { super::linux::wayland_clipboard() })
+                    .await;
+                cx.update(|cx| match offers {
+                    Some(offer) => import(vec![offer], cx),
+                    None => fallback(cx),
+                })
+                .await
+            });
+        }
+        if cx.compositor_name() == "X11"
+            && let Some(offer) = super::linux::x11_clipboard()
+        {
+            return import(vec![offer], cx);
+        }
     }
+    fallback(cx)
+}
+
+fn fallback(cx: &App) -> Import {
     import(
         cx.read_from_clipboard().map(portable).into_iter().collect(),
         cx,
@@ -59,4 +76,72 @@ pub fn import(offers: Vec<Offer>, cx: &App) -> Import {
         let paths = store.import(offers)?;
         Ok(Some(ExternalPaths(paths.into_iter().collect())))
     })
+}
+use crate::content::{Output, Value};
+use crate::shelf::Source;
+use gpui::{Image, ImageFormat, Window};
+
+pub(crate) fn copy(
+    sources: Vec<Source>,
+    window: &mut Window,
+    cx: &mut gpui::Context<crate::ShelfWindow>,
+) {
+    if sources.is_empty() {
+        return;
+    }
+    let snapshot = cx.background_spawn(async move {
+        sources
+            .iter()
+            .map(Output::read)
+            .collect::<io::Result<Vec<_>>>()
+    });
+    cx.spawn_in(window, async move |owner, cx| {
+        let items = snapshot.await;
+        let _ = owner.update_in(cx, |_, window, cx| {
+            if let Err(e) = items.and_then(|items| write(items, cx)) {
+                crate::warn(window, cx, "transfer-failed", &e.to_string());
+            }
+        });
+    })
+    .detach();
+}
+
+fn write(items: Vec<Output>, cx: &mut App) -> io::Result<()> {
+    if !cx.is_test() {
+        #[cfg(target_os = "macos")]
+        return super::macos::clipboard::write(&items);
+        #[cfg(target_os = "linux")]
+        return super::linux::copy(&items, cx);
+        #[cfg(windows)]
+        if Output::text(&items).is_none()
+            && !matches!(
+                &items[..],
+                [Output {
+                    value: Value::Png(_),
+                    ..
+                }]
+            )
+        {
+            return super::windows::copy_files(&items);
+        }
+    }
+    let item = if let Some(text) = Output::text(&items) {
+        ClipboardItem::new_string(text)
+    } else if let [
+        Output {
+            value: Value::Png(bytes),
+            ..
+        },
+    ] = &items[..]
+    {
+        ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, bytes.clone()))
+    } else {
+        ClipboardItem {
+            entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(
+                items.into_iter().map(|o| o.path).collect(),
+            ))],
+        }
+    };
+    cx.write_to_clipboard(item);
+    Ok(())
 }

@@ -152,6 +152,63 @@ impl Store {
     }
 }
 
+/// A batch is validated in full before replacing the clipboard or initiating a drag.
+pub(crate) struct Output {
+    pub path: PathBuf,
+    pub value: Value,
+}
+
+pub(crate) enum Value {
+    File,
+    Text(String),
+    Link(String),
+    Png(Vec<u8>),
+}
+
+impl Output {
+    pub fn read(source: &crate::shelf::Source) -> io::Result<Self> {
+        let path = source.resolve().ok_or_else(invalid)?;
+        let value = if source.content.managed() {
+            use std::io::Read;
+            let mut file = fs::File::open(&path)?;
+            if Some(crate::identity::Identity::of(&file)?) != source.reference.identity() {
+                return Err(invalid());
+            }
+            match source.content {
+                Kind::Image => {
+                    let mut png = Vec::new();
+                    file.read_to_end(&mut png)?;
+                    Value::Png(png)
+                }
+                Kind::Text | Kind::Link => {
+                    let mut text = String::new();
+                    file.read_to_string(&mut text)?;
+                    if source.content == Kind::Link && web_url(text.trim()) {
+                        Value::Link(text)
+                    } else {
+                        Value::Text(text)
+                    }
+                }
+                Kind::External => unreachable!(),
+            }
+        } else {
+            Value::File
+        };
+        Ok(Self { path, value })
+    }
+
+    pub fn text(items: &[Self]) -> Option<String> {
+        items
+            .iter()
+            .map(|item| match &item.value {
+                Value::Text(s) | Value::Link(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(|v| v.join("\n\n"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

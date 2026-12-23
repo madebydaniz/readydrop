@@ -1,6 +1,6 @@
 use crate::ui::components::picker::choice_label;
 mod shelf;
-pub(crate) use shelf::{copy_files, popup};
+pub(crate) use shelf::popup;
 
 use block2::StackBlock;
 use gpui::{App, Bounds, Context, Global, Pixels, Window};

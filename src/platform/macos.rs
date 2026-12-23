@@ -5,6 +5,7 @@ pub(crate) mod clipboard;
 pub mod file_reference;
 pub(crate) mod hint;
 mod incoming;
+pub(crate) use incoming::start_drag;
 pub mod interaction;
 pub(crate) mod login;
 pub mod menu;

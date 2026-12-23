@@ -85,7 +85,6 @@ mod tests {
             view.update(cx, |view, cx| {
                 view.shelf.add(paths);
                 view.shelf.apply_scan(view.shelf.scan()());
-                view.shelf.items[0].selected = true;
                 view.shelf.sort_by(Sort::Name);
                 view.perform(ShelfAction::CopyText, window, cx);
             });
@@ -95,9 +94,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn one_paste_in_shelf_order_ignores_selection_binary_empty_and_folders(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn one_paste_in_shelf_order_ignores_binary_empty_and_folders(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         let paths = ["z.txt", "a", "b.txt", "c.txt", "d.md", "folder"].map(|p| dir.path().join(p));
         fs::write(&paths[0], "\n  last line").unwrap();

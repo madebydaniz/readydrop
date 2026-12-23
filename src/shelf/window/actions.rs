@@ -4,6 +4,7 @@ use crate::flow::Tool;
 #[derive(Clone, Copy)]
 pub(crate) enum ShelfAction {
     Transfer(Transfer),
+    Copy,
     CopyText,
     GetInfo,
     Trash,
@@ -15,6 +16,8 @@ pub(crate) enum ShelfAction {
     AppSettings,
     Review,
     Paste,
+    #[cfg(not(target_os = "macos"))]
+    FromClipboard,
     Clear,
     #[cfg(target_os = "macos")]
     Reveal,
@@ -28,6 +31,56 @@ pub(crate) enum ShelfAction {
 pub(crate) struct ActionGroup {
     pub title: &'static str,
     pub items: Vec<(ShelfAction, &'static str)>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Media {
+    image: bool,
+    pdf: bool,
+}
+
+impl Media {
+    pub(crate) fn filter(self, groups: &mut Vec<ActionGroup>) {
+        groups.retain_mut(|group| {
+            group.items.retain(|(action, _)| match action {
+                ShelfAction::Flow(Some(Tool::Extract | Tool::Combine)) => self.image || self.pdf,
+                ShelfAction::Flow(Some(Tool::Merge | Tool::Optimize | Tool::Searchable)) => {
+                    self.pdf
+                }
+                ShelfAction::Flow(Some(_)) => self.image,
+                _ => true,
+            });
+            !group.items.is_empty()
+        });
+    }
+}
+impl ShelfWindow {
+    pub(crate) fn media_types(&self) -> Media {
+        let mut media = Media::default();
+        for item in self
+            .shelf
+            .batch_items()
+            .filter(|i| !i.directory && !i.content.textual())
+        {
+            match item
+                .path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "jpg" | "jpeg" | "png" | "webp" => media.image = true,
+                "pdf" => media.pdf = true,
+                _ => {}
+            }
+        }
+        media
+    }
+    pub(crate) fn copy_label(&self) -> String {
+        let n = self.shelf.batch_items().count();
+        counted(if n == 1 { "menu-copy-one" } else { "menu-copy" }, n)
+    }
 }
 
 impl ShelfAction {
@@ -132,11 +185,14 @@ impl ShelfAction {
             Self::AppSettings => SLIDERS,
             Self::Transfer(Transfer::Copy) => "M9 9h12v12H9zM5 15H3V3h12v2",
             Self::Transfer(Transfer::Move) => "M3 12h16m-6-6 6 6-6 6M22 4v16",
+            Self::Copy => "M8 8h13v13H8zM4 16H2V2h14v2",
             Self::CopyText => "M5 2h9l5 5v15H5zM14 2v5h5M8 11h8m-8 4h8m-8 4h5",
             Self::GetInfo => INFO,
             Self::Trash => TRASH,
             Self::RenameFiles => "M4 16L16 4l4 4L8 20H4zM13 7l4 4",
             Self::Review => GRID,
+            #[cfg(not(target_os = "macos"))]
+            Self::FromClipboard => Self::Paste.icon_path(),
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
             Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
             #[cfg(target_os = "macos")]
@@ -179,6 +235,7 @@ impl ShelfAction {
                 actions.push((Self::Clear, "clear"));
             }
             actions.push((Self::CopyText, "menu-text"));
+            actions.push((Self::Copy, "menu-copy"));
             actions.push((Self::GetInfo, "menu-info"));
             actions.push((Self::RenameFiles, "menu-rename-files"));
             actions.push((Self::Archive, "arc-create"));
@@ -188,6 +245,7 @@ impl ShelfAction {
         }
         #[cfg(not(target_os = "macos"))]
         if !expanded {
+            actions.push((Self::FromClipboard, "clipboard-shelf"));
             actions.push((Self::AppSettings, "app-settings"));
         }
         actions
@@ -195,19 +253,6 @@ impl ShelfAction {
 }
 
 impl ShelfWindow {
-    pub(crate) fn paste(
-        &mut self,
-        files: Option<ExternalPaths>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(files) = files {
-            self.collect(files.paths(), window, cx);
-        } else {
-            self.receive(crate::platform::clipboard::read(cx), false, window, cx);
-        }
-    }
-
     pub(crate) fn receive(
         &mut self,
         task: crate::platform::clipboard::Import,
@@ -255,6 +300,18 @@ impl ShelfWindow {
         self.popup = None;
         match action {
             ShelfAction::Transfer(action) => action.choose(self, window, cx),
+            ShelfAction::Copy => {
+                let sources = self.shelf.batch();
+                let expected = match self.shelf.selection_count() {
+                    0 => self.shelf.items.len(),
+                    n => n,
+                };
+                if sources.len() != expected {
+                    warn(window, cx, "transfer-failed", &tr("missing"));
+                } else {
+                    crate::platform::clipboard::copy(sources, window, cx);
+                }
+            }
             ShelfAction::CopyText => text_copy::copy(&self.shelf, window, cx),
             ShelfAction::GetInfo => properties::show(self.available_paths(), window, cx),
             ShelfAction::RenameFiles | ShelfAction::Trash => {
@@ -280,24 +337,37 @@ impl ShelfWindow {
             ShelfAction::Review => self.toggle(window, cx),
             #[cfg(not(target_os = "macos"))]
             ShelfAction::AppSettings => archive::ui::open_settings(cx),
+            #[cfg(not(target_os = "macos"))]
+            ShelfAction::FromClipboard => {
+                let read = crate::platform::clipboard::read(cx);
+                cx.spawn_in(window, async move |owner, cx| {
+                    let result = read.await;
+                    let _ = owner.update_in(cx, |_, window, cx| match result {
+                        Ok(Some(files)) => {
+                            cx.defer(move |cx| crate::open_window(cx, None, Some(files), false))
+                        }
+                        Ok(None) => warn(window, cx, "clipboard-empty", &tr("copy-first")),
+                        Err(e) => warn(window, cx, "add-failed", &e.to_string()),
+                    });
+                })
+                .detach();
+            }
             ShelfAction::Paste => {
-                #[cfg(target_os = "linux")]
-                if let Some(files) = crate::platform::clipboard_request(cx) {
-                    cx.spawn_in(window, async move |this, cx| {
-                        let paths = files.await;
-                        let _ =
-                            this.update_in(cx, |view, window, cx| view.paste(paths, window, cx));
-                    })
-                    .detach();
-                    cx.notify();
-                    return;
-                }
-                self.paste(None, window, cx);
+                self.receive(crate::platform::clipboard::read(cx), false, window, cx)
             }
             #[cfg(target_os = "macos")]
             ShelfAction::Reveal => macos::interaction::reveal(self.available_paths(), cx),
             #[cfg(target_os = "macos")]
-            ShelfAction::CopyPaths => macos::interaction::copy_paths(&self.available_paths(), cx),
+            ShelfAction::CopyPaths => {
+                if !self.has_managed() {
+                    let paths = self
+                        .shelf
+                        .batch_items()
+                        .map(|i| i.path.clone())
+                        .collect::<Vec<_>>();
+                    macos::interaction::copy_paths(&paths, cx);
+                }
+            }
             #[cfg(target_os = "macos")]
             ShelfAction::Preview => macos::interaction::quick_look(self.available_paths(), cx),
             ShelfAction::Clear => {
@@ -322,8 +392,7 @@ impl ShelfWindow {
 
     pub(crate) fn has_video(&self) -> bool {
         self.shelf
-            .items
-            .iter()
+            .batch_items()
             .any(|i| crate::flow::video::is_video(&i.path))
     }
     pub(crate) fn has_managed(&self) -> bool {

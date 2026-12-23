@@ -29,13 +29,6 @@ pub(crate) use windows::files::{archive_attributes, copy_link, rename_new, repar
 pub(crate) fn x11_drag(cx: &gpui::App) -> bool {
     cx.compositor_name() == "X11"
 }
-#[cfg(target_os = "linux")]
-pub(crate) fn clipboard_request(cx: &gpui::App) -> Option<gpui::Task<Option<gpui::ExternalPaths>>> {
-    use gpui::AppContext;
-    (cx.compositor_name() == "Wayland")
-        .then(|| cx.background_spawn(async { linux::wayland_clipboard() }))
-}
-
 pub(crate) mod clipboard;
 use gpui::{App, PathPromptOptions, Window};
 use std::path::PathBuf;

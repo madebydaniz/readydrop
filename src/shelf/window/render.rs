@@ -113,9 +113,14 @@ impl ShelfWindow {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let row = |label: &'static str, path: &str| {
+            let title = if label == "menu-copy" {
+                self.copy_label()
+            } else {
+                tr(label)
+            };
             target(label)
                 .debug_selector(move || label.to_owned())
-                .aria_label(tr(label))
+                .aria_label(title.clone())
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -126,7 +131,7 @@ impl ShelfWindow {
                 .hover(|s| s.bg(rgba(colors.hover)))
                 .gap_2()
                 .child(icon(path, 15., colors.secondary))
-                .child(div().min_w_0().flex_1().truncate().child(tr(label)))
+                .child(div().min_w_0().flex_1().truncate().child(title))
         };
         let item = |(action, label): (ShelfAction, &'static str)| {
             row(label, action.icon_path())
@@ -160,7 +165,10 @@ impl ShelfWindow {
         match kind {
             ShelfMenu::Sort => rows.extend(ShelfAction::sort_options().map(item)),
             ShelfMenu::AllActions => {
-                for group in ShelfAction::all_actions(true, self.has_video(), false, Vec::new()) {
+                let mut groups =
+                    ShelfAction::all_actions(true, self.has_video(), false, Vec::new());
+                self.media_types().filter(&mut groups);
+                for group in groups {
                     rows.push(
                         div()
                             .px_2()
@@ -182,7 +190,7 @@ impl ShelfWindow {
                         .into_iter()
                         .filter(|(action, _)| match action {
                             ShelfAction::CopyText => has_files,
-                            ShelfAction::GetInfo => available,
+                            ShelfAction::GetInfo | ShelfAction::Copy => available,
                             ShelfAction::Transfer(_) => can_transfer,
                             ShelfAction::RenameFiles | ShelfAction::Trash => {
                                 can_transfer && !self.has_managed()
@@ -432,7 +440,7 @@ impl ShelfWindow {
                 .hover(|s| s.bg(rgba(colors.hover)));
 
             panel
-                .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
+                .child(stack(item, items.len(), Batch::for_drag(&self.shelf)))
                 .child(
                     pill.aria_label(tr("review"))
                         .bg(rgba(colors.control))
@@ -534,7 +542,7 @@ impl ShelfWindow {
                             .truncate()
                             .text_ellipsis_middle()
                             .when(missing, |s| s.line_through())
-                            .child(item.name()),
+                            .child(item.label()),
                     )
                     .when(!self.grid, |s| {
                         s.child(
@@ -543,13 +551,15 @@ impl ShelfWindow {
                                 .text_ellipsis_start()
                                 .text_size(px(11.))
                                 .text_color(rgb(colors.secondary))
-                                .child(
+                                .child(if item.content.managed() {
+                                    item.name()
+                                } else {
                                     item.path
                                         .parent()
                                         .unwrap_or(&item.path)
                                         .display()
-                                        .to_string(),
-                                ),
+                                        .to_string()
+                                }),
                         )
                     }),
             )
@@ -598,7 +608,7 @@ impl ShelfWindow {
     fn expanded(&self, colors: Palette, cx: &Context<Self>) -> Div {
         let selected = self.shelf.selection_count();
         let count = self.shelf.items.len();
-        let batch = Batch::new(self.shelf.batch());
+        let batch = Batch::for_drag(&self.shelf);
         let available = batch.len();
         let modes = div()
             .flex()
@@ -734,7 +744,7 @@ impl ShelfWindow {
             } else if selected == 0 && available < count {
                 format!("{} ({available})", tr("drag-files"))
             } else if selected == 0 {
-                tr("drag-all")
+                format!("{} ({count})", tr("drag-all"))
             } else {
                 counted("drag-selected", available)
             });
@@ -1015,6 +1025,7 @@ impl Render for ShelfWindow {
                     }
                     match key.key.as_str() {
                         "v" => this.perform(ShelfAction::Paste, window, cx),
+                        "c" => this.perform(ShelfAction::Copy, window, cx),
                         "n" => cx.defer(open_shelf),
                         #[cfg(not(target_os = "macos"))]
                         "," => archive::ui::open_settings(cx),

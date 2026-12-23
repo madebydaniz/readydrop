@@ -20,13 +20,13 @@ terms = شرایط استفاده
 privacy = سیاست حریم خصوصی
 acknowledgements = سپاسگزاری
 
-drop-files = فایل‌ها را اینجا رها کنید
+drop-files = موارد را اینجا رها کنید
 close-shelf = بستن قفسه
 shelf-actions = گزینه‌های قفسه
 review = نمایش موارد
-paste = چسباندن فایل‌ها
+paste = چسباندن
 clear = خالی کردن قفسه
-drag-files = کشیدن فایل‌ها
+drag-files = کشیدن موارد
 folder = پوشه
 file = فایل
 
@@ -54,8 +54,8 @@ shelf-only = فقط برای این قفسه
 done = انجام شد
 
 ok = باشه
-clipboard-empty = در کلیپ‌بورد فایلی نیست
-copy-first = ابتدا فایل یا پوشه‌ای را کپی کنید.
+clipboard-empty = محتوای قابل استفاده در کلیپ‌بورد نیست
+copy-first = ابتدا فایل، متن، پیوند وب یا تصویر را کپی کنید.
 add-failed = بعضی موارد اضافه نشدند
 skipped = موارد خارج از دسترس یا پشتیبانی‌نشده: { $count }
 missing = این مورد دیگر در دسترس نیست

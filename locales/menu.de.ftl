@@ -1,7 +1,7 @@
 menu-mail = Mail
 menu-airdrop = AirDrop
-menu-copy = { $count } Dateien kopieren
-menu-copy-one = 1 Datei kopieren
+menu-copy = { $count } Objekte kopieren
+menu-copy-one = 1 Objekt kopieren
 menu-copy-to = Kopieren zu …
 menu-move-to = Bewegen zu …
 move = Bewegen

@@ -20,13 +20,13 @@ terms = Allgemeine Geschäftsbedingungen
 privacy = Datenschutzbestimmungen
 acknowledgements = Danksagungen
 
-drop-files = Dateien hier ablegen
+drop-files = Objekte hier ablegen
 close-shelf = Ablage schließen
 shelf-actions = Ablageaktionen
 review = Objekte anzeigen
-paste = Dateien einfügen
+paste = Einfügen
 clear = Ablage leeren
-drag-files = Dateien ziehen
+drag-files = Objekte ziehen
 folder = Ordner
 file = DATEI
 
@@ -54,8 +54,8 @@ shelf-only = Nur für diese Ablage
 done = Fertig
 
 ok = OK
-clipboard-empty = Keine Dateien in der Zwischenablage
-copy-first = Kopiere zuerst Dateien oder Ordner.
+clipboard-empty = Kein unterstützter Inhalt
+copy-first = Kopiere zuerst Dateien, Text, einen Weblink oder ein Bild.
 add-failed = Einige Objekte konnten nicht hinzugefügt werden
 skipped = Nicht verfügbar oder nicht unterstützt: { $count }
 missing = Datei nicht verfügbar

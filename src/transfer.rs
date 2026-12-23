@@ -34,6 +34,18 @@ pub(crate) use crate::platform::choose_folder;
 pub struct Batch(std::rc::Rc<Vec<crate::shelf::Source>>);
 
 impl Batch {
+    pub fn for_drag(shelf: &crate::shelf::Shelf) -> Self {
+        let selection = shelf.selection_count() > 0;
+        Self::new(
+            shelf
+                .items
+                .iter()
+                .filter(|i| if selection { i.selected } else { i.available() })
+                .map(|i| i.source())
+                .collect(),
+        )
+    }
+
     pub fn new(paths: Vec<crate::shelf::Source>) -> Self {
         Self(std::rc::Rc::new(paths))
     }
@@ -104,13 +116,24 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
                         let paths = batch.clone();
                         window.defer(cx, move |window, cx| {
                             cx.stop_active_drag(window);
-                            if let Some(paths) = paths.payload(window, cx)
-                                && let Err(error) = crate::platform::start_drag(&paths, window, cx)
+                            if let Some(files) = paths.payload(window, cx)
+                                && let Err(error) =
+                                    crate::platform::start_drag(&files, &paths.0, window, cx)
                             {
                                 super::warn(window, cx, "drag-failed", &error.to_string());
                             }
                         });
                     }
+                }
+                #[cfg(target_os = "macos")]
+                if batch.0.iter().any(|s| s.content.managed()) && !cx.is_test() {
+                    let sources = batch.clone();
+                    window.defer(cx, move |window, cx| {
+                        if let Err(e) = crate::macos::start_drag(&sources.0, window) {
+                            cx.stop_active_drag(window);
+                            super::warn(window, cx, "drag-failed", &e.to_string());
+                        }
+                    });
                 }
                 let preview = cx.new(|_| DragPreview {
                     paths: batch.clone(),
@@ -138,6 +161,10 @@ pub fn draggable(element: Stateful<Div>, batch: Batch) -> Stateful<Div> {
     source.external_drag_payload(|batch: &Batch, window, cx| {
         #[cfg(target_os = "linux")]
         if crate::platform::x11_drag(cx) {
+            return None;
+        }
+        #[cfg(target_os = "macos")]
+        if batch.0.iter().any(|s| s.content.managed()) && !cx.is_test() {
             return None;
         }
         batch
