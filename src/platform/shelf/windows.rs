@@ -6,12 +6,37 @@ use windows::Win32::{
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
     UI::{
         HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-        Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON},
+        Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
         WindowsAndMessaging::{
-            GetCursorPos, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+            GetCursorPos, GetSystemMetrics, GetWindowRect, SM_SWAPBUTTON, SWP_NOACTIVATE,
+            SWP_NOZORDER, SetWindowPos,
         },
     },
 };
+
+// GetAsyncKeyState reports physical buttons, even for a swapped primary.
+fn primary_down(swapped: bool, key_state: impl FnOnce(i32) -> i16) -> bool {
+    let key = if swapped { VK_RBUTTON } else { VK_LBUTTON };
+    key_state(key.0.into()) < 0
+}
+
+#[test]
+fn drag_follows_the_logical_primary_button() {
+    for swapped in [false, true] {
+        for (left, right) in [(false, false), (true, false), (false, true), (true, true)] {
+            let down = primary_down(swapped, |key| {
+                let held = if key == i32::from(VK_LBUTTON.0) {
+                    left
+                } else {
+                    assert_eq!(key, i32::from(VK_RBUTTON.0));
+                    right
+                };
+                if held { i16::MIN } else { 1 }
+            });
+            assert_eq!(down, if swapped { right } else { left });
+        }
+    }
+}
 
 fn rect(r: RECT) -> Rect {
     Rect {
@@ -60,7 +85,8 @@ impl Host {
     pub fn pointer(&self) -> Option<((f64, f64), bool)> {
         let mut p = POINT::default();
         unsafe { GetCursorPos(&mut p) }.ok()?;
-        let down = unsafe { GetAsyncKeyState(VK_LBUTTON.0.into()) } < 0;
+        let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+        let down = primary_down(swapped, |key| unsafe { GetAsyncKeyState(key) });
         Some(((p.x.into(), p.y.into()), down))
     }
     pub fn apply(&self, r: Rect, _alpha: f64) {
