@@ -5,7 +5,7 @@ const invalidUnicode = /[\u0000-\u0008\uFFFD\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{1
 function nativeWords(page) {
   const m = page.module, text = page.loadTextPage();
   const count = m._FPDFText_CountChars(text);
-  if (count < 0 || count > 100000) process.exit(21);
+  if (count < 0 || count > 100000) throw new PageError(21);
   const words = [];
   let word;
   for (let i = 0; i < count; i++) {
@@ -31,11 +31,11 @@ function nativeWords(page) {
 function geometry(page, width, height, native) {
   const m = page.module;
   const ptr = m._malloc(32);
-  if (!ptr) process.exit(21);
+  if (!ptr) throw new PageError(21);
   try {
     const viewport = [page.pageIdx, 0, 0, width, height, 0];
     const toPage = (x, y) => {
-      if (!m._FPDF_DeviceToPage(...viewport, x, y, ptr, ptr + 8)) process.exit(24);
+      if (!m._FPDF_DeviceToPage(...viewport, x, y, ptr, ptr + 8)) throw new PageError(24);
       return [m.HEAPF64[ptr / 8], m.HEAPF64[ptr / 8 + 1]];
     };
     const [ox, oy] = toPage(0, height);
@@ -49,25 +49,25 @@ function geometry(page, width, height, native) {
     const mask = new Uint8Array(width * height);
     const damaged = [];
     const device = (x, y) => {
-      if (!m._FPDF_PageToDevice(...viewport, x, y, ptr, ptr + 4)) process.exit(24);
+      if (!m._FPDF_PageToDevice(...viewport, x, y, ptr, ptr + 4)) throw new PageError(24);
       return [m.HEAP32[ptr / 4], m.HEAP32[ptr / 4 + 1]];
     };
     let budget = 8 * mask.length;
     for (const word of native.words) {
       for (let i = word.start; i < word.end; i++) {
         // Invisible OCR fonts can have zero ink bounds but a full selection box.
-        if (!m._FPDFText_GetLooseCharBox(native.text, i, ptr)) process.exit(24);
+        if (!m._FPDFText_GetLooseCharBox(native.text, i, ptr)) throw new PageError(24);
         const [l, t, r, b] = m.HEAPF32.slice(ptr / 4, ptr / 4 + 4);
         const [x0, y0] = device(l, b);
         const [x1, y1] = device(r, t);
         const left = Math.max(0, Math.min(x0, x1)), right = Math.min(width, Math.max(x0, x1));
         const top = Math.max(0, Math.min(y0, y1)), bottom = Math.min(height, Math.max(y0, y1));
         if (right <= left || bottom <= top) {
-          if (word.broken) process.exit(24);
+          if (word.broken) throw new PageError(24);
           continue;
         }
         budget -= (right - left) * (bottom - top);
-        if (budget < 0) process.exit(21);
+        if (budget < 0) throw new PageError(21);
         if (word.broken) {
           damaged.push({left, top, right, bottom});
         } else {
@@ -85,9 +85,9 @@ function placed(lines, view, width, height) {
   if (lines.some(row => row.line.trim() && !row.words.length)) return;
   let budget = 8 * width * height;
   const rows = lines.map(({words}) => words.map(({word, x, y, w, h}) => {
-    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) process.exit(24);
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) throw new PageError(24);
     budget -= w * h;
-    if (budget < 0) process.exit(21);
+    if (budget < 0) throw new PageError(21);
     let covered = 0;
     if (view.mask) {
       for (let j = y; j < y + h; j++) {
@@ -111,7 +111,7 @@ function placed(lines, view, width, height) {
         if (view.mask[y * width + x]) covered++;
       }
     }
-    if (covered < 0.05 * (right - left) * (bottom - top)) process.exit(24);
+    if (covered < 0.05 * (right - left) * (bottom - top)) throw new PageError(24);
   }
   return {matrix: view.matrix, rows};
 }

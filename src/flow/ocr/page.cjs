@@ -3,15 +3,22 @@ const fs = require('node:fs');
 const [langs, force, page, total, width, height, output] = process.argv.slice(1);
 const cap = 12_000_000;
 
+class PageError extends Error {
+  constructor(code) {
+    super();
+    this.code = code;
+  }
+}
+
 function finish(status, text = '', quality, placement) {
   text = text.replace(/\r\n?/g, '\n').trim();
-  if (Buffer.byteLength(text) > 512 * 1024) process.exit(21);
+  if (Buffer.byteLength(text) > 512 * 1024) throw new PageError(21);
   fs.writeFileSync(1, JSON.stringify({ status, text, quality, placement }));
 }
 
 async function recognize(data, w, h, view) {
   if (!data.some(x => x < 245)) {
-    if (view?.damaged?.length) process.exit(24);
+    if (view?.damaged?.length) throw new PageError(24);
     return finish('blank');
   }
   const core = await require('./tesseract-core-simd-lstm.cjs')();
@@ -20,16 +27,16 @@ async function recognize(data, w, h, view) {
     core.FS.writeFile('/' + file, fs.readFileSync(file));
   }
   const api = new core.TessBaseAPI();
-  if (api.Init('/', langs, 1) !== 0) process.exit(22);
+  if (api.Init('/', langs, 1) !== 0) throw new PageError(22);
   const buffer = core._malloc(data.length);
-  if (!buffer) process.exit(21);
+  if (!buffer) throw new PageError(21);
   core.HEAPU8.set(data, buffer);
   function read() {
     api.SetImage(buffer, w, h, 1, w);
     api.SetSourceResolution(300);
-    if (api.Recognize(null) !== 0) process.exit(23);
+    if (api.Recognize(null) !== 0) throw new PageError(23);
     const text = api.GetUTF8Text().trim();
-    if (Buffer.byteLength(text) > 512 * 1024) process.exit(21);
+    if (Buffer.byteLength(text) > 512 * 1024) throw new PageError(21);
     return text;
   }
   const text = read();
@@ -65,10 +72,10 @@ async function run() {
   if (+width) return recognize(data, +width, +height);
   const lib = await require('./pdfium.cjs').PDFiumLibrary.init();
   const doc = await lib.loadDocument(data);
-  if (doc.getPageCount() !== +total) process.exit(23);
+  if (doc.getPageCount() !== +total) throw new PageError(23);
   const p = doc.getPage(+page);
   try {
-    if (p.getObjectCount() > 20000) process.exit(21);
+    if (p.getObjectCount() > 20000) throw new PageError(21);
     const native = output === 'layer' && nativeWords(p);
     let text = '';
     if (force !== '1') {
@@ -78,9 +85,9 @@ async function run() {
     const { originalWidth: w, originalHeight: h } = p.getOriginalSize();
     const scale = Math.min(300 / 72, 6000 / Math.max(w, h), Math.sqrt(cap / (w * h)));
     if (!(w > 0 && h > 0 && scale > 0 && w * scale >= 1 && h * scale >= 1))
-      process.exit(21);
+      throw new PageError(21);
     const bitmap = await p.render({ scale, colorSpace: 'Gray', render: 'bitmap', transparent: false });
-    if (bitmap.width * bitmap.height !== bitmap.data.length) process.exit(23);
+    if (bitmap.width * bitmap.height !== bitmap.data.length) throw new PageError(23);
     const view = output === 'layer' && geometry(p, bitmap.width, bitmap.height, native);
     await recognize(bitmap.data, bitmap.width, bitmap.height, view);
   } finally {
@@ -89,4 +96,8 @@ async function run() {
     lib.destroy();
   }
 }
-run().catch(() => process.exit(23));
+run().catch(error => {
+  // Let V8 finish pending work. Forced shutdown can block a compiler thread
+  // waiting for collection while the main thread is joining it.
+  process.exitCode = error instanceof PageError ? error.code : 23;
+});
