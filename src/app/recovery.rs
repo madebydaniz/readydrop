@@ -117,7 +117,8 @@ pub fn install(cx: &mut App, file: PathBuf) {
 #[cfg(target_os = "macos")]
 pub fn refresh_language(cx: &mut App) {
     if cx.has_global::<Session>() {
-        for entry in &mut cx.global_mut::<Session>().store.entries {
+        let h = &mut cx.global_mut::<Session>().store;
+        for entry in h.entries.iter_mut().chain(h.open.values_mut()) {
             if entry.counted {
                 Arc::make_mut(entry).localize_count();
             }
@@ -133,6 +134,41 @@ pub fn file(cx: &App) -> Option<&std::path::Path> {
 pub fn entries(cx: &App) -> &[Arc<SavedShelf>] {
     cx.try_global::<Session>()
         .map_or(&[], |history| &history.store.entries)
+}
+
+pub fn recent(cx: &App) -> impl Iterator<Item = &Arc<SavedShelf>> {
+    entries(cx).iter().filter(|s| !s.settings.pinned)
+}
+
+pub fn pins(cx: &App) -> Vec<&SavedShelf> {
+    let Some(session) = cx.try_global::<Session>() else {
+        return Vec::new();
+    };
+    let store = &session.store;
+    let mut pins: Vec<_> = store
+        .open
+        .values()
+        .chain(&store.entries)
+        .filter(|s| s.settings.pinned)
+        .map(Arc::as_ref)
+        .collect();
+    pins.sort_by_key(|s| s.id);
+    pins
+}
+
+pub fn open_pin(id: uuid::Uuid, cx: &mut App) {
+    let Some(session) = cx.try_global::<Session>() else {
+        return;
+    };
+    let store = &session.store;
+    if let Some(saved) = store
+        .open
+        .get(&id)
+        .or_else(|| store.entries.iter().find(|s| s.id == id))
+        && saved.settings.pinned
+    {
+        present(saved.clone(), None, cx);
+    }
 }
 
 fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
@@ -152,8 +188,14 @@ fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
         })
         .detach();
     }
+    refresh_menu(cx);
+}
+
+fn refresh_menu(cx: &mut App) {
     #[cfg(target_os = "macos")]
     super::commands::refresh_history(cx);
+    #[cfg(not(target_os = "macos"))]
+    cx.refresh_windows();
 }
 
 pub fn recover(cx: &mut App) -> bool {
@@ -191,7 +233,7 @@ pub fn checkpoint(view: &ShelfWindow, cx: &mut App) {
         return;
     };
     let history = &history.store;
-    if view.shelf.items.is_empty() {
+    if view.shelf.items.is_empty() && !view.settings.pinned {
         if history.open.contains_key(&view.history_id)
             || history.entries.iter().any(|e| e.id == view.history_id)
         {
@@ -214,11 +256,22 @@ pub(crate) fn snapshot(
     cx: &mut App,
 ) -> Option<gpui::Task<io::Result<SaveOutcome>>> {
     let history = cx.global_mut::<Session>();
-    if history.quitting || history.store.file.is_none() || view.shelf.items.is_empty() {
+    if history.quitting
+        || history.store.file.is_none()
+        || (view.shelf.items.is_empty() && !view.settings.pinned)
+    {
         return None;
     }
     let history = &mut history.store;
+    let id = view.history_id;
+    let refresh = history.open.get(&id).map_or(view.settings.pinned, |old| {
+        old.settings.pinned != view.settings.pinned
+            || (old.settings.pinned && old.title != view.title)
+    });
     let snapshot = history.checkpoint(SavedShelf::capture(view));
+    if refresh {
+        refresh_menu(cx);
+    }
     Some(cx.background_spawn(async move { snapshot.save() }))
 }
 
@@ -234,8 +287,17 @@ pub fn closed(view: &mut ShelfWindow, cx: &mut App) {
 
 pub fn clear(cx: &mut App) {
     #[cfg(target_os = "macos")]
-    cx.global_mut::<Session>().pending.clear();
-    update(cx, |history| history.entries.clear());
+    {
+        let session = cx.global_mut::<Session>();
+        session.pending.retain(|id, _| {
+            session
+                .store
+                .entries
+                .iter()
+                .any(|e| e.settings.pinned && e.id == *id)
+        });
+    }
+    update(cx, |history| history.entries.retain(|s| s.settings.pinned));
 }
 
 #[cfg(test)]
@@ -250,7 +312,7 @@ pub(crate) fn supersede_next_snapshot(cx: &App) {
 }
 
 pub fn reopen(index: usize, cx: &mut App) {
-    let Some(saved) = entries(cx).get(index) else {
+    let Some(saved) = recent(cx).nth(index) else {
         return;
     };
     present(saved.clone(), None, cx);
@@ -267,6 +329,7 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
                 if let Some(files) = files {
                     view.collect(files.paths(), window, cx);
                 }
+                view.reveal_docked(cx);
                 window.activate_window();
             });
             return;
@@ -298,7 +361,7 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
             }) else {
                 return;
             };
-            if saved.paths.is_empty() && incoming.is_empty() {
+            if !saved.settings.pinned && saved.paths.is_empty() && incoming.is_empty() {
                 crate::macos::activation::show_alert(
                     "restore-failed",
                     &crate::i18n::tr("restore-missing"),

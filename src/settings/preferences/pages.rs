@@ -256,7 +256,7 @@ impl Preferences {
 
     pub(super) fn data(dark: bool, cx: &Context<Self>) -> Div {
         let file = recovery::file(cx);
-        let count = recovery::entries(cx).len();
+        let count = recovery::recent(cx).count();
         let size = file
             .and_then(|path| path.metadata().ok())
             .map(|m| file_size(m.len()))

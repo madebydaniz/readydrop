@@ -303,6 +303,7 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
         fixed_items,
         about,
         history_target,
+        pin_target: Default::default(),
     });
     cx.on_app_quit(move |_| {
         let _keep_alive = &target;
@@ -317,10 +318,11 @@ struct StatusMenu {
     menu: Retained<NSMenu>,
     about: Retained<NSMenuItem>,
     history_target: Retained<ReadyDropMenuTarget>,
+    pin_target: std::cell::RefCell<Option<Retained<ReadyDropMenuTarget>>>,
 }
 impl Global for StatusMenu {}
 
-// New Shelf, clipboard and the open pins precede the separator. Quit always comes last.
+// New Shelf, clipboard and the saved pins precede the separator. Quit always comes last.
 fn pin_end(menu: &NSMenu) -> usize {
     menu.itemArray()
         .iter()
@@ -413,23 +415,66 @@ pub fn refresh_shortcuts(cx: &App) {
 
 pub(crate) fn refresh_history<'a>(
     cx: &App,
-    entries: impl ExactSizeIterator<Item = (&'a str, u64)>,
+    entries: impl Iterator<Item = (&'a str, u64)>,
     recent: usize,
+    pins: Vec<&crate::history::SavedShelf>,
+    select: fn(uuid::Uuid, &mut App),
 ) {
     let Some(status) = cx.try_global::<StatusMenu>() else {
         return;
     };
     let menu = &status.menu;
+    let mtm = menu.mtm();
+    for _ in 2..pin_end(menu) {
+        menu.removeItemAtIndex(2);
+    }
+    status.pin_target.take();
+    if !pins.is_empty() {
+        let ids: Vec<_> = pins.iter().map(|p| p.id).collect();
+        let app = cx.to_async();
+        let target = menu_target(mtm, move |index| {
+            let Some(&id) = ids.get(index) else { return };
+            app.spawn(async move |cx| cx.update(|cx| select(id, cx)))
+                .detach();
+        });
+        let title = NSString::from_str(&tr("pinned-shelves"));
+        let header = if objc2::available!(macos = 14.0) {
+            NSMenuItem::sectionHeaderWithTitle(&title, mtm)
+        } else {
+            let item = NSMenuItem::new(mtm);
+            item.setTitle(&title);
+            item
+        };
+        menu.insertItem_atIndex(&header, 2);
+        for (index, pin) in pins.into_iter().enumerate() {
+            let item = menu_item(ns_string!(""), &target);
+            item.setTag(index as isize);
+            set_menu_image(&item, menu_symbol("pin").as_deref());
+            let state = tr(if pin.open { "pin-open" } else { "pin-closed" });
+            if objc2::available!(macos = 14.0) {
+                set_shelf_title(&item, &pin.title);
+                item.setSubtitle(Some(&NSString::from_str(&state)));
+            } else {
+                item.setTitle(&NSString::from_str(&format!(
+                    "{} · {state}",
+                    shelf_menu_label(&pin.title)
+                )));
+            }
+            menu.insertItem_atIndex(&item, index as isize + 3);
+        }
+        status.pin_target.replace(Some(target));
+    }
+    assign_shortcuts(menu);
     let bindings = cx
         .global::<crate::settings::activation::Activation>()
         .shortcuts
         .0;
-    let mtm = menu.mtm();
     let start = pin_end(menu) as isize + 1;
     for _ in start..menu.indexOfItem(&status.about) {
         menu.removeItemAtIndex(start);
     }
-    if entries.len() == 0 {
+    let mut entries = entries.peekable();
+    if entries.peek().is_none() {
         return;
     }
     let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(&status.about));
@@ -495,14 +540,17 @@ fn status_key(index: usize, count: usize) -> &'static str {
 fn assign_shortcuts(menu: &NSMenu) {
     let items = menu.itemArray();
     let end = pin_end(menu);
+    let heading = usize::from(end > 2);
     for (i, item) in items
         .iter()
         .take(end)
+        .enumerate()
+        .filter_map(|(i, item)| (i != 2 || heading == 0).then_some(item))
         .chain(items.iter().last())
         .enumerate()
         .skip(2)
     {
-        item.setKeyEquivalent(&NSString::from_str(status_key(i, end + 1)));
+        item.setKeyEquivalent(&NSString::from_str(status_key(i, end + 1 - heading)));
         item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
     }
 }
@@ -526,54 +574,6 @@ pub fn dispatch_shortcut(key: &str, cx: &App) -> bool {
         return true;
     }
     false
-}
-
-pub struct Pin {
-    menu: Retained<NSMenu>,
-    item: Retained<NSMenuItem>,
-    _target: Retained<ReadyDropMenuTarget>,
-}
-
-impl Drop for Pin {
-    fn drop(&mut self) {
-        self.menu.removeItem(&self.item);
-        assign_shortcuts(&self.menu);
-    }
-}
-
-pub fn sync_pin(pin: &mut Option<Pin>, pinned: bool, title: &str, window: &Window, cx: &App) {
-    if !pinned {
-        *pin = None;
-        return;
-    }
-    let Some(status) = cx.try_global::<StatusMenu>() else {
-        return;
-    };
-    if let Some(pin) = pin {
-        set_shelf_title(&pin.item, title);
-        return;
-    }
-    let mtm = status.menu.mtm();
-    let app = window.to_async(cx);
-    let select = move |_: usize| {
-        app.spawn(async move |cx| {
-            let _ = cx.update(|window, _| window.activate_window());
-        })
-        .detach();
-    };
-    let target = menu_target(mtm, select);
-    let item = menu_item(ns_string!(""), &target);
-    set_shelf_title(&item, title);
-    set_menu_image(&item, menu_symbol("pin").as_deref());
-    status
-        .menu
-        .insertItem_atIndex(&item, pin_end(&status.menu) as isize);
-    assign_shortcuts(&status.menu);
-    *pin = Some(Pin {
-        menu: status.menu.clone(),
-        item,
-        _target: target,
-    });
 }
 
 pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(

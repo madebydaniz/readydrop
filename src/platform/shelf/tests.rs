@@ -243,3 +243,42 @@ fn docked_shelf_reveals_same_view_name_files_and_selection(cx: &mut gpui::TestAp
         assert_eq!(v.shelf.items[0].path, path.path());
     });
 }
+
+#[gpui::test]
+fn pin_and_unpin_are_independent_of_docking_and_space_policy(cx: &mut gpui::TestAppContext) {
+    use crate::app::recovery;
+    let profile = tempfile::tempdir().unwrap();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    cx.update(|c| recovery::install(c, profile.path().join("history.json")));
+    let (view, panel) = cx.add_window_view(crate::ShelfWindow::new);
+    let a = screen(2.);
+    let body = Rect {
+        x: -200.,
+        y: 250.,
+        w: 198.,
+        h: 207.,
+    };
+    let size = (198., 207.);
+    panel.update(|w, c| {
+        view.update(c, |v, c| {
+            v.collect(&[file.path().to_owned()], w, c);
+            let id = v.history_id;
+            let old = v.settings.clone();
+            let handle = v.dock.place(Placement::Dock, a, body, size);
+            let mut pinned = old.clone();
+            pinned.pinned = true;
+            v.apply_settings(pinned, w, c);
+            assert_eq!(v.dock.edge(), Some(Edge::Right));
+            assert_eq!(recovery::pins(c)[0].id, id);
+            v.dock.place(Placement::Reveal, a, handle, size);
+            assert!(v.settings.pinned);
+            v.dock.place(Placement::Dock, a, body, size);
+            v.apply_settings(old.clone(), w, c);
+            assert!(recovery::pins(c).is_empty());
+            assert!(v.settings == old);
+            assert_eq!(v.dock.edge(), Some(Edge::Right));
+            assert_eq!(v.history_id, id);
+        })
+    });
+    assert!(file.path().exists());
+}

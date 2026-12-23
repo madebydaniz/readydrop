@@ -62,3 +62,6 @@ rename-duplicate = Multiple files would have the same name.
 rename-folders = Folders requiring write access · { $count }
 rename-access = Allow access…
 rename-wrong-folder = Choose the folder shown above.
+pinned-shelves = Pinned Shelves
+pin-open = Open
+pin-closed = Closed

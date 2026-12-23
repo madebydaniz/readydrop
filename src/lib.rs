@@ -28,7 +28,7 @@ use shelf::{
     Shelf, Sort,
     window::{MissingTooltip, ShelfWindow, panel_size},
 };
-use ui::{BLUE, INK, MUTED, PIN, icon, info_button, motion, target, warn};
+use ui::{BLUE, INK, MUTED, icon, info_button, motion, target, warn};
 
 #[cfg(any(target_os = "macos", test))]
 use shelf::window::ShelfAction;

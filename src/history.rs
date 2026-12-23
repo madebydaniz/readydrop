@@ -63,7 +63,13 @@ impl SavedShelf {
         let mut references = std::mem::take(&mut self.references).into_iter();
         for (index, path) in paths.into_iter().enumerate() {
             let reference = references.next().unwrap_or_default();
-            if let Some(path) = reference.locate(path).filter(|p| seen.insert(p.clone())) {
+            // Preserve a pin's offline references without discarding other resolved moves.
+            let fallback = self.settings.pinned.then(|| path.clone());
+            if let Some(path) = reference
+                .locate(path)
+                .or(fallback)
+                .filter(|p| seen.insert(p.clone()))
+            {
                 if folders.contains(&index) {
                     self.folders.push(self.paths.len());
                 }
@@ -102,6 +108,9 @@ impl History {
     }
 
     pub(crate) fn checkpoint(&mut self, mut shelf: SavedShelf) -> Self {
+        // A live pin and its closed bookmark share exactly one identity.
+        self.entries
+            .retain(|old| old.id != shelf.id || (!old.settings.pinned && !shelf.settings.pinned));
         shelf.open = true;
         self.open.insert(shelf.id, Arc::new(shelf));
         self.next_snapshot()
@@ -128,7 +137,9 @@ impl History {
                 migrate = true;
                 continue;
             };
-            if entry.paths.is_empty() || entry.paths.iter().any(|p| !p.is_absolute()) {
+            if (entry.paths.is_empty() && !entry.settings.pinned)
+                || entry.paths.iter().any(|p| !p.is_absolute())
+            {
                 migrate = true;
                 continue;
             }
@@ -151,15 +162,16 @@ impl History {
             }
             if entry.open {
                 history.open.insert(entry.id, Arc::new(entry));
-            } else if history.entries.len() < LIMIT {
-                history.entries.push(Arc::new(entry));
             } else {
-                migrate = true;
+                history.entries.push(Arc::new(entry));
             }
         }
         history
             .entries
             .retain(|entry| !history.open.contains_key(&entry.id));
+        let count = history.entries.len();
+        history.trim_recent();
+        migrate |= count != history.entries.len();
         if migrate {
             let backup = file.with_file_name(format!("history-{}.backup.json", Uuid::new_v4()));
             let mut temp =
@@ -207,7 +219,7 @@ impl History {
     }
 
     pub(crate) fn finish(&mut self, shelf: SavedShelf) {
-        if shelf.paths.is_empty() {
+        if shelf.paths.is_empty() && !shelf.settings.pinned {
             self.open.remove(&shelf.id);
             self.entries.retain(|old| old.id != shelf.id);
         } else {
@@ -219,7 +231,15 @@ impl History {
         self.open.remove(&shelf.id);
         self.entries.retain(|old| old.id != shelf.id);
         self.entries.insert(0, Arc::new(shelf));
-        self.entries.truncate(LIMIT);
+        self.trim_recent();
+    }
+
+    fn trim_recent(&mut self) {
+        let mut recent = 0;
+        self.entries.retain(|entry| {
+            recent += usize::from(!entry.settings.pinned);
+            entry.settings.pinned || recent <= LIMIT
+        });
     }
 }
 

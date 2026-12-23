@@ -9,7 +9,7 @@ pub(crate) mod preferences;
 use crate::{
     BLUE, INK, MUTED, ShelfWindow,
     i18n::{self, tr},
-    icon, motion, target,
+    motion, target,
     ui::components::input::{Editor, FieldKey, Fields, TextForm},
 };
 use gpui::{AnimationExt, App, Context, MouseButton, Window, div, prelude::*, px, rgb, rgba};
@@ -49,39 +49,6 @@ pub(super) fn smart_names(_cx: &App) -> bool {
 }
 
 impl ShelfWindow {
-    pub(super) fn pinned_shelves(&self, cx: &Context<Self>) -> Vec<impl IntoElement> {
-        cx.windows()
-            .into_iter()
-            .filter_map(|handle| {
-                let other = handle.downcast::<Self>()?.read(cx).ok()?;
-                if !other.settings.pinned {
-                    return None;
-                }
-                let title = other.title.clone();
-                Some((handle, title))
-            })
-            .enumerate()
-            .map(|(index, (handle, title))| {
-                target(("pin", index))
-                    .cursor_pointer()
-                    .flex()
-                    .gap_1()
-                    .items_center()
-                    .h(px(30.))
-                    .px_2()
-                    .rounded(px(8.))
-                    .hover(|s| s.bg(rgba(0x00000012)))
-                    .child(icon(crate::PIN, 14., MUTED))
-                    .child(div().min_w_0().truncate().child(title))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.popup = None;
-                        let _ = handle.update(cx, |_, window, _| window.activate_window());
-                        cx.notify();
-                    }))
-            })
-            .collect()
-    }
-
     pub(crate) fn dismiss_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editor.take().is_some() {
             window.focus(&self.focus, cx);
@@ -112,14 +79,6 @@ impl ShelfWindow {
 
     pub(super) fn sync_title(&mut self, window: &mut Window, _cx: &App) {
         window.set_window_title(&self.title);
-        #[cfg(target_os = "macos")]
-        crate::macos::menu::sync_pin(
-            &mut self.pin,
-            self.settings.pinned,
-            &self.title,
-            window,
-            _cx,
-        );
     }
 
     pub(crate) fn apply_settings(
@@ -158,11 +117,15 @@ impl ShelfWindow {
             }
         }
         let renamed = self.settings.name != settings.name;
+        let pin_changed = self.settings.pinned != settings.pinned;
         self.settings = settings;
         if renamed {
             self.refresh_title(window, cx);
         } else {
             self.sync_title(window, cx);
+        }
+        if pin_changed {
+            crate::app::recovery::checkpoint(self, cx);
         }
         cx.notify();
     }

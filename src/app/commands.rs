@@ -42,10 +42,14 @@ fn dispatch(action: StatusAction, cx: &mut App) {
 }
 
 pub(super) fn refresh_history(cx: &App) {
-    let entries = recovery::entries(cx)
-        .iter()
-        .map(|s| (s.title.as_str(), s.closed_at));
-    menu::refresh_history(cx, entries, recovery::RECENT);
+    let entries = recovery::recent(cx).map(|s| (s.title.as_str(), s.closed_at));
+    menu::refresh_history(
+        cx,
+        entries,
+        recovery::RECENT,
+        recovery::pins(cx),
+        recovery::open_pin,
+    );
 }
 
 pub(crate) fn refresh_language(cx: &mut App) {

@@ -67,8 +67,6 @@ pub(crate) struct ShelfWindow {
     pub(crate) overrides: crate::settings::interaction::Overrides,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
-    #[cfg(target_os = "macos")]
-    pub(crate) pin: Option<macos::menu::Pin>,
     pub(crate) expanded: bool,
     pub(crate) grid: bool,
     pub(crate) popup: Option<(ShelfMenu, Bounds<Pixels>)>,
@@ -137,8 +135,6 @@ impl ShelfWindow {
             overrides: Default::default(),
             #[cfg(target_os = "macos")]
             options: None,
-            #[cfg(target_os = "macos")]
-            pin: None,
             expanded: false,
             grid: false,
             popup: None,
@@ -159,6 +155,15 @@ impl ShelfWindow {
             ),
             dock,
             requested: panel_size(false),
+        }
+    }
+
+    pub(crate) fn reveal_docked(&mut self, cx: &mut Context<Self>) {
+        if self.dock.edge().is_some()
+            && let Some(motion) = &mut self.motion
+        {
+            motion.place(crate::platform::shelf::Placement::Reveal, cx);
+            cx.notify();
         }
     }
 
