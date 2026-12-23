@@ -15,7 +15,6 @@ pub(crate) const RECENT: usize = 3;
 struct Session {
     store: History,
     quitting: bool,
-    #[cfg(target_os = "macos")]
     pending: std::collections::HashMap<uuid::Uuid, Vec<PathBuf>>,
 }
 impl Global for Session {}
@@ -208,7 +207,11 @@ pub fn recover(cx: &mut App) -> bool {
         .collect();
     let recovered = !shelves.is_empty();
     for saved in shelves {
-        crate::open_window(cx, Some((*saved).clone()), None, false);
+        cx.global_mut::<Session>()
+            .pending
+            .entry(saved.id)
+            .or_default();
+        launch((*saved).clone(), cx);
     }
     recovered
 }
@@ -286,17 +289,15 @@ pub fn closed(view: &mut ShelfWindow, cx: &mut App) {
 }
 
 pub fn clear(cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    {
-        let session = cx.global_mut::<Session>();
-        session.pending.retain(|id, _| {
-            session
+    let session = cx.global_mut::<Session>();
+    session.pending.retain(|id, _| {
+        session.store.open.contains_key(id)
+            || session
                 .store
                 .entries
                 .iter()
                 .any(|e| e.settings.pinned && e.id == *id)
-        });
-    }
+    });
     update(cx, |history| history.entries.retain(|s| s.settings.pinned));
 }
 
@@ -335,33 +336,40 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
             return;
         }
     }
+    use std::collections::hash_map::Entry;
+    let id = saved.id;
+    let incoming = files.map(|f| f.paths().to_vec()).unwrap_or_default();
+    match cx.global_mut::<Session>().pending.entry(id) {
+        Entry::Occupied(mut job) => {
+            job.get_mut().extend(incoming);
+            return;
+        }
+        Entry::Vacant(slot) => {
+            slot.insert(incoming);
+        }
+    }
     #[cfg(not(target_os = "macos"))]
-    crate::open_window(cx, Some((*saved).clone()), files, false);
+    launch((*saved).clone(), cx);
 
     #[cfg(target_os = "macos")]
     {
-        use std::collections::hash_map::Entry;
-        let id = saved.id;
-        let incoming = files.map(|f| f.paths().to_vec()).unwrap_or_default();
-        match cx.global_mut::<Session>().pending.entry(id) {
-            Entry::Occupied(mut job) => {
-                job.get_mut().extend(incoming);
-                return;
-            }
-            Entry::Vacant(slot) => {
-                slot.insert(incoming);
-            }
-        }
         let lookup = cx.background_spawn(async move { (*saved).clone().locate_files() });
         cx.spawn(async move |cx| {
             let saved = lookup.await;
-            let Some(incoming) = cx.update(|cx| {
+            let missing = cx.update(|cx| {
                 let history = cx.global_mut::<Session>();
-                history.pending.remove(&id).filter(|_| !history.quitting)
-            }) else {
-                return;
-            };
-            if !saved.settings.pinned && saved.paths.is_empty() && incoming.is_empty() {
+                let incoming = history.pending.get(&id)?;
+                if history.quitting {
+                    return None;
+                }
+                if !saved.settings.pinned && saved.paths.is_empty() && incoming.is_empty() {
+                    history.pending.remove(&id);
+                    return Some(true);
+                }
+                launch(saved, cx);
+                Some(false)
+            });
+            if missing == Some(true) {
                 crate::macos::activation::show_alert(
                     "restore-failed",
                     &crate::i18n::tr("restore-missing"),
@@ -369,14 +377,35 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
                 cx.update(|cx| {
                     update(cx, |history| history.entries.retain(|entry| entry.id != id));
                 });
-                return;
             }
-            let files =
-                (!incoming.is_empty()).then(|| gpui::ExternalPaths(incoming.into_iter().collect()));
-            cx.update(|cx| crate::open_window(cx, Some(saved), files, false));
         })
         .detach();
     }
+}
+
+// GPUI registers the window asynchronously. Keep the reservation through
+// registration, including the gap after native file resolution has finished.
+fn launch(saved: SavedShelf, cx: &mut App) {
+    let id = saved.id;
+    let task = super::build_window(cx, Some(saved), None, false, None);
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| {
+            let session = cx.global_mut::<Session>();
+            let paths = session.pending.remove(&id).unwrap_or_default();
+            if session.quitting {
+                return;
+            }
+            match result {
+                Ok(window) if !paths.is_empty() => {
+                    let _ = window.update(cx, |view, w, cx| view.collect(&paths, w, cx));
+                }
+                Err(error) => report(cx, io::Error::other(error)),
+                _ => {}
+            }
+        });
+    })
+    .detach();
 }
 
 #[cfg(test)]

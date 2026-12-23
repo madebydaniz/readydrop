@@ -37,11 +37,11 @@ pub(crate) fn open_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
 ) {
-    build_window(cx, saved, files, during_drag, None)
+    build_window(cx, saved, files, during_drag, None).detach_and_log_err(cx);
 }
 
 pub(crate) fn open_results(cx: &mut App, id: uuid::Uuid, paths: Vec<std::path::PathBuf>) {
-    build_window(cx, None, None, false, Some((id, paths)))
+    build_window(cx, None, None, false, Some((id, paths))).detach_and_log_err(cx);
 }
 
 fn build_window(
@@ -50,7 +50,7 @@ fn build_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
     results: Option<(uuid::Uuid, Vec<std::path::PathBuf>)>,
-) {
+) -> gpui::Task<gpui::Result<gpui::WindowHandle<ShelfWindow>>> {
     let size = panel_size(false);
     let count = cx
         .windows()
@@ -120,7 +120,6 @@ fn build_window(
             view
         })
     })
-    .detach_and_log_err(cx);
 }
 
 pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {

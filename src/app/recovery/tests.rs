@@ -665,3 +665,31 @@ fn closed_pin_is_outside_recent_limit_even_after_reload_and_clear(cx: &mut TestA
     assert_eq!(history.entries.len(), 1);
     assert_eq!(history.entries[0].id, id);
 }
+
+#[gpui::test]
+fn pin_during_gpui_window_creation_reuses_the_reserved_id(cx: &mut TestAppContext) {
+    let (_dir, _db, files) = setup(cx);
+    let id = pin_view(cx, &files[..1]);
+    close_first(cx);
+    cx.update(|c| {
+        let saved = entries(c)[0].clone();
+        c.global_mut::<Session>().pending.insert(id, Vec::new());
+        launch((*saved).clone(), c);
+        assert!(c.windows().is_empty());
+        open_pin(id, c);
+        present(
+            saved,
+            Some(gpui::ExternalPaths(files[1..].iter().cloned().collect())),
+            c,
+        );
+    });
+    cx.run_until_parked();
+    cx.update(|c| {
+        assert!(c.global::<Session>().pending.is_empty());
+        assert_eq!(c.windows().len(), 1);
+        let win = c.windows()[0].downcast::<ShelfWindow>().unwrap();
+        let v = win.read(c).unwrap();
+        assert_eq!(v.history_id, id);
+        assert_eq!(v.shelf.batch_paths(), files.map(|p| (p, false)));
+    });
+}
