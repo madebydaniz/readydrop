@@ -25,7 +25,7 @@ fn rect(r: RECT) -> Rect {
 pub(super) struct Host(HWND);
 impl Host {
     pub fn new(w: &Window) -> Option<Self> {
-        let RawWindowHandle::Win32(h) = w.window_handle().ok()?.as_raw() else {
+        let RawWindowHandle::Win32(h) = HasWindowHandle::window_handle(w).ok()?.as_raw() else {
             return None;
         };
         Some(Self(HWND(h.hwnd.get() as *mut _)))

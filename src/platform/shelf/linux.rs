@@ -22,7 +22,7 @@ pub(super) struct Host {
 impl Host {
     pub fn new(w: &Window) -> Option<Self> {
         // Wayland deliberately delegates positioning to the compositor.
-        let RawWindowHandle::Xcb(h) = w.window_handle().ok()?.as_raw() else {
+        let RawWindowHandle::Xcb(h) = HasWindowHandle::window_handle(w).ok()?.as_raw() else {
             return None;
         };
         let id = h.window.get();
