@@ -1,8 +1,11 @@
+#[path = "clock.rs"]
+mod clock;
 use super::{Area, Rect};
 use crate::{
     macos::{self, interaction},
     settings::interaction::BorderClick,
 };
+use clock::FrameClock;
 use gpui::{App, Window, WindowId};
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -113,6 +116,14 @@ impl Host {
             inset,
             screen.backingScaleFactor(),
         ))
+    }
+    pub fn frame_clock(&self, activity: super::Activity) -> Option<FrameClock> {
+        match activity {
+            super::Activity::Resize(t) if !t.opening && !t.reduced && t.from != t.to => {
+                FrameClock::new(&self.panel)
+            }
+            _ => None,
+        }
     }
     pub fn begin_drag(&self, window: &Window) {
         self.panel.setAlphaValue(1.);

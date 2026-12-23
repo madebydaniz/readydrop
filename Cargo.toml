@@ -54,8 +54,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-image", "objc2-quartz-core",
 ] }
 objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIImage", "objc2-core-graphics", "objc2-core-foundation"] }
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CATransaction"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSError", "FoundationErrors", "NSFileManager", "NSFormatter", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSString", "NSValue", "NSURL", "NSUserDefaults"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CADisplayLink", "CATransaction", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSError", "FoundationErrors", "NSFileManager", "NSFormatter", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSRunLoop", "NSString", "NSValue", "NSURL", "NSUserDefaults"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }

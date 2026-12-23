@@ -56,6 +56,7 @@ struct Transition {
     opening: bool,
     reduced: bool,
     fade_previous: bool,
+    progress: f32,
 }
 impl Transition {
     fn new(from: Rect, to: Rect, opening: bool, reduced: bool) -> Self {
@@ -66,10 +67,17 @@ impl Transition {
             reduced,
             start: Instant::now(),
             fade_previous: false,
+            progress: 0.,
         }
     }
     fn sample(self, area: Area, elapsed: f64) -> (Rect, f64, f64) {
-        let duration = if self.opening { 0.32 } else { 0.19 };
+        let duration = if self.opening {
+            0.32
+        } else if cfg!(target_os = "macos") {
+            0.27
+        } else {
+            0.19
+        };
         let t = if self.reduced || self.from == self.to {
             1.
         } else {
@@ -201,7 +209,7 @@ impl Motion {
             && t.from != t.to
         {
             window.request_animation_frame();
-            let p = (t.start.elapsed().as_secs_f32() / 0.19).min(1.);
+            let p = t.progress;
             return Some(1. - p * p * (3. - 2. * p));
         }
         None
@@ -216,6 +224,8 @@ impl Motion {
         self.task = Some(cx.spawn(async move |cx| {
             #[cfg(target_os = "macos")]
             let mut settled_area = None;
+            #[cfg(target_os = "macos")]
+            let mut clock = host.frame_clock(next);
             loop {
                 let Some((r, area)) = host.current() else {
                     cx.background_executor()
@@ -233,10 +243,16 @@ impl Motion {
                     #[cfg(target_os = "macos")]
                     Activity::Idle if settled_area == Some(area) => (r, 1.),
                     Activity::Idle => (area.target(r, requested.get()), 1.),
-                    Activity::Resize(t) => {
-                        let (frame, alpha, p) = t.sample(area, t.start.elapsed().as_secs_f64());
+                    Activity::Resize(mut t) => {
+                        let elapsed = t.start.elapsed().as_secs_f64();
+                        #[cfg(target_os = "macos")]
+                        let elapsed = clock.as_ref().map_or(elapsed, |c| c.elapsed());
+                        let (frame, alpha, p) = t.sample(area, elapsed);
                         if p >= 1. {
                             state.set(Activity::Idle);
+                        } else {
+                            t.progress = p as f32;
+                            state.set(Activity::Resize(t));
                         }
                         (frame, alpha)
                     }
@@ -252,12 +268,14 @@ impl Motion {
                             let from = area.fit(r);
                             let to = cx
                                 .update(|cx| host.destination(drag, r, area, requested.get(), cx));
-                            state.set(Activity::Resize(Transition::new(
+                            let resize = Activity::Resize(Transition::new(
                                 from,
                                 to,
                                 false,
                                 cx.update(|cx| cx.reduce_motion()),
-                            )));
+                            ));
+                            clock = host.frame_clock(resize);
+                            state.set(resize);
                         }
                         continue;
                     }
@@ -294,6 +312,16 @@ impl Motion {
                 }
                 if r != frame || (cfg!(target_os = "macos") && active) {
                     host.apply(frame, alpha);
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    if !idle
+                        && let Some(link) = &mut clock
+                        && link.tick(cx.background_executor()).await
+                    {
+                        continue;
+                    }
+                    clock = None;
                 }
                 let wait = if idle { 600 } else { 8 };
                 cx.background_executor()
