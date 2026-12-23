@@ -1,6 +1,8 @@
 use crate::ui::{LEFT, MUTED, PANEL, RIGHT, icon};
 use gpui::{App, MouseButton, MouseDownEvent, Window, div, prelude::*, px, rgb, rgba};
 
+pub(crate) const RADIUS: f32 = 14.;
+
 pub(crate) enum Direction {
     Left,
     Right,
@@ -20,15 +22,21 @@ pub(crate) fn handle(
         Direction::Up => "m6 15 6-6 6 6",
         Direction::Down => "m6 9 6 6 6-6",
     };
-    div()
-        .id("edge-handle")
+    let surface = div().id("edge-handle");
+    let radius = px(RADIUS);
+    let surface = match direction {
+        Direction::Left => surface.rounded_l(radius),
+        Direction::Right => surface.rounded_r(radius),
+        Direction::Up => surface.rounded_t(radius),
+        Direction::Down => surface.rounded_b(radius),
+    };
+    surface
         .aria_label(title)
         .cursor_pointer()
         .size_full()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(14.))
         .border_1()
         .border_color(rgba(0x0000002a))
         .bg(rgba(PANEL))

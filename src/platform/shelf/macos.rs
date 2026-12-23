@@ -1,6 +1,6 @@
 #[path = "clock.rs"]
 mod clock;
-use super::{Area, Rect};
+use super::{Area, Edge, Rect};
 use crate::macos::{self, interaction};
 use clock::FrameClock;
 use gpui::{App, Window, WindowId};
@@ -9,6 +9,7 @@ use objc2_app_kit::{
     NSEvent, NSEventModifierFlags, NSScreen, NSViewLayerContentsPlacement, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+use objc2_quartz_core::CACornerMask;
 use std::time::{Duration, Instant};
 
 fn rect(r: NSRect) -> Rect {
@@ -71,7 +72,35 @@ impl Drag {
     }
 }
 
+fn rounded_corners(edge: Option<Edge>, flipped: bool) -> CACornerMask {
+    use CACornerMask as Mask;
+    let left = Mask::LayerMinXMaxYCorner | Mask::LayerMinXMinYCorner;
+    let right = Mask::LayerMaxXMaxYCorner | Mask::LayerMaxXMinYCorner;
+    let min_y = Mask::LayerMinXMinYCorner | Mask::LayerMaxXMinYCorner;
+    let max_y = Mask::LayerMinXMaxYCorner | Mask::LayerMaxXMaxYCorner;
+    match edge {
+        None => left | right,
+        Some(Edge::Left) => right,
+        Some(Edge::Right) => left,
+        Some(Edge::MinY) => {
+            if flipped {
+                min_y
+            } else {
+                max_y
+            }
+        }
+        Some(Edge::MaxY) => {
+            if flipped {
+                max_y
+            } else {
+                min_y
+            }
+        }
+    }
+}
+
 pub(super) struct Host {
+    clipped: std::cell::Cell<Option<Edge>>,
     panel: Retained<NSWindow>,
     id: WindowId,
 }
@@ -82,6 +111,7 @@ impl Host {
         // Keep the previous pixels anchored instead of stretching the header.
         view.setLayerContentsPlacement(NSViewLayerContentsPlacement::TopLeft);
         Some(Self {
+            clipped: std::cell::Cell::new(None),
             panel: view.window()?,
             id: w.window_handle().window_id(),
         })
@@ -141,6 +171,24 @@ impl Host {
         }
         drag.settled(busy, r, area, Instant::now())
     }
+    pub fn clip(&self, edge: Option<Edge>) {
+        if self.clipped.get() == edge {
+            return;
+        }
+        if let Some(view) = self.panel.contentView()
+            && let Some(layer) = view.layer()
+        {
+            let radius = if edge.is_some() {
+                crate::ui::components::edge_handle::RADIUS
+            } else {
+                crate::ui::RADIUS
+            };
+            layer.setMaskedCorners(rounded_corners(edge, view.isFlipped()));
+            layer.setCornerRadius(radius.into());
+            self.clipped.set(edge);
+        }
+    }
+
     pub fn apply(&self, r: Rect, alpha: f64) {
         if self.panel.alphaValue() != alpha {
             self.panel.setAlphaValue(alpha);
@@ -198,6 +246,24 @@ impl Host {
 mod tests {
     use super::*;
     use crate::platform::shelf::Transition;
+
+    #[test]
+    fn handle_clips_only_the_inward_corners_and_restores_the_panel() {
+        use CACornerMask as Mask;
+        for flipped in [true, false] {
+            let mask = |edge| rounded_corners(Some(edge), flipped);
+            let all = rounded_corners(None, flipped);
+            assert_eq!(
+                mask(Edge::Right),
+                Mask::LayerMinXMinYCorner | Mask::LayerMinXMaxYCorner
+            );
+            for (a, b) in [(Edge::Left, Edge::Right), (Edge::MinY, Edge::MaxY)] {
+                assert!(!mask(a).intersects(mask(b)));
+                assert_eq!(mask(a) | mask(b), all);
+                assert_eq!(mask(a).bits().count_ones(), 2);
+            }
+        }
+    }
 
     #[test]
     fn dock_side_does_not_reserve_an_entire_strip() {

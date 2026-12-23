@@ -367,6 +367,8 @@ impl Motion {
                     break;
                 }
                 if r != frame || (cfg!(target_os = "macos") && active) {
+                    #[cfg(target_os = "macos")]
+                    host.clip(dock.edge());
                     host.apply(frame, alpha);
                 }
                 #[cfg(target_os = "macos")]
