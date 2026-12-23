@@ -50,6 +50,7 @@ impl Panel {
     fn library(&self, cx: &Context<Self>) -> Div {
         let mut body =
             form::stack().child(row().child(action("video-create", true, cx, |v, _, cx| {
+                v.inherited.clear();
                 v.plan.steps.clear();
                 v.show(Page::Tools, cx)
             })));
@@ -66,7 +67,7 @@ impl Panel {
             let watch = lib.folder.as_ref().filter(|(k, _)| k == name);
             let mut group = card().child(row().child(label(name.clone()).truncate()).child(
                 secondary(("use", n), "video-use").on_click(cx.listener(move |v, _, _, cx| {
-                    v.plan.load(&steps);
+                    v.load_preset(&steps);
                     v.edit(0, cx)
                 })),
             ));
@@ -204,7 +205,9 @@ impl Panel {
             }
             if self.plan.steps.len() > 1 {
                 tools = tools.child(action("video-undo", false, cx, |v, _, cx| {
-                    v.plan.steps.pop();
+                    if let Some(removed) = v.plan.steps.pop() {
+                        v.inherited.remove(&removed.id);
+                    }
                     v.edit(v.plan.steps.len() - 1, cx)
                 }))
             }

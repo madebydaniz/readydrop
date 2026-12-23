@@ -43,6 +43,11 @@ impl Step {
         Input::output(self.id, self.tool as u8, Some(key))
     }
     fn check(&self) -> Result<()> {
+        if matches!(self.tool, Tool::Convert | Tool::Compress)
+            && !Encoding::from_step(self).valid(self.tool)
+        {
+            return Err(INVALID.into());
+        }
         if self.tool == Tool::Strip && self.metadata.empty() {
             return Err("quick-select-tags".into());
         }

@@ -25,6 +25,9 @@ use batch::{Frame, Report};
 use gpui::{App, Context, Div, Window, div, prelude::*, px};
 use overlay::{Anchor, Shape};
 mod controls;
+pub(in crate::flow) use controls::encoding_controls;
+#[cfg(test)]
+mod default_tests;
 mod render;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -75,6 +78,8 @@ struct Model {
     rt: Option<&'static Runtime>,
     fields: [Editor; 13],
     plan: Plan,
+    inherited: std::collections::HashSet<Uuid>,
+    _subscription: gpui::Subscription,
     target: Show,
     folder: Option<PathBuf>,
     result_id: Uuid,
@@ -125,7 +130,14 @@ impl Model {
         &mut self.plan.steps[self.active]
     }
     fn valid(&self) -> bool {
-        self.rt.is_some() && self.plan.validate().is_ok() && !self.pending
+        !self.pending
+            && self.plan.validate().is_ok()
+            && self.rt.is_some_and(|rt| {
+                self.plan.steps.iter().all(|s| {
+                    !matches!(s.tool, Tool::Convert | Tool::Compress)
+                        || Encoding::from_step(s).available(&rt.encoders)
+                })
+            })
     }
     fn toggle_input(&mut self, key: Input) {
         let available = self.plan.choices(self.active, self.step().tool);
@@ -245,6 +257,9 @@ pub(crate) fn open(
                 more: false,
                 rt: None,
                 fields: Default::default(),
+                inherited: Default::default(),
+                _subscription: cx
+                    .observe_global::<Store>(|v: &mut Panel, cx| v.refresh_defaults(cx)),
                 plan: Plan {
                     files,
                     steps: vec![],
@@ -341,13 +356,57 @@ impl Panel {
         if t == Tool::Gif {
             s.size = 480
         }
-        if let Some(e) = self.rt.and_then(|r| r.encoders.first()) {
-            s.output = e.codec.into()
+        if let Some(params) = cx.global::<Store>().library.video.encoding(t) {
+            params.apply(&mut s);
+            self.inherited.insert(s.id);
         }
         self.plan.append(s);
         self.edit(self.plan.steps.len() - 1, cx)
     }
+    fn set_encoding(&mut self, value: Encoding, cx: &mut Context<Self>) {
+        let id = self.step().id;
+        self.inherited.remove(&id);
+        self.field = None;
+        value.apply(self.change());
+        cx.notify();
+    }
+    fn sync_inherited(&mut self, cx: &App) -> bool {
+        let lib = &cx.global::<Store>().library.video;
+        let model = &mut self.model;
+        let mut changed = false;
+        for s in &mut model.plan.steps {
+            if model.inherited.contains(&s.id)
+                && let Some(value) = lib.encoding(s.tool)
+                && value != Encoding::from_step(s)
+            {
+                value.apply(s);
+                changed = true;
+            }
+        }
+        changed
+    }
+    fn refresh_defaults(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.page, Page::Run | Page::Results | Page::Compare) {
+            return;
+        }
+        if self.sync_inherited(cx) {
+            if self.pending {
+                self.progress.stop();
+                self.pending = false
+            }
+            self.frames.clear();
+            self.note = None;
+        }
+        cx.notify()
+    }
+    fn load_preset(&mut self, recipe: &Recipe) {
+        self.inherited.clear();
+        self.plan.load(recipe)
+    }
     fn edit(&mut self, n: usize, cx: &mut Context<Self>) {
+        if matches!(self.page, Page::Results | Page::Compare) {
+            self.sync_inherited(cx);
+        }
         self.active = n;
         self.more = false;
         let s = self.step();
@@ -388,6 +447,7 @@ impl Panel {
                 self.edit(self.active, cx)
             }
             Page::Edit if !self.quick => {
+                self.inherited.clear();
                 self.plan.steps.clear();
                 self.show(Page::Library, cx)
             }
@@ -423,6 +483,7 @@ impl Panel {
             cx.notify()
         } else {
             self.quick = false;
+            self.inherited.clear();
             self.plan.steps.clear();
             self.show(Page::Library, cx);
             self.note = Some("flow-saved".into())
@@ -446,7 +507,7 @@ impl Panel {
         .detach()
     }
     fn start(&mut self, retry: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.pending || self.page == Page::Run {
+        if self.page == Page::Run || !self.valid() {
             return;
         }
         let (Some(rt), Ok(tasks)) = (self.rt, self.plan.tasks()) else {

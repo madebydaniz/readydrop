@@ -177,6 +177,7 @@ video-effort = Encoding preset
 video-balanced = Balanced
 video-small = Smaller file
 video-hardware = Use hardware acceleration
+video-software = Use software encoding
 video-percent = Percent
 video-upscale = Allow enlargement
 video-tempo = Speed (25–400%)

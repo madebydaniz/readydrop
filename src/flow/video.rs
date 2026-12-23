@@ -18,13 +18,15 @@ mod engine;
 pub(crate) mod ui;
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Library {
+    #[serde(default)]
+    defaults: Defaults,
     presets: BTreeMap<String, Recipe>,
     shelf: Option<String>,
     folder: Option<(String, PathBuf)>,
 }
-pub(super) fn runtime_available() -> bool {
-    runtime::Runtime::get().is_ok()
-}
+mod defaults;
+use defaults::Defaults;
+pub(super) use defaults::Encoding;
 impl Library {
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
         self.presets.keys().map(String::as_str)
@@ -37,7 +39,8 @@ mod tags;
 mod tests;
 mod tone;
 
-use runtime::{Info, Runtime};
+use runtime::Info;
+pub(super) use runtime::Runtime;
 type Result<T> = std::result::Result<T, String>;
 const CANCEL: &str = "video-cancelled";
 const INVALID: &str = "video-invalid";
@@ -193,12 +196,13 @@ struct Step {
 }
 impl Step {
     fn new(tool: Tool) -> Self {
+        let params = Encoding::factory(tool);
         Self {
             tool,
-            output: Codec::H264.into(),
-            quality: 75,
-            effort: Effort::Balanced,
-            hardware: false,
+            output: params.output.unwrap_or_else(|| Codec::H264.into()),
+            quality: params.quality,
+            effort: params.effort,
+            hardware: params.hardware,
             axis: Axis::Long,
             size: 1280,
             upscale: false,
@@ -247,7 +251,8 @@ fn io(e: std::io::Error) -> String {
 }
 impl Library {
     pub(super) fn valid(&self) -> bool {
-        self.presets.values().all(Recipe::valid)
+        self.defaults.valid()
+            && self.presets.values().all(Recipe::valid)
             && self
                 .shelf
                 .as_ref()

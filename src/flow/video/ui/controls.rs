@@ -12,6 +12,128 @@ fn preset(id: &'static str, selected: bool) -> form::Button {
     )
     .radio_choice(selected)
 }
+impl Codec {
+    fn label(self) -> &'static str {
+        match self {
+            Self::H264 => "video-h264",
+            Self::Hevc => "video-hevc",
+            Self::Vp9 => "video-vp9",
+            Self::Av1 => "video-av1",
+        }
+    }
+}
+
+pub(in crate::flow) fn encoding_controls<V: 'static>(
+    value: Encoding,
+    rt: Option<&Runtime>,
+    pickers: &crate::ui::components::picker::Pickers,
+    cx: &Context<V>,
+    set: fn(&mut V, Encoding, &mut Context<V>),
+) -> Div {
+    let encoders = rt.map_or(&[][..], |rt| rt.encoders.as_slice());
+    let mut group = section();
+    if let Some(output) = value.output {
+        let mut formats = row().flex_wrap();
+        for e in encoders {
+            let codec = e.codec;
+            formats = formats.child(preset(codec.label(), output.codec == codec).on_click(
+                cx.listener(move |v, _, _, cx| {
+                    set(
+                        v,
+                        Encoding {
+                            output: Some(codec.into()),
+                            ..value
+                        },
+                        cx,
+                    )
+                }),
+            ));
+        }
+        if !value.available(encoders) {
+            group = group.child(form::validation(format!(
+                "{} · {}",
+                tr(output.codec.label()),
+                tr("pref-unavailable")
+            )));
+        }
+        if !encoders.is_empty() {
+            group = group.child(formats).child(divider())
+        }
+    } else if encoders.is_empty() {
+        group = group.child(form::validation(tr("video-codec")));
+    }
+    let weak = cx.weak_entity();
+    let effort = pickers.select(
+        "video-effort",
+        value.effort,
+        &[
+            (Effort::Fast, "flow-fast"),
+            (Effort::Balanced, "video-balanced"),
+            (Effort::Small, "video-small"),
+        ],
+        move |effort, cx| {
+            let _ = weak.update(cx, |v, cx| set(v, Encoding { effort, ..value }, cx));
+        },
+    );
+    group = group
+        .child(field_row("video-quality").child(percent_slider(
+            "video-quality",
+            value.quality,
+            cx.listener(move |v, n: &u8, _, cx| {
+                set(
+                    v,
+                    Encoding {
+                        quality: *n,
+                        ..value
+                    },
+                    cx,
+                )
+            }),
+        )))
+        .child(divider())
+        .child(field_row("video-effort").child(effort));
+    if value.accelerated(encoders) {
+        group = group.child(divider()).child(toggle_row(
+            "video-hardware",
+            value.hardware,
+            cx,
+            move |v, cx| {
+                set(
+                    v,
+                    Encoding {
+                        hardware: !value.hardware,
+                        ..value
+                    },
+                    cx,
+                )
+            },
+        ));
+    } else if value.hardware {
+        group = group
+            .child(divider())
+            .child(form::validation(format!(
+                "{} · {}",
+                tr("video-hardware"),
+                tr("pref-unavailable")
+            )))
+            .child(
+                secondary("software-only", "video-software").on_click(cx.listener(
+                    move |v, _, _, cx| {
+                        set(
+                            v,
+                            Encoding {
+                                hardware: false,
+                                ..value
+                            },
+                            cx,
+                        )
+                    },
+                )),
+            );
+    }
+    group
+}
+
 impl Panel {
     pub(super) fn choices(&self, rt: &Runtime, t: Tool) -> bool {
         match t {
@@ -53,55 +175,13 @@ impl Panel {
         let mut group = section();
         let rt = self.rt.unwrap();
         match s.tool {
-            Convert | Compress => {
-                if s.tool == Convert {
-                    let mut formats = row().flex_wrap();
-                    for e in &rt.encoders {
-                        let codec = e.codec;
-                        let key = match codec {
-                            Codec::H264 => "video-h264",
-                            Codec::Hevc => "video-hevc",
-                            Codec::Vp9 => "video-vp9",
-                            Codec::Av1 => "video-av1",
-                        };
-                        formats = formats.child(preset(key, s.output.codec == codec).on_click(
-                            cx.listener(move |v, _, _, cx| {
-                                v.change().output = codec.into();
-                                cx.notify()
-                            }),
-                        ))
-                    }
-                    group = group.child(formats).child(divider());
-                }
-                group = group
-                    .child(self.percent("video-quality", s.quality, |s, n| s.quality = n, cx))
-                    .child(divider())
-                    .child(field_row("video-effort").child(self.pickers.field(
-                        "video-effort",
-                        s.effort,
-                        &[
-                            (Effort::Fast, "flow-fast"),
-                            (Effort::Balanced, "video-balanced"),
-                            (Effort::Small, "video-small"),
-                        ],
-                        cx,
-                        |v, e| v.change().effort = e,
-                    )));
-                if rt.encoders.iter().any(|e| {
-                    e.hardware.is_some() && (s.tool != Convert || s.output.codec == e.codec)
-                }) {
-                    group = group.child(divider()).child(toggle_row(
-                        "video-hardware",
-                        s.hardware,
-                        cx,
-                        |v, cx| {
-                            v.change().hardware ^= true;
-                            cx.notify()
-                        },
-                    ))
-                }
-                group
-            }
+            Convert | Compress => encoding_controls(
+                Encoding::from_step(s),
+                Some(rt),
+                &self.pickers,
+                cx,
+                Self::set_encoding,
+            ),
             Resize | Gif => {
                 if s.tool == Resize {
                     group = group
@@ -299,7 +379,7 @@ impl Panel {
         let s = self.step();
         let tool = s.tool;
         let mut body = form::stack();
-        if !self.choices(self.rt.unwrap(), tool) {
+        if !matches!(tool, Convert | Compress) && !self.choices(self.rt.unwrap(), tool) {
             return body.child(hint(tr("video-codec")));
         }
         body = body.child(self.controls(cx));

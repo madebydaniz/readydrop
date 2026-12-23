@@ -14,10 +14,10 @@ pub(super) struct Encoder {
     pub software: &'static str,
     pub hardware: Option<&'static str>,
 }
-pub(super) struct Runtime {
+pub(in crate::flow) struct Runtime {
     ffmpeg: PathBuf,
     ffprobe: PathBuf,
-    pub encoders: Vec<Encoder>,
+    pub(super) encoders: Vec<Encoder>,
     pub filters: String,
 }
 type Tags = BTreeMap<String, String>;
@@ -291,10 +291,10 @@ impl Runtime {
         ]);
         c
     }
-    pub fn encode(&self, c: &mut Command, p: &Progress) -> Result<()> {
+    pub(super) fn encode(&self, c: &mut Command, p: &Progress) -> Result<()> {
         run(c, p, true, 86400).map(drop)
     }
-    pub fn probe(&self, path: &Path, p: &Progress) -> Result<Info> {
+    pub(super) fn probe(&self, path: &Path, p: &Progress) -> Result<Info> {
         let mut cmd = executable(&self.ffprobe);
         cmd.args([
             "-protocol_whitelist",

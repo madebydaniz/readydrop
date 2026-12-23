@@ -177,6 +177,7 @@ video-effort = Kodierung
 video-balanced = Ausgewogen
 video-small = Kleinere Datei
 video-hardware = Hardwarebeschleunigung
+video-software = Software-Encoder verwenden
 video-percent = Prozent
 video-upscale = Vergrößern erlauben
 video-tempo = Tempo (25–400 %)

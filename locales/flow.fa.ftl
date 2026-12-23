@@ -177,6 +177,7 @@ video-effort = تنظیم فشرده‌سازی
 video-balanced = متعادل
 video-small = فایل کوچک‌تر
 video-hardware = شتاب سخت‌افزاری
+video-software = استفاده از رمزگذار نرم‌افزاری
 video-percent = درصد
 video-upscale = اجازهٔ بزرگ‌نمایی
 video-tempo = سرعت (۲۵ تا ۴۰۰ درصد)

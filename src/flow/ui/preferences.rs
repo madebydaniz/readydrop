@@ -35,7 +35,8 @@ pub(crate) struct Draft {
     tool: Tool,
     amount: Editor,
     filter: Editor,
-    runtime: Option<bool>,
+    video_tool: video::Tool,
+    runtime: Option<std::result::Result<&'static video::Runtime, String>>,
     note: Option<&'static str>,
     _subscription: gpui::Subscription,
 }
@@ -98,11 +99,11 @@ impl Fields<Entry> for Tools {
 impl Tools {
     pub(crate) fn settings(group: Group, cx: &mut Context<Self>) -> Self {
         if group == Group::Video {
-            let task = cx.background_spawn(async { video::runtime_available() });
+            let task = cx.background_spawn(async { video::Runtime::get() });
             cx.spawn(async move |weak, cx| {
-                let ok = task.await;
+                let runtime = task.await;
                 let _ = weak.update(cx, |v, cx| {
-                    v.runtime = Some(ok);
+                    v.runtime = Some(runtime);
                     cx.notify()
                 });
             })
@@ -121,6 +122,7 @@ impl Tools {
                 filter: Editor::default(),
                 note: None,
                 runtime: None,
+                video_tool: video::Tool::Convert,
                 _subscription: cx.observe_global::<Store>(|v, cx| {
                     v.sync(cx);
                     cx.notify()
@@ -300,18 +302,63 @@ impl Tools {
             v.save(None, cx)
         })
     }
+    pub(in crate::flow) fn select_video(&mut self, tool: video::Tool, cx: &mut Context<Self>) {
+        self.video_tool = tool;
+        self.note = None;
+        cx.notify()
+    }
+    pub(in crate::flow) fn save_video(&mut self, value: video::Encoding, cx: &mut Context<Self>) {
+        let tool = self.video_tool;
+        self.note = if !value.valid(tool) {
+            Some("video-invalid")
+        } else {
+            cx.global_mut::<Store>()
+                .update(|lib| lib.video.set_encoding(tool, value))
+                .err()
+                .map(|_| "flow-store-error")
+        };
+        cx.notify()
+    }
     fn video_page(&self, cx: &Context<Self>) -> Div {
-        let state = self.runtime.map_or("…".to_string(), |ok| {
-            tr(if ok { "pref-ready" } else { "pref-unavailable" })
+        use video::Tool::{Compress, Convert};
+        let lib = &cx.global::<Store>().library.video;
+        let tool = self.video_tool;
+        let weak = cx.weak_entity();
+        let tools = self.pickers.select(
+            "pref-tool",
+            tool,
+            &[(Convert, "video-convert"), (Compress, "video-compress")],
+            move |t, cx| {
+                let _ = weak.update(cx, |v, cx| v.select_video(t, cx));
+            },
+        );
+        let mut page = form::stack().child(section().child(field_row("pref-tool").child(tools)));
+        let Some(runtime) = self.runtime.as_ref() else {
+            return page.child(form::small(tr("pref-runtime") + " …"));
+        };
+        let rt = runtime.as_ref().ok().copied();
+        let value = lib.encoding(tool).unwrap();
+        page = page
+            .child(video::ui::encoding_controls(
+                value,
+                rt,
+                &self.pickers,
+                cx,
+                Self::save_video,
+            ))
+            .child(action("flow-reset", false, cx, |v, _, cx| {
+                v.save_video(video::Encoding::factory(v.video_tool), cx)
+            }));
+        let state = tr(if rt.is_some() {
+            "pref-ready"
+        } else {
+            "pref-unavailable"
         });
-        let presets = &cx.global::<Store>().library.video;
         let mut list = section().child(field_row("pref-runtime").child(small(state)));
-        for name in presets.names() {
+        for name in lib.names() {
             list = list.child(divider()).child(label(name.to_owned()))
         }
-        form::stack()
-            .child(list)
-            .child(form::small(tr("pref-preset-note")))
+        page.child(list).child(form::small(tr("pref-preset-note")))
     }
 }
 
