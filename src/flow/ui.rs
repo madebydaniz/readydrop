@@ -371,6 +371,9 @@ impl Panel {
         cx.notify();
     }
     fn edit(&mut self, index: usize, cx: &mut Context<Self>) {
+        if matches!(self.screen, Screen::Done | Screen::Run) {
+            self.sync_inherited(cx);
+        }
         self.active = index;
         if self.mode != Mode::Flow {
             self.mode = Mode::Quick(self.step().tool);
@@ -394,6 +397,10 @@ impl Panel {
         if matches!(self.screen, Screen::Run | Screen::Done) {
             return;
         }
+        self.sync_inherited(cx);
+        cx.notify();
+    }
+    fn sync_inherited(&mut self, cx: &App) {
         let defaults = self.defaults(cx);
         let m = &mut self.model;
         for (i, s) in m.plan.steps.iter_mut().enumerate() {
@@ -409,7 +416,6 @@ impl Panel {
                 }
             }
         }
-        cx.notify();
     }
     fn add(&mut self, t: Tool, cx: &mut Context<Self>) {
         if self.plan.steps.len() >= MAX_STEPS {

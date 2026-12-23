@@ -122,7 +122,7 @@ impl Profile {
             .unwrap_or_default()
     }
 }
-pub(crate) fn install(dir: &Path, cx: &mut App) {
+pub(crate) fn install(dir: &Path, locale: &str, cx: &mut App) {
     let existing = [
         "history.json",
         "archives.json",
@@ -141,12 +141,7 @@ pub(crate) fn install(dir: &Path, cx: &mut App) {
     profile.options.theme.apply(cx);
     cx.set_global(profile);
     crate::flow::ui::install(cx, dir.join("flows.json"));
-    crate::flow::ui::install_models(
-        cx,
-        dir,
-        !existing,
-        sys_locale::get_locale().as_deref().unwrap_or("en"),
-    );
+    crate::flow::ui::install_models(cx, dir, !existing, locale);
 }
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Overrides {

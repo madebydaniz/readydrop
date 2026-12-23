@@ -60,7 +60,9 @@ impl Preferences {
             ],
             |theme, cx| Profile::edit(cx, |p| p.theme = theme),
         );
-        group(dark).child(setting(ui::SLIDERS, "pref-theme", None, theme))
+        form::stack()
+            .child(form::label(tr("pref-appearance")))
+            .child(group(dark).child(setting(ui::SLIDERS, "pref-theme", None, theme)))
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -90,6 +92,8 @@ impl Preferences {
     }
 
     pub(super) fn measure(&mut self, cx: &mut Context<Self>) {
+        self.measurement += 1;
+        let generation = self.measurement;
         self.usage = None;
         let Some(dir) = cx.try_global::<Profile>().map(|p| p.dir.clone()) else {
             return;
@@ -117,11 +121,20 @@ impl Preferences {
         cx.spawn(async move |weak, cx| {
             let sizes = work.await;
             let _ = weak.update(cx, |v, cx| {
-                v.usage = Some(sizes);
-                cx.notify()
+                if v.accept_measurement(generation, sizes) {
+                    cx.notify()
+                }
             });
         })
         .detach();
+    }
+
+    fn accept_measurement(&mut self, generation: u64, sizes: [Option<u64>; 4]) -> bool {
+        if self.measurement != generation {
+            return false;
+        }
+        self.usage = Some(sizes);
+        true
     }
 
     pub(super) fn storage(&self, dark: bool, cx: &Context<Self>) -> Div {
@@ -169,11 +182,7 @@ impl Preferences {
                         );
                         cx.spawn(async move |weak, cx| {
                             if matches!(answer.await, Ok(1)) {
-                                let _ = weak.update(cx, |v, cx| {
-                                    recovery::clear(cx);
-                                    v.measure(cx);
-                                    cx.notify()
-                                });
+                                let _ = weak.update(cx, |_, cx| recovery::clear(cx));
                             }
                         })
                         .detach()
@@ -227,5 +236,79 @@ mod tests {
                 assert_eq!(cx.windows().len(), 1);
             })
             .unwrap();
+    }
+
+    fn startup(cx: &mut gpui::TestAppContext, dir: &Path) {
+        cx.update(|cx| {
+            #[cfg(target_os = "macos")]
+            cx.set_global(Activation::default());
+            crate::app::install_profile(dir, "en", cx);
+        });
+    }
+
+    #[gpui::test]
+    fn clear_history_remeasures_open_storage_after_commit(cx: &mut gpui::TestAppContext) {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("history.json");
+        let row = serde_json::json!({"id":uuid::Uuid::new_v4(),"title":"Recent","open":false,
+          "paths":[d.path().join("file")],"folders":[],"settings":{},"closed_at":10,"sort":"Added","grid":false});
+        std::fs::write(&db, serde_json::json!([row]).to_string()).unwrap();
+        startup(cx, d.path());
+        let w = cx.add_window(Preferences::new);
+        w.update(cx, |v, _, cx| v.navigate(Page::Storage, cx))
+            .unwrap();
+        cx.run_until_parked();
+        w.update(cx, |v, _, cx| {
+            assert_eq!(recovery::recent(cx).count(), 1);
+            assert!(v.usage.unwrap()[0].unwrap() > 2);
+            recovery::clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(std::fs::read(&db).unwrap(), b"[]");
+        w.update(cx, |v, _, _| {
+            assert!(v.page == Page::Storage);
+            assert!(!v.accept_measurement(v.measurement - 1, [Some(999); 4]));
+            assert_eq!(v.usage.unwrap()[0], Some(2));
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    fn general_appearance_keeps_saved_theme_and_updates_open_windows(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("appearance.json");
+        std::fs::write(&path, r#"{"theme":"Dark"}"#).unwrap();
+        startup(cx, d.path());
+        let w = cx.add_window(Preferences::new);
+        let shelf = cx.add_window(crate::ShelfWindow::new);
+        w.update(cx, |v, w, cx| {
+            v.navigate(Page::General, cx);
+            assert!(crate::ui::theme::dark(w));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let before = shelf
+            .update(cx, |_, w, _| {
+                assert!(crate::ui::theme::dark(w));
+                w.bounds()
+            })
+            .unwrap();
+        cx.update(|cx| Profile::edit(cx, |o| o.theme = Theme::Light));
+        cx.run_until_parked();
+        w.update(cx, |v, w, _| {
+            assert!(v.page == Page::General && !crate::ui::theme::dark(w))
+        })
+        .unwrap();
+        shelf
+            .update(cx, |_, w, _| {
+                assert!(!crate::ui::theme::dark(w));
+                assert_eq!(before, w.bounds());
+            })
+            .unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains("Light"));
+        cx.update(|cx| Profile::edit(cx, |o| o.theme = Theme::System));
     }
 }

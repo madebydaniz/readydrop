@@ -156,7 +156,6 @@ pub(crate) fn capture(binding: Binding, cx: &mut App) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Archives,
-    Appearance,
     Pictures,
     Documents,
     Video,
@@ -176,7 +175,6 @@ impl Page {
             Self::Interaction => "interactions",
             Self::General => "general",
             Self::Archives => "archives",
-            Self::Appearance => "pref-appearance",
             Self::Pictures => "flow-photo",
             Self::Documents => "flow-pdf",
             Self::Video => "pref-video",
@@ -193,6 +191,8 @@ struct Preferences {
     page: Page,
     tools: Option<Entity<Tools>>,
     usage: Option<[Option<u64>; 4]>,
+    measurement: u64,
+    _history: gpui::Subscription,
     archives: Option<Entity<crate::archive::ui::Panel>>,
     #[cfg(target_os = "macos")]
     hint: Option<hint::Hint>,
@@ -278,6 +278,17 @@ impl Preferences {
             page: Page::General,
             tools: None,
             usage: None,
+            measurement: 0,
+            _history: cx.observe_global::<crate::app::recovery::HistoryWritten>(|v, cx| {
+                #[cfg(target_os = "macos")]
+                let data = matches!(v.sheet, Some(Sheet::Data));
+                #[cfg(not(target_os = "macos"))]
+                let data = false;
+                if v.page == Page::Storage || data {
+                    v.measure(cx);
+                    cx.notify()
+                }
+            }),
             archives: None,
             #[cfg(target_os = "macos")]
             hint: None,
@@ -524,9 +535,8 @@ impl Preferences {
                 #[cfg(target_os = "macos")]
                 Page::Activation => self.activation(dark, cx),
                 Page::Interaction => self.interactions(dark, cx),
-                Page::General => self.general(dark, cx),
+                Page::General => self.general(dark, cx).child(self.appearance(dark, cx)),
                 Page::Archives => div().child(self.archives.clone().unwrap()),
-                Page::Appearance => self.appearance(dark, cx),
                 Page::Storage => self.storage(dark, cx),
                 Page::Pictures | Page::Documents | Page::Ocr | Page::Video => {
                     div().child(self.tools.clone().unwrap())
@@ -579,7 +589,6 @@ impl Preferences {
                 (Page::Activation, CURSOR, 0x2bbe50),
                 (Page::Interaction, "M12 2v20M9 5H3v14h6m6 0h6V5h-6M6 12h2m8-1 2 3",0xb54ce1),
                 (Page::General, "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",0x96969c),
-                (Page::Appearance,"M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 2v20",0x6358cd),
                 (Page::Pictures,"M3 4h18v16H3zM4 16l5-6 5 5 3-3 4 5M16 8h1",0x42ae77),
                 (Page::Documents,"M5 2h10l4 4v16H5zM9 10h6m-6 4h6m-6 4h4",0xdd5255),
                 (Page::Video,"M3 6h12v12H3zM15 10l6-3v10l-6-3",0x2659a3),

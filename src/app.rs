@@ -126,6 +126,13 @@ fn build_window(
     })
 }
 
+pub(crate) fn install_profile(dir: &Path, locale: &str, cx: &mut App) {
+    archive::install(cx, dir.join("archives.json"));
+    crate::settings::profile::install(dir, locale, cx);
+    crate::flow::video::auto::install(cx);
+    recovery::install(cx, dir.join("history.json"));
+}
+
 pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
     fs::create_dir_all(dir)?;
     // Keep the file in place. Only the OS lock, released on exit, signals a running app.
@@ -160,10 +167,11 @@ pub fn run() -> io::Result<()> {
         }
     });
     app.run(move |cx| {
-        archive::install(cx, dir.join("archives.json"));
-        crate::settings::profile::install(&dir, cx);
-        crate::flow::video::auto::install(cx);
-        recovery::install(cx, dir.join("history.json"));
+        install_profile(
+            &dir,
+            sys_locale::get_locale().as_deref().unwrap_or("en"),
+            cx,
+        );
         #[cfg(target_os = "macos")]
         commands::install(cx);
         let _recovered = recovery::recover(cx);

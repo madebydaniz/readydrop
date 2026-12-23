@@ -18,6 +18,8 @@ struct Session {
     pending: std::collections::HashMap<uuid::Uuid, Vec<PathBuf>>,
 }
 impl Global for Session {}
+pub(crate) struct HistoryWritten;
+impl Global for HistoryWritten {}
 impl SavedShelf {
     fn capture(view: &ShelfWindow) -> Self {
         let items = view.shelf.in_added_order();
@@ -181,9 +183,11 @@ fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
         let snapshot = history.next_snapshot();
         let write = cx.background_spawn(async move { snapshot.save() });
         cx.spawn(async move |cx| {
-            if let Err(err) = write.await {
-                cx.update(|cx| report(cx, err));
-            }
+            let result = write.await;
+            cx.update(|cx| match result {
+                Ok(_) => cx.set_global(HistoryWritten),
+                Err(err) => report(cx, err),
+            })
         })
         .detach();
     }

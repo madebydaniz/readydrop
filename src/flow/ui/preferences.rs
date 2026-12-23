@@ -663,4 +663,58 @@ mod tests {
         assert_eq!(old.library.defaults.get(Extract).ocr.languages, fa);
         assert_eq!(old.library.languages, Some(de));
     }
+
+    #[gpui::test]
+    fn edit_after_results_refreshes_inherited_steps_but_retry_keeps_snapshot(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| install(cx, dir.path().join("flows.json")));
+        let settings = cx.new(|cx| Tools::settings(Group::Images, cx));
+        let p = panel(Resize, None, cx);
+        let job = p.update(cx, |v, cx| {
+            v.mode = Mode::Flow;
+            v.add(Resize, cx);
+            v.options_mut().limit = 333;
+            v.edit(0, cx);
+            v.go(Screen::Run, cx);
+            v.job()
+        });
+        for (page, limit) in [(Screen::Run, 640), (Screen::Done, 512)] {
+            p.update(cx, |v, cx| v.go(page, cx));
+            settings.update(cx, |v, cx| v.change(cx, |o| o.limit = limit));
+            cx.run_until_parked();
+            assert_eq!(
+                p.read_with(cx, |v, _| v.job().plan.steps[0].options.limit),
+                1280
+            );
+        }
+        p.update(cx, |v, cx| {
+            v.edit(0, cx);
+            assert_eq!(v.fields[1].to_string(), "512");
+            let next = v.job();
+            assert_eq!(next.plan.steps[0].options.limit, 512);
+            assert_eq!(next.plan.steps[1].options.limit, 333);
+            assert_eq!(job.plan.steps[0].options.limit, 1280);
+        })
+    }
+
+    #[gpui::test]
+    fn empty_startup_seeds_locale_once_in_real_profile_order(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+        let _lock = crate::app::lock_instance(dir.path()).unwrap().unwrap();
+        cx.update(|cx| crate::app::install_profile(dir.path(), "de-AT", cx));
+        let de = ocr::models::Languages::preferred("de-AT");
+        let p = panel(Extract, None, cx);
+        assert_eq!(p.read_with(cx, |v, _| v.step().options.ocr.languages), de);
+        let saved = Store::open(dir.path().join("flows.json"));
+        assert_eq!(saved.library.languages, Some(de));
+        cx.update(|cx| crate::app::install_profile(dir.path(), "fa-IR", cx));
+        let second = panel(Searchable, None, cx);
+        assert_eq!(
+            second.read_with(cx, |v, cx| v.defaults(cx).get(Searchable).ocr.languages),
+            de
+        );
+    }
 }
