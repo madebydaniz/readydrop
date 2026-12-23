@@ -155,7 +155,7 @@ impl Original {
             Err("flow-folder")
         } else {
             Stamp::read(&path, source.reference.identity().as_ref()).and_then(|(stamp, data)| {
-                let kind = if data.starts_with(b"%PDF-") {
+                let kind = if is_pdf(&data) {
                     pdf::scan(&data)?
                 } else {
                     let picture = pixels::decode(&data)?;
@@ -318,6 +318,14 @@ impl<F, S> Default for Graph<F, S> {
 }
 pub(super) type Plan = Graph<Original, Step>;
 impl Plan {
+    pub(super) fn quick_output(&self, step: &Step) -> QuickOutput {
+        let managed = self
+            .files
+            .iter()
+            .any(|f| f.managed && step.inputs.contains(&f.key));
+        step.tool.quick_output(managed)
+    }
+
     pub fn originals(&self) -> Vec<Item> {
         self.files
             .iter()

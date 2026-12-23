@@ -70,14 +70,59 @@ impl Tool {
     fn can_update(self) -> bool {
         matches!(self, Resize | Compress | Strip | Optimize)
     }
-    fn accepts(self, kind: Kind) -> bool {
-        match self {
-            Merge | Optimize | Searchable => matches!(kind, Kind::Pdf(_)),
-            Combine => matches!(kind, Kind::Image(..) | Kind::Pdf(_)),
-            Extract => matches!(kind, Kind::Image(..) | Kind::Pdf(_) | Kind::ReadPdf(_)),
-            _ => matches!(kind, Kind::Image(..)),
+    fn quick_output(self, managed: bool) -> QuickOutput {
+        if managed || self.uses_results() {
+            QuickOutput::Results
+        } else if self.can_update() {
+            QuickOutput::CopyOrUpdate
+        } else {
+            QuickOutput::Copy
         }
     }
+
+    pub(crate) fn accepts_media(self, media: MediaKind) -> bool {
+        match self {
+            Merge | Optimize | Searchable => media == MediaKind::Pdf,
+            Combine | Extract => true,
+            _ => media == MediaKind::Image,
+        }
+    }
+
+    fn accepts(self, kind: Kind) -> bool {
+        match kind {
+            Kind::Image(..) => self.accepts_media(MediaKind::Image),
+            Kind::Pdf(_) => self.accepts_media(MediaKind::Pdf),
+            Kind::ReadPdf(_) => self == Extract,
+            Kind::Text => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum QuickOutput {
+    Results,
+    CopyOrUpdate,
+    Copy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum MediaKind {
+    Image,
+    Pdf,
+}
+
+impl MediaKind {
+    pub(crate) fn sniff(data: &[u8]) -> Option<Self> {
+        if is_pdf(data) {
+            Some(Self::Pdf)
+        } else {
+            Format::sniff(data).map(|_| Self::Image)
+        }
+    }
+}
+
+fn is_pdf(data: &[u8]) -> bool {
+    data.starts_with(b"%PDF-")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +132,15 @@ enum Format {
     Webp,
 }
 impl Format {
+    fn sniff(data: &[u8]) -> Option<Self> {
+        match image::guess_format(data).ok()? {
+            image::ImageFormat::Jpeg => Some(Self::Jpeg),
+            image::ImageFormat::Png => Some(Self::Png),
+            image::ImageFormat::WebP => Some(Self::Webp),
+            _ => None,
+        }
+    }
+
     fn ext(self) -> &'static str {
         match self {
             Self::Jpeg => "jpg",
@@ -172,7 +226,7 @@ impl Kind {
     }
 }
 fn inspect(data: &[u8]) -> Result<Kind> {
-    if data.starts_with(b"%PDF-") {
+    if is_pdf(data) {
         return pdf::read(data).map(|(_, n)| Kind::Pdf(n));
     }
     pixels::decode(data).map(|p| p.kind())

@@ -2,6 +2,9 @@ use super::*;
 use crate::ShelfAction;
 use std::fs;
 
+#[cfg(debug_assertions)]
+mod clipboard;
+
 #[gpui::test]
 fn explicit_selection_and_replacement_keep_original_and_skip_late_files(
     cx: &mut gpui::TestAppContext,

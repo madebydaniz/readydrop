@@ -1,6 +1,6 @@
 use super::*;
 use image::{
-    DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, Limits, Pixel, Rgb, RgbImage,
+    DynamicImage, ImageDecoder, ImageEncoder, Limits, Pixel, Rgb, RgbImage,
     codecs::{
         jpeg::{JpegDecoder, JpegEncoder},
         png::{CompressionType, FilterType, PngDecoder, PngEncoder},
@@ -33,23 +33,22 @@ fn checked(w: u32, h: u32) -> Result<(u32, u32)> {
 }
 pub(super) fn decode(data: &[u8]) -> Result<Picture> {
     let input = Cursor::new(data);
-    match image::guess_format(data).map_err(|_| UNSUPPORTED)? {
-        ImageFormat::Jpeg => load(JpegDecoder::new(input).map_err(|_| INVALID)?, Format::Jpeg),
-        ImageFormat::Png => {
+    match Format::sniff(data).ok_or(UNSUPPORTED)? {
+        Format::Jpeg => load(JpegDecoder::new(input).map_err(|_| INVALID)?, Format::Jpeg),
+        Format::Png => {
             let d = PngDecoder::with_limits(input, limits()).map_err(|_| INVALID)?;
             if d.is_apng().map_err(|_| INVALID)? {
                 return Err("flow-animation");
             }
             load(d, Format::Png)
         }
-        ImageFormat::WebP => {
+        Format::Webp => {
             let d = WebPDecoder::new(input).map_err(|_| INVALID)?;
             if d.has_animation() {
                 return Err("flow-animation");
             }
             load(d, Format::Webp)
         }
-        _ => Err(UNSUPPORTED),
     }
 }
 fn load(mut decoder: impl ImageDecoder, format: Format) -> Result<Picture> {

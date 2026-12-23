@@ -1,5 +1,5 @@
 use super::*;
-use crate::flow::Tool;
+use crate::flow::{MediaKind, Tool};
 
 #[derive(Clone, Copy)]
 pub(crate) enum ShelfAction {
@@ -43,11 +43,10 @@ impl Media {
     pub(crate) fn filter(self, groups: &mut Vec<ActionGroup>) {
         groups.retain_mut(|group| {
             group.items.retain(|(action, _)| match action {
-                ShelfAction::Flow(Some(Tool::Extract | Tool::Combine)) => self.image || self.pdf,
-                ShelfAction::Flow(Some(Tool::Merge | Tool::Optimize | Tool::Searchable)) => {
-                    self.pdf
+                ShelfAction::Flow(Some(tool)) => {
+                    self.image && tool.accepts_media(MediaKind::Image)
+                        || self.pdf && tool.accepts_media(MediaKind::Pdf)
                 }
-                ShelfAction::Flow(Some(_)) => self.image,
                 _ => true,
             });
             !group.items.is_empty()
@@ -62,17 +61,10 @@ impl ShelfWindow {
             .batch_items()
             .filter(|i| !i.directory && !i.content.textual())
         {
-            match item
-                .path
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or_default()
-                .to_ascii_lowercase()
-                .as_str()
-            {
-                "jpg" | "jpeg" | "png" | "webp" => media.image = true,
-                "pdf" => media.pdf = true,
-                _ => {}
+            match item.media.and_then(|m| m.kind) {
+                Some(MediaKind::Image) => media.image = true,
+                Some(MediaKind::Pdf) => media.pdf = true,
+                None => {}
             }
         }
         media

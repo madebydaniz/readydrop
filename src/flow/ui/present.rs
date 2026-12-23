@@ -34,6 +34,7 @@ impl Results {
                 continue;
             }
             item.path = file.path.clone();
+            item.content = Default::default();
             item.reference = Default::default();
             item.reference.remember(&item.path);
             item.availability = Availability::Available;

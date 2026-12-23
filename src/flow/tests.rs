@@ -693,3 +693,38 @@ fn optimized_document_without_savings_is_reported_as_unchanged() {
     assert!(report.files[0].unchanged);
     assert_eq!(fs::read(&path).unwrap(), data);
 }
+#[test]
+fn quick_output_checks_ownership_of_selected_inputs_and_absolute_paths() {
+    use job::Delivery::*;
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = setup(dir.path());
+    plan.files[0].managed = true;
+    plan.add(
+        Resize,
+        Options {
+            limit: 4,
+            ..Default::default()
+        },
+    );
+    let original = fs::read(&plan.files[0].path).unwrap();
+    let reject = |plan: &Plan, delivery| {
+        let job = Job {
+            plan: plan.clone(),
+            destination: job::Destination::Quick(delivery),
+        };
+        let report = job.run(&Progress::default(), &[]);
+        assert!(report.files.is_empty());
+        assert_eq!(report.errors, [(0, String::new(), INVALID)]);
+    };
+    for delivery in [
+        InPlace,
+        Beside,
+        Results("relative".into()),
+        Folder("relative".into()),
+    ] {
+        reject(&plan, delivery);
+    }
+    plan.steps[0].inputs = vec![plan.files[1].key];
+    reject(&plan, Results(dir.path().into()));
+    assert_eq!(fs::read(&plan.files[0].path).unwrap(), original);
+}

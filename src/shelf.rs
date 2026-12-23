@@ -1,4 +1,5 @@
 pub(crate) mod window;
+use crate::flow::MediaKind;
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Reverse,
@@ -62,6 +63,7 @@ pub struct Item {
     pub availability: Availability,
     pub bytes: Option<u64>,
     caption: Option<String>,
+    media: Option<MediaHint>,
     added: usize,
 }
 
@@ -136,7 +138,31 @@ impl Item {
     }
 }
 
+// Cache the signature only. The Flow scan still verifies the entire input.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MediaHint {
+    modified: Option<std::time::SystemTime>,
+    kind: Option<MediaKind>,
+}
+
+impl MediaHint {
+    fn read(path: &Path, meta: &fs::Metadata, cached: Option<Self>) -> Option<Self> {
+        use std::io::Read;
+        let modified = meta.modified().ok();
+        if modified.is_some() && cached.is_some_and(|c| c.modified == modified) {
+            return cached;
+        }
+        let mut bytes = [0; 16];
+        let n = fs::File::open(path).ok()?.read(&mut bytes).ok()?;
+        Some(Self {
+            modified,
+            kind: MediaKind::sniff(&bytes[..n]),
+        })
+    }
+}
+
 pub(crate) struct Scanned {
+    media: Option<MediaHint>,
     path: PathBuf,
     meta: fs::Metadata,
     caption: Option<String>,
@@ -193,6 +219,7 @@ impl Shelf {
                 availability: Availability::Checking,
                 bytes: None,
                 caption: None,
+                media: None,
                 added: self.next_id,
             });
             self.next_id += 1;
@@ -214,14 +241,28 @@ impl Shelf {
                 let id = i.added;
                 let path = i.path.clone();
                 let reference = i.reference.clone();
-                let needs_caption = i.content.textual() && i.caption.is_none();
+                let textual = i.content.textual();
+                let needs_caption = textual && i.caption.is_none();
+                let cached = i.media;
+                let bytes = i.bytes;
                 move || {
                     let result = reference
-                        .scan(path)
+                        .scan(path.clone())
                         .filter(|(_, meta)| meta.is_file() || meta.is_dir())
-                        .map(|(path, meta)| Scanned {
-                            caption: if needs_caption { caption(&path) } else { None },
-                            path,
+                        .map(|(resolved, meta)| Scanned {
+                            media: if meta.is_file() && !textual {
+                                let previous = cached
+                                    .filter(|_| resolved == path && bytes == Some(meta.len()));
+                                MediaHint::read(&resolved, &meta, previous)
+                            } else {
+                                None
+                            },
+                            caption: if needs_caption {
+                                caption(&resolved)
+                            } else {
+                                None
+                            },
+                            path: resolved,
                             meta,
                         });
                     (id, result)
@@ -238,13 +279,15 @@ impl Shelf {
             let Some(result) = results.remove(&item.added) else {
                 continue;
             };
-            let old = (item.availability, item.directory, item.bytes);
+            let old = (item.availability, item.directory, item.bytes, item.media);
             if let Some(Scanned {
+                media,
                 path,
                 meta,
                 caption,
             }) = result
             {
+                item.media = media;
                 if caption.is_some() {
                     item.caption = caption;
                 }
@@ -261,10 +304,11 @@ impl Shelf {
                 item.directory = meta.is_dir();
                 item.bytes = meta.is_file().then_some(meta.len());
             } else {
+                item.media = None;
                 item.availability = Availability::Unavailable;
                 item.bytes = None;
             }
-            changed |= old != (item.availability, item.directory, item.bytes);
+            changed |= old != (item.availability, item.directory, item.bytes, item.media);
         }
         if moved {
             // The same file can be dropped at its new location before the next scan.

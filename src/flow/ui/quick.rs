@@ -130,20 +130,26 @@ impl Panel {
     ) -> f32 {
         // Only reserve space while scanning. The actual controls use decoded file types.
         let formats = || {
-            sources.iter().filter(|f| !f.directory).filter_map(|file| {
-                let ext = file.path.extension()?.to_str()?;
-                match ext.to_ascii_lowercase().as_str() {
-                    "jpg" | "jpeg" => Some(Format::Jpeg),
-                    "png" => Some(Format::Png),
-                    "webp" => Some(Format::Webp),
-                    _ => None,
-                }
-            })
+            sources
+                .iter()
+                .filter(|f| !f.directory && !f.content.textual())
+                .filter_map(|file| {
+                    let ext = file.path.extension()?.to_str()?;
+                    match ext.to_ascii_lowercase().as_str() {
+                        "jpg" | "jpeg" => Some(Format::Jpeg),
+                        "png" => Some(Format::Png),
+                        "webp" => Some(Format::Webp),
+                        _ => None,
+                    }
+                })
         };
         let rows = |count: usize| 3. + 41. * count as f32;
-        let delivery = rows(
-            1 + usize::from(tool.can_update() && !sources.iter().any(|s| s.content.managed())),
-        );
+        let managed = tool.accepts_media(MediaKind::Image)
+            && sources
+                .iter()
+                .any(|s| !s.directory && s.content == crate::content::Kind::Image);
+        let delivery =
+            rows(1 + usize::from(tool.quick_output(managed) == QuickOutput::CopyOrUpdate));
         let more = 35.;
         let settings = match tool {
             Resize => rows(2) + 26. + more,
@@ -475,7 +481,7 @@ impl Panel {
             .field("quick-show", self.show, &PLACES, cx, Self::set_show);
         let delivery = section()
             .child(field_row("quick-show").child(show))
-            .when(tool.can_update() && !self.managed_input(), |r| {
+            .when(self.quick_output() == QuickOutput::CopyOrUpdate, |r| {
                 r.child(divider())
                     .child(form::toggle_row("quick-copy", self.copy, cx, |v, cx| {
                         v.copy = !v.copy;

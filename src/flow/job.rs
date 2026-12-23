@@ -68,11 +68,11 @@ pub(super) enum Delivery {
     Results(PathBuf),
 }
 impl Delivery {
-    fn supports(&self, tool: Tool) -> bool {
+    fn supports(&self, output: QuickOutput) -> bool {
         match self {
-            Self::InPlace => tool.can_update(),
-            Self::Beside => !tool.combined(),
-            Self::Results(dir) => tool.uses_results() && dir.is_absolute(),
+            Self::InPlace => output == QuickOutput::CopyOrUpdate,
+            Self::Beside => output != QuickOutput::Results,
+            Self::Results(dir) => output == QuickOutput::Results && dir.is_absolute(),
             Self::Folder(dir) => dir.is_absolute(),
         }
     }
@@ -131,7 +131,8 @@ impl Job {
         }
         let temp = match &self.destination {
             Destination::Quick(destination) => {
-                if plan.steps.len() != 1 || !destination.supports(plan.steps[0].tool) {
+                if plan.steps.len() != 1 || !destination.supports(plan.quick_output(&plan.steps[0]))
+                {
                     report.errors.push((0, String::new(), INVALID));
                     return report;
                 }

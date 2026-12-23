@@ -196,17 +196,14 @@ impl Model {
     fn is_quick(&self) -> bool {
         matches!(self.mode, Mode::Quick(_))
     }
-    fn managed_input(&self) -> bool {
-        self.plan
-            .files
-            .iter()
-            .any(|f| f.managed && self.step().inputs.contains(&f.key))
+    fn quick_output(&self) -> QuickOutput {
+        self.plan.quick_output(self.step())
     }
     fn uses_results(&self) -> bool {
-        self.step().tool.uses_results() || self.managed_input()
+        self.quick_output() == QuickOutput::Results
     }
     fn in_place(&self) -> bool {
-        matches!(self.mode, Mode::Quick(tool) if tool.can_update() && !self.copy && !self.managed_input())
+        self.is_quick() && !self.copy && self.quick_output() == QuickOutput::CopyOrUpdate
     }
     fn save_row(&self) -> bool {
         self.is_quick() && self.show.save_row(self.in_place())
