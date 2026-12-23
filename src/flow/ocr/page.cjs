@@ -10,7 +10,10 @@ function finish(status, text = '', quality, placement) {
 }
 
 async function recognize(data, w, h, view) {
-  if (!data.some(x => x < 245)) return finish('blank');
+  if (!data.some(x => x < 245)) {
+    if (view?.damaged?.length) process.exit(24);
+    return finish('blank');
+  }
   const core = await require('./tesseract-core-simd-lstm.cjs')();
   for (const code of langs.split('+')) {
     const file = code + '.traineddata';
@@ -48,7 +51,7 @@ async function recognize(data, w, h, view) {
 
 function usable(p, text) {
   if (!/[\p{Letter}\p{Number}]/u.test(text)
-      || /[\u0000-\u0008\uFFFD\uE000-\uF8FF]/u.test(text)) return false;
+      || invalidUnicode.test(text)) return false;
   // A page image with a searchable title or a page number still needs OCR.
   if (text.match(/[\p{Letter}\p{Number}]/gu).length >= 140 && text.trim().split(/\r?\n/).length >= 3) return true;
   for (const obj of p.objects()) {
@@ -66,10 +69,11 @@ async function run() {
   const p = doc.getPage(+page);
   try {
     if (p.getObjectCount() > 20000) process.exit(21);
+    const native = output === 'layer' && nativeWords(p);
     let text = '';
     if (force !== '1') {
       try { text = p.getText(); } catch { text = ''; }
-      if (usable(p, text)) return finish('native', text);
+      if (!native.repair && usable(p, text)) return finish('native', text);
     }
     const { originalWidth: w, originalHeight: h } = p.getOriginalSize();
     const scale = Math.min(300 / 72, 6000 / Math.max(w, h), Math.sqrt(cap / (w * h)));
@@ -77,7 +81,7 @@ async function run() {
       process.exit(21);
     const bitmap = await p.render({ scale, colorSpace: 'Gray', render: 'bitmap', transparent: false });
     if (bitmap.width * bitmap.height !== bitmap.data.length) process.exit(23);
-    const view = output === 'layer' && geometry(p, bitmap.width, bitmap.height, /[\p{Letter}\p{Number}]/u.test(text));
+    const view = output === 'layer' && geometry(p, bitmap.width, bitmap.height, native);
     await recognize(bitmap.data, bitmap.width, bitmap.height, view);
   } finally {
     p.close();

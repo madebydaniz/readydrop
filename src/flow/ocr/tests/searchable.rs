@@ -192,3 +192,46 @@ fn searchable_retry_reuses_indexed_parent_after_later_step_fails() {
     assert_eq!(retry.text.cache.attempts, [0]);
     assert_eq!(retry.text.recognized, 0);
 }
+
+#[test]
+fn searchable_repairs_invalid_native_words_once_without_duplicating_valid_text() {
+    for name in ["broken-native", "partial-map"] {
+        let d = tempfile::tempdir().unwrap();
+        let mut job = searchable(d.path(), &[&format!("searchable/{name}.pdf")]);
+        let original = fs::read(&job.plan.files[0].path).unwrap();
+        let mut last = vec![];
+        for pass in 1..=2 {
+            let r = job.run(&Progress::default(), &[]);
+            assert!(r.errors.is_empty(), "{name} {pass} {:?}", r.errors);
+            let f = &r.files[0];
+            let data = fs::read(&f.path).unwrap();
+            let text = pdf::read(&data).unwrap().0.extract_text(&[1]).unwrap();
+            assert_eq!(text.matches("HEADER").count(), 1, "{text:?}");
+            assert_eq!(text.matches("ReadyDrop").count(), 1, "{name} {text:?}");
+            assert!(data != original);
+            if pass == 2 {
+                assert!(last == data);
+            }
+            last = data;
+            job.plan.files[0] = scan_source(f.path.clone());
+            job.plan.steps[0].inputs[0] = job.plan.files[0].key;
+        }
+    }
+}
+
+#[test]
+fn searchable_does_not_publish_when_damaged_word_is_obscured() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut job = searchable(dir.path(), &["searchable/broken-native.pdf"]);
+    let path = job.plan.files[0].path.clone();
+    let (mut doc, _) = pdf::read(&fs::read(&path).unwrap()).unwrap();
+    let page = doc.page_iter().next().unwrap();
+    doc.add_page_contents(page, b"1 g 0 0 200 65 re f".to_vec())
+        .unwrap();
+    doc.save(&path).unwrap();
+    job.plan.files[0] = scan_source(path);
+    job.plan.steps[0].inputs[0] = job.plan.files[0].key;
+    let r = job.run(&Progress::default(), &[]);
+    assert!(r.files.is_empty());
+    assert_eq!(r.errors[0].2, "ocr-layout");
+}
