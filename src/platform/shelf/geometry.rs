@@ -88,11 +88,13 @@ impl Area {
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 #[derive(Clone, Copy)]
 pub(super) struct Grab {
     offset: (f64, f64),
     size: (f64, f64),
 }
+#[cfg(any(not(target_os = "macos"), test))]
 impl Grab {
     pub fn new(r: Rect, area: Area, (x, y): (f64, f64)) -> Self {
         Self {

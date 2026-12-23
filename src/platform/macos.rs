@@ -82,6 +82,9 @@ pub fn prepare(window: &Window, cx: &App) {
     handle_close(window, cx);
     // GPUI's titlebar-less panel still has a native title frame with a second corner radius.
     native.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
+    // GPUI PopUp defaults to a menu-level, transient window.
+    native.setLevel(objc2_app_kit::NSFloatingWindowLevel);
+    settings::keep_in_space(window, false);
     if let Some(content) = native.contentView() {
         incoming::install(view, &content, window.to_async(cx));
         content.setWantsLayer(true);

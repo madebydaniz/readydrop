@@ -740,7 +740,7 @@ impl ShelfWindow {
         #[cfg(not(target_os = "macos"))]
         let align = false;
         if let Some(motion) = &mut self.motion {
-            motion.drag(align, cx);
+            motion.drag(align, window, cx);
         }
         if self.action_panel.is_none() && !self.expanded {
             self.grip.update(cx, Grip::press);

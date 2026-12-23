@@ -9,6 +9,7 @@ use objc2_app_kit::{
     NSEvent, NSEventModifierFlags, NSScreen, NSViewLayerContentsPlacement, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+use std::time::{Duration, Instant};
 
 fn rect(r: NSRect) -> Rect {
     Rect {
@@ -20,6 +21,50 @@ fn rect(r: NSRect) -> Rect {
 }
 fn native(r: Rect) -> NSRect {
     NSRect::new(NSPoint::new(r.x, r.y), NSSize::new(r.w, r.h))
+}
+
+fn movement_area(mut frame: Rect, visible: Rect, inset: f64, grid: f64) -> Area {
+    // The Dock only occupies part of its edge. Keep the entire edge usable.
+    let top = (visible.y + visible.h).min(frame.y + frame.h - inset);
+    frame.h = top - frame.y;
+    Area {
+        bounds: frame,
+        units: 1.,
+        grid,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    align_from: Option<Rect>,
+    pub dock: BorderClick,
+    released: Option<(Rect, Area, Instant)>,
+}
+
+impl Drag {
+    pub fn new(align_from: Option<Rect>) -> Self {
+        Self {
+            align_from,
+            dock: BorderClick::None,
+            released: None,
+        }
+    }
+
+    // Window Server can finish the move after button-up. Require a quiet
+    // interval on the destination display before resuming frame writes.
+    fn settled(&mut self, busy: bool, frame: Rect, area: Area, now: Instant) -> bool {
+        if busy {
+            self.released = None;
+        } else if let Some((r, a, since)) = self.released
+            && r == frame
+            && a == area
+        {
+            return now.duration_since(since) >= Duration::from_millis(50);
+        } else {
+            self.released = Some((frame, area, now));
+        }
+        false
+    }
 }
 
 pub(super) fn dock(r: Rect, area: Area, action: BorderClick) -> Rect {
@@ -57,15 +102,28 @@ impl Host {
                 .distance(p)
                 .total_cmp(&rect(b.frame()).distance(p))
         })?;
-        Some(Area {
-            bounds: rect(screen.visibleFrame()),
-            units: 1.,
-            grid: screen.backingScaleFactor(),
-        })
+        let inset = if objc2::available!(macos = 12.0) {
+            screen.safeAreaInsets().top
+        } else {
+            0.
+        };
+        Some(movement_area(
+            rect(screen.frame()),
+            rect(screen.visibleFrame()),
+            inset,
+            screen.backingScaleFactor(),
+        ))
     }
-    pub fn pointer(&self) -> Option<((f64, f64), bool)> {
-        let p = NSEvent::mouseLocation();
-        Some(((p.x, p.y), macos::primary_button_down()))
+    pub fn begin_drag(&self, window: &Window) {
+        self.panel.setAlphaValue(1.);
+        // GPUI passes NSApp.currentEvent to performWindowDragWithEvent:.
+        window.start_window_move();
+    }
+    pub fn settled(&self, drag: &mut Drag, r: Rect, area: Area) -> bool {
+        let busy = macos::primary_button_down()
+            || !self.panel.isOnActiveSpace()
+            || !self.panel.isVisible();
+        drag.settled(busy, r, area, Instant::now())
     }
     pub fn apply(&self, r: Rect, alpha: f64) {
         if self.panel.alphaValue() != alpha {
@@ -75,8 +133,21 @@ impl Host {
             self.panel.setFrame_display(native(r), true);
         }
     }
-    pub fn snap(&self, r: Rect, area: Area, cx: &mut App) -> Rect {
-        if NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command) {
+    pub fn destination(
+        &self,
+        drag: Drag,
+        released: Rect,
+        area: Area,
+        size: super::Dimensions,
+        cx: &mut App,
+    ) -> Rect {
+        let r = area.target(released, size);
+        if drag.dock != BorderClick::None {
+            return dock(r, area, drag.dock);
+        }
+        if drag.align_from.is_none_or(|origin| origin == released)
+            || NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command)
+        {
             return r;
         }
         for handle in cx.windows() {
@@ -107,5 +178,127 @@ impl Host {
             }
         }
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::shelf::Transition;
+
+    #[test]
+    fn dock_side_does_not_reserve_an_entire_strip() {
+        let screen = Rect {
+            x: -1440.,
+            y: -170.,
+            w: 1440.,
+            h: 900.,
+        };
+        for visible in [
+            Rect {
+                y: -118.,
+                h: 816.,
+                ..screen
+            },
+            Rect {
+                x: -1388.,
+                w: 1388.,
+                h: 868.,
+                ..screen
+            },
+            Rect {
+                w: 1388.,
+                h: 868.,
+                ..screen
+            },
+        ] {
+            let area = movement_area(screen, visible, 0., 2.);
+            assert_eq!(area.bounds, Rect { h: 868., ..screen });
+            for left in [true, false] {
+                let mut r = Rect {
+                    x: if left { -1440. } else { -198. },
+                    y: screen.y,
+                    w: 198.,
+                    h: 207.,
+                };
+                for size in [(400., 304.), (408., 526.), (400., 304.), (198., 207.)] {
+                    let target = area.target(r, size);
+                    let transition = Transition::new(r, target, false, false);
+                    for i in 0..=40 {
+                        let (step, _, _) = transition.sample(area, i as f64 / 200.);
+                        assert_eq!(step.y, screen.y);
+                        assert_eq!(
+                            if left { step.x } else { step.x + step.w },
+                            if left { -1440. } else { 0. }
+                        );
+                    }
+                    r = target;
+                    assert_eq!(area.target(r, size), r);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn notch_and_menu_use_the_lower_top_edge_after_rounding() {
+        let screen = Rect {
+            x: 400.,
+            y: 120.,
+            w: 1000.,
+            h: 800.,
+        };
+        let menu = Rect { h: 771., ..screen };
+        for (visible, inset, limit) in [
+            (menu, 0., 891.),
+            (menu, 35.2, 884.5),
+            (screen, 37., 883.),
+            (screen, 0., 920.),
+        ] {
+            let area = movement_area(screen, visible, inset, 2.);
+            let r = area.fit(Rect {
+                y: 900.,
+                w: 198.,
+                h: 207.,
+                ..screen
+            });
+            assert_eq!(r.y + r.h, limit);
+            let expanded = area.target(r, (408., 526.));
+            assert_eq!(expanded.y + expanded.h, limit);
+        }
+    }
+
+    #[test]
+    fn native_drag_waits_for_release_and_a_stable_destination() {
+        let a = Rect {
+            x: 0.,
+            y: 0.,
+            w: 1200.,
+            h: 900.,
+        };
+        let area = movement_area(a, a, 0., 2.);
+        let at = |ms| Duration::from_millis(ms);
+        let t = Instant::now();
+        let start = Rect {
+            x: 10.,
+            y: 50.,
+            w: 290.,
+            h: 250.,
+        };
+        let end = Rect {
+            x: 400.,
+            y: 0.,
+            ..start
+        };
+        let mut drag = Drag::new(Some(start));
+        assert!(!drag.settled(true, start, area, t));
+        assert!(!drag.settled(true, end, area, t + at(500)));
+        assert!(!drag.settled(false, start, area, t + at(510)));
+        assert!(!drag.settled(false, end, area, t + at(575)));
+        let changed = Area { grid: 1., ..area };
+        assert!(!drag.settled(false, end, changed, t + at(640)));
+        assert!(!drag.settled(true, end, changed, t + at(725)));
+        assert!(!drag.settled(false, end, changed, t + at(800)));
+        assert!(!drag.settled(false, end, changed, t + at(830)));
+        assert!(drag.settled(false, end, changed, t + at(855)));
     }
 }

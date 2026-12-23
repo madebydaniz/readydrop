@@ -11,8 +11,12 @@ mod native;
 #[cfg(test)]
 mod tests;
 
-use geometry::{Area, Grab, Rect};
+#[cfg(not(target_os = "macos"))]
+use geometry::Grab as Drag;
+use geometry::{Area, Rect};
 use gpui::{App, Bounds, Pixels, Size, Task, Window, point, px, size};
+#[cfg(target_os = "macos")]
+use native::Drag;
 use native::Host;
 use std::{
     cell::Cell,
@@ -85,11 +89,7 @@ impl Transition {
 enum Activity {
     Idle,
     Resize(Transition),
-    Drag {
-        grab: Grab,
-        #[cfg(target_os = "macos")]
-        align_from: Option<Rect>,
-    },
+    Drag(Drag),
 }
 
 // Only the current task writes native frames. All writes happen outside
@@ -138,7 +138,7 @@ impl Motion {
         if self.requested.replace(size) == size {
             return;
         }
-        if matches!(self.activity.get(), Activity::Drag { .. }) {
+        if matches!(self.activity.get(), Activity::Drag(_)) {
             return;
         }
         let Some((r, area)) = self.host.current() else {
@@ -153,27 +153,31 @@ impl Motion {
         self.run(Activity::Resize(transition), cx);
     }
 
-    pub fn drag(&mut self, _align: bool, cx: &App) {
-        let Some((origin, area)) = self.host.current() else {
-            return;
-        };
-        let Some((point, _)) = self.host.pointer() else {
-            return;
-        };
-        self.run(
-            Activity::Drag {
-                grab: Grab::new(origin, area, point),
-                #[cfg(target_os = "macos")]
-                align_from: _align.then_some(origin),
-            },
-            cx,
-        );
+    pub fn drag(&mut self, _align: bool, _window: &Window, cx: &App) {
+        #[cfg(target_os = "macos")]
+        {
+            let from = self.host.current().map(|(r, _)| r).filter(|_| _align);
+            // Invalidate even the idle writer before handing off this mouse-down.
+            self.run(Activity::Drag(Drag::new(from)), cx);
+            self.host.begin_drag(_window);
+        }
+        #[cfg(not(target_os = "macos"))]
+        if let Some((origin, area)) = self.host.current()
+            && let Some((point, _)) = self.host.pointer()
+        {
+            self.run(Activity::Drag(Drag::new(origin, area, point)), cx);
+        }
     }
 
     #[cfg(target_os = "macos")]
     pub fn dock(&mut self, action: crate::settings::interaction::BorderClick, cx: &App) {
         use crate::settings::interaction::BorderClick;
         if action == BorderClick::None {
+            return;
+        }
+        if let Activity::Drag(mut drag) = self.activity.get() {
+            drag.dock = action;
+            self.activity.set(Activity::Drag(drag));
             return;
         }
         let Some((r, area)) = self.host.current() else {
@@ -210,6 +214,8 @@ impl Motion {
         let requested = self.requested.clone();
         let current = Rc::downgrade(&self.activity);
         self.task = Some(cx.spawn(async move |cx| {
+            #[cfg(target_os = "macos")]
+            let mut settled_area = None;
             loop {
                 let Some((r, area)) = host.current() else {
                     cx.background_executor()
@@ -222,6 +228,10 @@ impl Motion {
                 };
                 let active = !matches!(state.get(), Activity::Idle);
                 let (frame, alpha) = match state.get() {
+                    // Mission Control owns temporary placement. Only a changed
+                    // work area requires correcting a settled macOS window.
+                    #[cfg(target_os = "macos")]
+                    Activity::Idle if settled_area == Some(area) => (r, 1.),
                     Activity::Idle => (area.target(r, requested.get()), 1.),
                     Activity::Resize(t) => {
                         let (frame, alpha, p) = t.sample(area, t.start.elapsed().as_secs_f64());
@@ -230,21 +240,33 @@ impl Motion {
                         }
                         (frame, alpha)
                     }
-                    Activity::Drag {
-                        grab,
-                        #[cfg(target_os = "macos")]
-                        align_from,
-                    } => {
+                    #[cfg(target_os = "macos")]
+                    Activity::Drag(mut drag) => {
+                        if !host.settled(&mut drag, r, area) {
+                            state.set(Activity::Drag(drag));
+                            drop(state);
+                            cx.background_executor()
+                                .timer(Duration::from_millis(16))
+                                .await;
+                        } else {
+                            let from = area.fit(r);
+                            let to = cx
+                                .update(|cx| host.destination(drag, r, area, requested.get(), cx));
+                            state.set(Activity::Resize(Transition::new(
+                                from,
+                                to,
+                                false,
+                                cx.update(|cx| cx.reduce_motion()),
+                            )));
+                        }
+                        continue;
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    Activity::Drag(grab) => {
                         let (pointer, down) = host.pointer().unwrap_or((r.center(), false));
                         let work = host.at(pointer).unwrap_or(area);
                         let frame = grab.frame(work, pointer);
-                        #[cfg(target_os = "macos")]
-                        let mut frame = frame;
                         if !down {
-                            #[cfg(target_os = "macos")]
-                            if align_from.is_some_and(|origin| frame != origin) {
-                                frame = cx.update(|cx| host.snap(frame, work, cx));
-                            }
                             let to = work.target(frame, requested.get());
                             state.set(if frame == to {
                                 Activity::Idle
@@ -261,6 +283,11 @@ impl Motion {
                     }
                 };
                 let idle = matches!(state.get(), Activity::Idle);
+                #[cfg(target_os = "macos")]
+                if idle {
+                    settled_area =
+                        (!active || area.target(frame, requested.get()) == frame).then_some(area);
+                }
                 drop(state);
                 if current.upgrade().is_none() {
                     break;
