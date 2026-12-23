@@ -315,3 +315,5 @@ model-invalid = Ungültiges oder unvollständiges Modell. Download wiederholen.
 model-network = Download fehlgeschlagen. Verbindung prüfen.
 model-delete-failed = Modelldatei konnte nicht entfernt werden.
 pref-save-failed = Einstellungen konnten nicht gelesen oder gesichert werden.
+model-reinstall = Neu installieren
+model-no-matches = Keine weiteren passenden Sprachen.

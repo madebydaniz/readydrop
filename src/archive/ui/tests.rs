@@ -331,16 +331,15 @@ fn app_settings_open_independently_of_the_archive_window(cx: &mut gpui::TestAppC
         .unwrap();
     cx.run_until_parked();
     for _ in 0..2 {
-        cx.update(open_settings);
+        cx.update(crate::settings::preferences::open_archive_settings);
         cx.run_until_parked();
     }
     cx.update(|cx| {
-        let panels = cx
-            .windows()
+        assert_eq!(cx.windows().len(), 2);
+        let panels = crate::settings::preferences::archive_settings(cx)
             .into_iter()
-            .filter_map(|w| w.downcast::<Panel>())
-            .map(|w| {
-                let p = w.read(cx).unwrap();
+            .map(|panel| {
+                let p = panel.read(cx);
                 (p.mode, p.owner)
             })
             .collect::<Vec<_>>();

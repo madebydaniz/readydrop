@@ -467,6 +467,8 @@ impl Tools {
                                 ("install-model", i),
                                 if matches!(state, Status::Failed(_)) {
                                     "model-retry"
+                                } else if manager.removed(id) {
+                                    "model-reinstall"
                                 } else {
                                     "model-install"
                                 },
@@ -507,14 +509,16 @@ impl Tools {
                 })),
             )
             .child(form::small(tr("model-note")))
+            .child(label(tr("model-available")))
             .child(
-                field_row("model-available").child(div().w(px(200.)).child(self.input(
+                field_row("model-search").child(div().w(px(200.)).child(self.input(
                     "model-search",
                     Entry::Search,
                     cx,
                 ))),
             )
             .when(count > 0, |r| r.child(available))
+            .when(count == 0, |r| r.child(small(tr("model-no-matches"))))
     }
 }
 #[cfg(test)]

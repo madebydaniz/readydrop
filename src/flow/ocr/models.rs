@@ -146,6 +146,9 @@ impl Manager {
         }
         Ok(())
     }
+    pub fn removed(&self, id: Id) -> bool {
+        self.state.lock().unwrap().disabled.contains(id)
+    }
     pub fn status(&self, id: Id) -> Status {
         let state = self.state.lock().unwrap();
         if let Some(task) = state.downloads.get(id) {

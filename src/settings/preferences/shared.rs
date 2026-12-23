@@ -2,22 +2,6 @@ use super::*;
 use crate::{app::recovery, flow::ui::preferences::Group, shelf::file_size, ui};
 use std::path::Path;
 
-pub(crate) fn open_ocr(cx: &mut App) {
-    cx.defer(|cx| {
-        open(cx);
-        if let Some(h) = cx
-            .windows()
-            .into_iter()
-            .find_map(|h| h.downcast::<Preferences>())
-        {
-            let _ = h.update(cx, |v, _, cx| {
-                v.sheet = None;
-                v.navigate(Page::Ocr, cx);
-            });
-        }
-    });
-}
-
 fn usage(path: &Path) -> Option<u64> {
     let stat = match path.symlink_metadata() {
         Ok(s) => s,
@@ -111,10 +95,10 @@ impl Preferences {
             return;
         };
         let work = cx.background_spawn(async move {
-            let mut sizes = ["history.json", "Content", "Results", "OCR/models-v1"]
-                .map(|p| usage(&dir.join(p)));
+            let [history, clipboard, results] =
+                ["history.json", "Content", "Results"].map(|p| usage(&dir.join(p)));
             let models = dir.join("OCR/models-v1");
-            sizes[3] = match models.read_dir() {
+            let installed = match models.read_dir() {
                 Ok(entries) => entries
                     .map(|e| {
                         let p = e.ok()?.path();
@@ -128,7 +112,7 @@ impl Preferences {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(0),
                 Err(_) => None,
             };
-            sizes
+            [history, clipboard, results, installed]
         });
         cx.spawn(async move |weak, cx| {
             let sizes = work.await;
@@ -207,5 +191,41 @@ impl Preferences {
             .child(form::small(tr("pref-storage-note")))
             .child(form::small(tr("clear-help")))
             .child(buttons)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[gpui::test]
+    fn manage_opens_languages_on_first_frame_and_reuses_the_settings_window(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::flow::ui::install(cx, dir.path().join("flows.json"));
+            crate::flow::ui::install_models(cx, dir.path(), true, "en");
+            open_ocr(cx)
+        });
+        cx.run_until_parked();
+        let window = cx.update(|cx| {
+            cx.windows()
+                .into_iter()
+                .find_map(|h| h.downcast::<Preferences>())
+                .unwrap()
+        });
+        window
+            .update(cx, |v, _, cx| {
+                assert!(v.page == Page::Ocr && v.tools.is_some());
+                v.navigate(Page::Pictures, cx);
+            })
+            .unwrap();
+        cx.update(open_ocr);
+        cx.run_until_parked();
+        window
+            .update(cx, |v, _, cx| {
+                assert!(v.page == Page::Ocr && v.tools.is_some());
+                assert_eq!(cx.windows().len(), 1);
+            })
+            .unwrap();
     }
 }

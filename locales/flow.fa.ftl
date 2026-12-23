@@ -315,3 +315,5 @@ model-invalid = مدل نامعتبر یا ناقص است. دوباره دری�
 model-network = دریافت ناموفق بود. اتصال را بررسی کنید.
 model-delete-failed = حذف فایل مدل ممکن نشد.
 pref-save-failed = خواندن یا ذخیرهٔ تنظیمات ممکن نشد.
+model-reinstall = نصب دوباره
+model-no-matches = زبان دیگری با این جست‌وجو پیدا نشد.

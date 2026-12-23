@@ -78,32 +78,68 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("zh-TW", "@繁體中文"),
 ];
 mod shared;
-pub(crate) use shared::open_ocr;
 pub fn open(cx: &mut App) {
+    open_at(None, cx);
+}
+pub(crate) fn open_ocr(cx: &mut App) {
+    cx.defer(|cx| open_at(Some(Page::Ocr), cx));
+}
+#[cfg(all(test, not(target_os = "macos")))]
+pub(crate) fn open_archive_settings(cx: &mut App) {
+    open_at(Some(Page::Archives), cx);
+}
+#[cfg(all(test, not(target_os = "macos")))]
+pub(crate) fn archive_settings(cx: &App) -> Vec<Entity<crate::archive::ui::Panel>> {
+    cx.windows()
+        .into_iter()
+        .filter_map(|h| h.downcast::<Preferences>())
+        .filter_map(|h| h.read(cx).ok()?.archives.clone())
+        .collect()
+}
+fn open_at(page: Option<Page>, cx: &mut App) {
+    if let Some(h) = cx
+        .windows()
+        .into_iter()
+        .find_map(|h| h.downcast::<Preferences>())
+    {
+        cx.activate(true);
+        let _ = h.update(cx, |v, w, cx| {
+            if let Some(page) = page {
+                v.sheet = None;
+                v.navigate(page, cx);
+            }
+            w.activate_window();
+        });
+        return;
+    }
+    let build = move |w: &mut Window, cx: &mut Context<Preferences>| {
+        let mut v = Preferences::new(w, cx);
+        if let Some(page) = page {
+            v.navigate(page, cx)
+        }
+        v
+    };
+    let extent = size(px(700.), px(600.));
+    #[cfg(target_os = "macos")]
+    macos::open_panel(cx, extent, build);
     #[cfg(not(target_os = "macos"))]
     {
         cx.activate(true);
-        if let Some(h) = cx
-            .windows()
-            .into_iter()
-            .find(|h| h.downcast::<Preferences>().is_some())
-        {
-            let _ = h.update(cx, |_, w, _| w.activate_window());
-            return;
-        }
-        let bounds = gpui::Bounds::centered(None, size(px(700.), px(600.)), cx);
-        let _ = cx.open_window(
+        let bounds = gpui::Bounds::centered(None, extent, cx);
+        cx.open_window(
             gpui::WindowOptions {
                 window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
                 is_resizable: false,
                 is_minimizable: false,
                 ..Default::default()
             },
-            |w, cx| cx.new(|cx| Preferences::new(w, cx)),
-        );
+            move |w, cx| {
+                crate::ui::theme::follow_system(w);
+                cx.new(|cx| build(w, cx))
+            },
+        )
+        .detach_and_log_err(cx);
     }
-    #[cfg(target_os = "macos")]
-    macos::open_panel(cx, size(px(700.), px(600.)), Preferences::new);
 }
 
 // Registered shortcuts reach the system handler before the focused GPUI view.

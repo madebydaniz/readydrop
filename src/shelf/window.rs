@@ -191,7 +191,10 @@ impl ShelfWindow {
                 .overrides
                 .unwrap_or(crate::settings::profile::Overrides {
                     color: saved.settings.color != 0,
+                    #[cfg(target_os = "macos")]
                     space: saved.settings.own_space,
+                    #[cfg(not(target_os = "macos"))]
+                    space: false,
                     sort: saved.sort != Sort::Added,
                 });
         }

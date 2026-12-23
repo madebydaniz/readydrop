@@ -36,7 +36,8 @@ fn shift(cx: &Context<Panel>, key: &'static str, i: usize, n: usize, steps: bool
         let j = i.saturating_add_signed(delta);
         if steps {
             if i == j {
-                v.plan.steps.remove(i);
+                let removed = v.plan.steps.remove(i);
+                v.inherited.remove(&removed.id);
             } else {
                 v.plan.steps.swap(i, j)
             }

@@ -81,6 +81,14 @@ impl Panel {
             library = library.child(entry(k, tr(k)).on_click(cx.listener(move |v, _, _, cx| {
                 let d = v.defaults(cx);
                 v.plan.example(i, &d);
+                // The web preset fixes size and format. The PDF examples inherit tool options.
+                v.inherited = v
+                    .plan
+                    .steps
+                    .iter()
+                    .filter(|_| i != 0)
+                    .map(|s| s.id)
+                    .collect();
                 v.edit(0, cx);
             })))
         }

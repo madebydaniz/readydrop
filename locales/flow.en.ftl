@@ -315,3 +315,5 @@ model-invalid = Invalid or incomplete model. Retry the download.
 model-network = Download failed. Check your connection.
 model-delete-failed = Could not remove the model file.
 pref-save-failed = Could not read or save settings.
+model-reinstall = Reinstall
+model-no-matches = No more matching languages.
