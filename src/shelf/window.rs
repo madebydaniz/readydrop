@@ -81,6 +81,7 @@ pub(crate) struct ShelfWindow {
     pub(crate) transfer_dialog: Option<transfer::Dialog>,
     grip: gpui::Entity<Grip>,
     pub(crate) focus: FocusHandle,
+    pub(crate) dock: crate::platform::shelf::Dock,
     motion: Option<crate::platform::shelf::Motion>,
     requested: Size<Pixels>,
 }
@@ -96,6 +97,7 @@ impl ShelfWindow {
             if !window.is_window_active()
                 && this.action_panel.is_none()
                 && !this.transferring
+                && this.dock.edge().is_none()
                 && this.expanded
                 && this.outgoing.is_none()
                 && !this
@@ -112,6 +114,7 @@ impl ShelfWindow {
                 cx.notify();
             }
         });
+        let dock = crate::platform::shelf::Dock::default();
         Self {
             _subscriptions: [release, changes, activation],
             shelf: Shelf::default(),
@@ -148,7 +151,13 @@ impl ShelfWindow {
             transfer_dialog: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
-            motion: crate::platform::shelf::Motion::new(window, cx, panel_size(false)),
+            motion: crate::platform::shelf::Motion::new(
+                window,
+                cx,
+                panel_size(false),
+                dock.clone(),
+            ),
+            dock,
             requested: panel_size(false),
         }
     }

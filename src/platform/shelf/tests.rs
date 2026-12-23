@@ -157,3 +157,89 @@ fn invalid_first_frame_overshoot_retarget_drag_and_display_removal() {
     let reduced = Transition::new(first, target, true, true);
     assert_eq!(reduced.sample(area, 0.), (target, 1., 1.));
 }
+
+#[test]
+fn docking_uses_the_released_display_and_keeps_only_the_handle_in_bounds() {
+    let a = screen(2.);
+    let start = Rect {
+        x: 50.,
+        y: 310.,
+        w: 198.,
+        h: 207.,
+    };
+    let end = Rect { x: -1440., ..start };
+    let dock = Dock::default();
+    let size = (198., 207.);
+    // The pointer is inside the display, even if the body is clamped.
+    assert!(dock.release(start, end, a, (-1390., 350.)).is_none());
+    assert!(dock.release(end, end, a, (-1440., 350.)).is_none());
+    let action = dock.release(start, end, a, (-1440., 350.)).unwrap();
+    let handle = dock.place(action, a, end, size);
+    assert_eq!(dock.edge(), Some(Edge::Left));
+    assert_eq!(handle, Rect { w: 32., ..end });
+    assert_eq!(dock.resting(a, handle, size), handle);
+    let b = Area {
+        bounds: Rect { x: 0., ..a.bounds },
+        units: 1.5,
+        grid: 1.,
+    };
+    let changed = dock.resting(b, handle, size);
+    inside(b, changed);
+    assert_eq!((changed.x, changed.w), (0., 48.));
+    let released = Rect { x: 560., ..changed };
+    let restore = dock
+        .release(changed, released, b, released.center())
+        .unwrap();
+    let body = dock.place(restore, b, released, size);
+    assert_eq!(dock.edge(), None);
+    assert_eq!(body.w, 297.);
+    inside(b, body);
+    assert!((body.center().0 - released.center().0).abs() <= 0.5);
+    #[cfg(target_os = "macos")]
+    {
+        let corner = dock.place(Placement::Corner, a, end, size);
+        assert_eq!((corner.w, corner.h), size);
+        assert_eq!(dock.edge(), None);
+    }
+}
+
+#[gpui::test]
+fn docked_shelf_reveals_same_view_name_files_and_selection(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = cx.add_window_view(crate::ShelfWindow::new);
+    let path = tempfile::NamedTempFile::new().unwrap();
+    let size = (400., 304.);
+    let a = screen(2.);
+    let r = Rect {
+        x: -401.,
+        y: 250.,
+        w: 400.,
+        h: 304.,
+    };
+    let (id, handle) = view.update(cx, |v, cx| {
+        v.title = "Atlas".into();
+        v.expanded = true;
+        v.grid = true;
+        v.shelf.add(&[path.path().to_owned()]);
+        v.shelf.items[0].selected = true;
+        let handle = v.dock.place(Placement::Dock, a, r, size);
+        cx.notify();
+        (v.history_id, handle)
+    });
+    cx.simulate_resize(gpui::size(px(handle.w as f32), px(handle.h as f32)));
+    view.update(cx, |v, cx| {
+        assert_eq!(v.dock.edge(), Some(Edge::Right));
+        let click = v.dock.release(handle, handle, a, handle.center()).unwrap();
+        let body = v.dock.place(click, a, handle, size);
+        assert_eq!((body.w, body.h), size);
+        cx.notify();
+    });
+    cx.simulate_resize(crate::shelf::window::panel_size(true));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.dock.edge(), None);
+        assert_eq!(v.history_id, id);
+        assert_eq!(v.title, "Atlas");
+        assert!(v.expanded && v.grid);
+        assert_eq!(v.shelf.selection_count(), 1);
+        assert_eq!(v.shelf.items[0].path, path.path());
+    });
+}

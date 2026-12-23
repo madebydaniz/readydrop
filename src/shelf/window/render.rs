@@ -1,5 +1,7 @@
 use super::*;
+use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::icon_button as control;
+use crate::ui::components::edge_handle::{self, Direction};
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
 fn popup_control(
@@ -165,6 +167,13 @@ impl ShelfWindow {
                         })
                         .map(item),
                 );
+                if self.motion.is_some() {
+                    rows.push(
+                        row("snap-edge", "M3 4h18v16H3zM7 4v16m9-12-4 4 4 4")
+                            .on_click(cx.listener(|this, _, _, cx| this.dock_to_edge(cx)))
+                            .into_any_element(),
+                    );
+                }
             }
         }
         let width = px(if self.expanded { 250. } else { 184. });
@@ -715,6 +724,14 @@ impl ShelfWindow {
             )
     }
 
+    pub(super) fn dock_to_edge(&mut self, cx: &mut Context<Self>) {
+        self.popup = None;
+        if let Some(motion) = &mut self.motion {
+            motion.place(Placement::Dock, cx);
+            cx.notify();
+        }
+    }
+
     fn begin_move(
         &mut self,
         _event: &gpui::MouseDownEvent,
@@ -722,21 +739,35 @@ impl ShelfWindow {
         cx: &mut Context<Self>,
     ) {
         #[cfg(target_os = "macos")]
-        let align = if let Some(prefs) = crate::settings::interaction::Interaction::get(cx) {
-            if self.action_panel.is_none() && _event.click_count == 2 {
-                let body = Bounds::new(Default::default(), window.viewport_size()).inset(px(12.));
-                if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position)
-                {
-                    self.perform(ShelfAction::Reveal, window, cx);
-                } else if let Some(motion) = &mut self.motion {
-                    motion.dock(prefs.border, cx);
-                }
+        let prefs = crate::settings::interaction::Interaction::get(cx);
+        if self.action_panel.is_none() && _event.click_count == 2 {
+            let body = Bounds::new(Default::default(), window.viewport_size()).inset(px(12.));
+            if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position) {
+                #[cfg(target_os = "macos")]
+                self.perform(ShelfAction::Reveal, window, cx);
                 return;
             }
-            prefs.align && !_event.modifiers.platform
-        } else {
-            false
-        };
+            #[cfg(target_os = "macos")]
+            {
+                use crate::settings::interaction::BorderClick;
+                match prefs.map(|p| p.border).unwrap_or_default() {
+                    BorderClick::Edge => self.dock_to_edge(cx),
+                    BorderClick::Corner => {
+                        if let Some(motion) = &mut self.motion {
+                            motion.place(Placement::Corner, cx);
+                        }
+                    }
+                    BorderClick::None => {}
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            if !body.contains(&_event.position) {
+                self.dock_to_edge(cx);
+            }
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let align = prefs.is_some_and(|p| p.align) && !_event.modifiers.platform;
         #[cfg(not(target_os = "macos"))]
         let align = false;
         if let Some(motion) = &mut self.motion {
@@ -760,6 +791,28 @@ impl ShelfWindow {
 
 impl Render for ShelfWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(edge) = self.dock.edge() {
+            let direction = match edge {
+                Edge::Left => Direction::Right,
+                Edge::Right => Direction::Left,
+                Edge::MinY if cfg!(target_os = "macos") => Direction::Up,
+                Edge::MaxY if !cfg!(target_os = "macos") => Direction::Up,
+                _ => Direction::Down,
+            };
+            return div()
+                .id("docked-shelf")
+                .size_full()
+                .child(edge_handle::handle(
+                    direction,
+                    self.title.clone(),
+                    self.settings.accent(),
+                    cx.listener(|this, _, w, cx| {
+                        if let Some(motion) = &mut this.motion {
+                            motion.drag(false, w, cx);
+                        }
+                    }),
+                ));
+        }
         let previous = self
             .motion
             .as_ref()
@@ -896,7 +949,7 @@ impl Render for ShelfWindow {
                         .is_some_and(|p| p.move_aside)
                     && let Some(motion) = &mut this.motion
                 {
-                    motion.dock(crate::settings::interaction::BorderClick::Corner, cx);
+                    motion.place(Placement::Corner, cx);
                 }
             }))
             .when(constrained, |el| {

@@ -12,7 +12,7 @@ impl Rect {
     pub fn center(self) -> (f64, f64) {
         (self.x + self.w / 2., self.y + self.h / 2.)
     }
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(not(windows), test))]
     pub fn intersection(self, b: Self) -> Option<Self> {
         let x = self.x.max(b.x);
         let y = self.y.max(b.y);

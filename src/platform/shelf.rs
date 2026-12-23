@@ -1,3 +1,5 @@
+mod dock;
+pub(crate) use dock::{Dock, Edge, Placement};
 mod geometry;
 #[cfg(target_os = "linux")]
 #[path = "shelf/linux.rs"]
@@ -108,19 +110,20 @@ impl Transition {
 enum Activity {
     Idle,
     Resize(Transition),
-    Drag(Drag),
+    Drag(Drag, Rect, Option<Placement>),
 }
 
 // Only the current task writes native frames. All writes happen outside
 // GPUI updates because a native resize can synchronously re-enter GPUI.
 pub(crate) struct Motion {
     host: Rc<Host>,
+    dock: Dock,
     requested: Rc<Cell<Dimensions>>,
     activity: Rc<Cell<Activity>>,
     task: Option<Task<()>>,
 }
 impl Motion {
-    pub fn new(window: &Window, cx: &App, size: Size<Pixels>) -> Option<Self> {
+    pub fn new(window: &Window, cx: &App, size: Size<Pixels>, dock: Dock) -> Option<Self> {
         if cfg!(test) {
             return None;
         }
@@ -141,6 +144,7 @@ impl Motion {
         };
         let mut motion = Self {
             host,
+            dock,
             requested: Rc::new(Cell::new(requested)),
             activity: Rc::new(Cell::new(Activity::Idle)),
             task: None,
@@ -157,7 +161,7 @@ impl Motion {
         if self.requested.replace(size) == size {
             return;
         }
-        if matches!(self.activity.get(), Activity::Drag(_)) {
+        if self.dock.edge().is_some() || matches!(self.activity.get(), Activity::Drag(..)) {
             return;
         }
         let Some((r, area)) = self.host.current() else {
@@ -175,34 +179,40 @@ impl Motion {
     pub fn drag(&mut self, _align: bool, _window: &Window, cx: &App) {
         #[cfg(target_os = "macos")]
         {
-            let from = self.host.current().map(|(r, _)| r).filter(|_| _align);
+            let Some((origin, _)) = self.host.current() else {
+                return;
+            };
             // Invalidate even the idle writer before handing off this mouse-down.
-            self.run(Activity::Drag(Drag::new(from)), cx);
+            self.run(
+                Activity::Drag(Drag::new(_align.then_some(origin)), origin, None),
+                cx,
+            );
             self.host.begin_drag(_window);
         }
         #[cfg(not(target_os = "macos"))]
         if let Some((origin, area)) = self.host.current()
             && let Some((point, _)) = self.host.pointer()
         {
-            self.run(Activity::Drag(Drag::new(origin, area, point)), cx);
+            self.run(
+                Activity::Drag(Drag::new(origin, area, point), origin, None),
+                cx,
+            );
         }
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn dock(&mut self, action: crate::settings::interaction::BorderClick, cx: &App) {
-        use crate::settings::interaction::BorderClick;
-        if action == BorderClick::None {
-            return;
-        }
-        if let Activity::Drag(mut drag) = self.activity.get() {
-            drag.dock = action;
-            self.activity.set(Activity::Drag(drag));
+    pub fn place(&mut self, action: Placement, cx: &App) {
+        if let Activity::Drag(drag, start, _) = self.activity.get() {
+            self.activity.set(Activity::Drag(drag, start, Some(action)));
             return;
         }
         let Some((r, area)) = self.host.current() else {
             return;
         };
-        let to = native::dock(area.target(r, self.requested.get()), area, action);
+        #[cfg(target_os = "macos")]
+        let work = self.host.work(area, action);
+        #[cfg(not(target_os = "macos"))]
+        let work = area;
+        let to = self.dock.place(action, work, r, self.requested.get());
         self.run(
             Activity::Resize(Transition::new(area.fit(r), to, false, cx.reduce_motion())),
             cx,
@@ -229,6 +239,7 @@ impl Motion {
         self.task = None;
         self.activity = Rc::new(Cell::new(next));
         let host = self.host.clone();
+        let dock = self.dock.clone();
         let requested = self.requested.clone();
         let current = Rc::downgrade(&self.activity);
         self.task = Some(cx.spawn(async move |cx| {
@@ -247,12 +258,24 @@ impl Motion {
                     break;
                 };
                 let active = !matches!(state.get(), Activity::Idle);
+                #[cfg(target_os = "macos")]
+                let resting_area = || {
+                    if dock.edge().is_some() {
+                        host.work(area, Placement::Dock)
+                    } else {
+                        area
+                    }
+                };
                 let (frame, alpha) = match state.get() {
                     // Mission Control owns temporary placement. Only a changed
                     // work area requires correcting a settled macOS window.
                     #[cfg(target_os = "macos")]
-                    Activity::Idle if settled_area == Some(area) => (r, 1.),
-                    Activity::Idle => (area.target(r, requested.get()), 1.),
+                    Activity::Idle if settled_area == Some(resting_area()) => (r, 1.),
+                    Activity::Idle => {
+                        #[cfg(target_os = "macos")]
+                        let area = resting_area();
+                        (dock.resting(area, r, requested.get()), 1.)
+                    }
                     Activity::Resize(mut t) => {
                         let elapsed = t.start.elapsed().as_secs_f64();
                         #[cfg(target_os = "macos")]
@@ -266,17 +289,31 @@ impl Motion {
                         (frame, alpha)
                     }
                     #[cfg(target_os = "macos")]
-                    Activity::Drag(mut drag) => {
+                    Activity::Drag(mut drag, start, pending) => {
                         if !host.settled(&mut drag, r, area) {
-                            state.set(Activity::Drag(drag));
+                            state.set(Activity::Drag(drag, start, pending));
                             drop(state);
                             cx.background_executor()
                                 .timer(Duration::from_millis(16))
                                 .await;
                         } else {
                             let from = area.fit(r);
-                            let to = cx
-                                .update(|cx| host.destination(drag, r, area, requested.get(), cx));
+                            let action =
+                                pending.or_else(|| dock.release(start, r, area, drag.pointer()));
+                            let to = cx.update(|cx| {
+                                if let Some(action) = action {
+                                    let to = dock.place(
+                                        action,
+                                        host.work(area, action),
+                                        r,
+                                        requested.get(),
+                                    );
+                                    cx.refresh_windows();
+                                    to
+                                } else {
+                                    host.destination(drag, r, area, requested.get(), cx)
+                                }
+                            });
                             let resize = Activity::Resize(Transition::new(
                                 from,
                                 to,
@@ -289,12 +326,20 @@ impl Motion {
                         continue;
                     }
                     #[cfg(not(target_os = "macos"))]
-                    Activity::Drag(grab) => {
+                    Activity::Drag(grab, start, pending) => {
                         let (pointer, down) = host.pointer().unwrap_or((r.center(), false));
                         let work = host.at(pointer).unwrap_or(area);
                         let frame = grab.frame(work, pointer);
                         if !down {
-                            let to = work.target(frame, requested.get());
+                            let to = if let Some(action) =
+                                pending.or_else(|| dock.release(start, frame, work, pointer))
+                            {
+                                let to = dock.place(action, work, frame, requested.get());
+                                cx.update(|cx| cx.refresh_windows());
+                                to
+                            } else {
+                                work.target(frame, requested.get())
+                            };
                             state.set(if frame == to {
                                 Activity::Idle
                             } else {
@@ -312,8 +357,10 @@ impl Motion {
                 let idle = matches!(state.get(), Activity::Idle);
                 #[cfg(target_os = "macos")]
                 if idle {
-                    settled_area =
-                        (!active || area.target(frame, requested.get()) == frame).then_some(area);
+                    settled_area = (!active
+                        || dock.edge().is_some()
+                        || area.target(frame, requested.get()) == frame)
+                        .then_some(resting_area());
                 }
                 drop(state);
                 if current.upgrade().is_none() {

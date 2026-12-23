@@ -4,7 +4,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::settings::interaction::{BorderClick, FileClick, Interaction};
+use crate::settings::interaction::{FileClick, Interaction};
 use gpui::{App, ClipboardItem, prelude::*};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSURL};
@@ -79,22 +79,6 @@ pub fn copy_paths(paths: &[PathBuf], cx: &mut App) {
             .collect::<Vec<_>>()
             .join("\n");
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-    }
-}
-
-pub(crate) fn placement(frame: NSRect, screen: NSRect, action: BorderClick) -> NSPoint {
-    let axis = |pos: f64, size: f64, start: f64, span: f64| {
-        let end = (start + span - size).max(start);
-        if pos - start <= end - pos { start } else { end }
-    };
-    let NSPoint { x, y } = frame.origin;
-    let left = axis(x, frame.size.width, screen.origin.x, screen.size.width);
-    let bottom = axis(y, frame.size.height, screen.origin.y, screen.size.height);
-    match action {
-        BorderClick::None => frame.origin,
-        BorderClick::Edge if (x - left).abs() <= (y - bottom).abs() => NSPoint::new(left, y),
-        BorderClick::Edge => NSPoint::new(x, bottom),
-        BorderClick::Corner => NSPoint::new(left, bottom),
     }
 }
 
@@ -227,18 +211,8 @@ mod tests {
     }
 
     #[test]
-    fn placement_uses_nearest_edge_or_corner_on_offset_screen() {
-        let screen = NSRect::new(NSPoint::new(-1200., 30.), NSSize::new(1200., 800.));
+    fn snap_uses_offset_coordinates() {
         let frame = NSRect::new(NSPoint::new(-300., 50.), NSSize::new(200., 200.));
-        assert_eq!(placement(frame, screen, BorderClick::None), frame.origin);
-        assert_eq!(
-            placement(frame, screen, BorderClick::Corner),
-            NSPoint::new(-200., 30.)
-        );
-        assert_eq!(
-            placement(frame, screen, BorderClick::Edge),
-            NSPoint::new(-300., 30.)
-        );
         let other = NSRect::new(NSPoint::new(-507., 57.), frame.size);
         assert_eq!(snap(frame, other), NSPoint::new(-299., 57.));
         let far = NSRect::new(NSPoint::new(-800., 400.), frame.size);

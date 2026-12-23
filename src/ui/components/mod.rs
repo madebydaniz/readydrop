@@ -1,4 +1,5 @@
 pub(crate) mod button;
+pub(crate) mod edge_handle;
 pub(crate) mod form;
 pub(crate) mod frame;
 pub(crate) mod input;

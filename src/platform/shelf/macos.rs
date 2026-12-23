@@ -1,10 +1,7 @@
 #[path = "clock.rs"]
 mod clock;
 use super::{Area, Rect};
-use crate::{
-    macos::{self, interaction},
-    settings::interaction::BorderClick,
-};
+use crate::macos::{self, interaction};
 use clock::FrameClock;
 use gpui::{App, Window, WindowId};
 use objc2::rc::Retained;
@@ -40,7 +37,7 @@ fn movement_area(mut frame: Rect, visible: Rect, inset: f64, grid: f64) -> Area 
 #[derive(Clone, Copy)]
 pub(super) struct Drag {
     align_from: Option<Rect>,
-    pub dock: BorderClick,
+    pointer: (f64, f64),
     released: Option<(Rect, Area, Instant)>,
 }
 
@@ -48,9 +45,13 @@ impl Drag {
     pub fn new(align_from: Option<Rect>) -> Self {
         Self {
             align_from,
-            dock: BorderClick::None,
+            pointer: (0., 0.),
             released: None,
         }
+    }
+
+    pub fn pointer(self) -> (f64, f64) {
+        self.pointer
     }
 
     // Window Server can finish the move after button-up. Require a quiet
@@ -68,15 +69,6 @@ impl Drag {
         }
         false
     }
-}
-
-pub(super) fn dock(r: Rect, area: Area, action: BorderClick) -> Rect {
-    let p = interaction::placement(native(r), native(area.bounds), action);
-    area.fit(Rect {
-        x: p.x,
-        y: p.y,
-        ..r
-    })
 }
 
 pub(super) struct Host {
@@ -117,6 +109,15 @@ impl Host {
             screen.backingScaleFactor(),
         ))
     }
+    pub fn work(&self, area: Area, action: super::Placement) -> Area {
+        if matches!(action, super::Placement::Dock | super::Placement::At(_))
+            && let Some(screen) = self.panel.screen()
+            && let Some(bounds) = area.bounds.intersection(rect(screen.visibleFrame()))
+        {
+            return Area { bounds, ..area };
+        }
+        area
+    }
     pub fn frame_clock(&self, activity: super::Activity) -> Option<FrameClock> {
         match activity {
             super::Activity::Resize(t) if !t.opening && !t.reduced && t.from != t.to => {
@@ -134,6 +135,10 @@ impl Host {
         let busy = macos::primary_button_down()
             || !self.panel.isOnActiveSpace()
             || !self.panel.isVisible();
+        if !busy && drag.released.is_none() {
+            let p = NSEvent::mouseLocation();
+            drag.pointer = (p.x, p.y);
+        }
         drag.settled(busy, r, area, Instant::now())
     }
     pub fn apply(&self, r: Rect, alpha: f64) {
@@ -153,9 +158,6 @@ impl Host {
         cx: &mut App,
     ) -> Rect {
         let r = area.target(released, size);
-        if drag.dock != BorderClick::None {
-            return dock(r, area, drag.dock);
-        }
         if drag.align_from.is_none_or(|origin| origin == released)
             || NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command)
         {
