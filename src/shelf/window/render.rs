@@ -772,27 +772,29 @@ impl Render for ShelfWindow {
             .border_color(rgba(0x0000002a))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
         let viewport = _window.viewport_size();
+        let resizing = self.motion.as_ref().is_some_and(|motion| motion.resizing());
         let constrained = (viewport.width + px(1.) < self.requested.width
             || viewport.height + px(1.) < self.requested.height)
-            && !self.motion.as_ref().is_some_and(|motion| motion.resizing());
+            && !resizing;
         let fixed = |el: Div| {
             el.flex_none()
                 .w(self.requested.width - px(2.))
                 .h(self.requested.height - px(2.))
         };
         if let Some(panel) = &self.action_panel {
-            // Measure at the destination width throughout the transition.
+            let surface = surface.id("action-shelf");
+            if constrained {
+                return surface
+                    .overflow_scroll()
+                    .child(fixed(div()).child(panel.view.clone()));
+            }
+            // Only a transient width needs overriding. At rest the native
+            // viewport controls layout, including the wrapping inline picker.
             return surface
-                .id("action-shelf")
-                .when(constrained, |el| el.overflow_scroll())
-                .child(
-                    div()
-                        .w(self.requested.width - px(2.))
-                        .h_full()
-                        .flex_none()
-                        .when(constrained, fixed)
-                        .child(panel.view.clone()),
-                );
+                .when(resizing && viewport.width != self.requested.width, |el| {
+                    el.w(self.requested.width)
+                })
+                .child(panel.view.clone());
         }
         if let Some(dialog) = &self.transfer_dialog {
             return surface
