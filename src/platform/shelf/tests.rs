@@ -203,6 +203,42 @@ fn docking_uses_the_released_display_and_keeps_only_the_handle_in_bounds() {
     }
 }
 
+#[test]
+fn dock_handle_always_matches_the_compact_shelf() {
+    let compact = dimensions(crate::panel_size(false));
+    let list = dimensions(crate::panel_size(true));
+    for (units, grid) in [(1., 2.), (1.25, 1.), (1.5, 1.)] {
+        let area = Area {
+            units,
+            ..screen(grid)
+        };
+        let center = Rect {
+            x: -720.,
+            y: 422.,
+            w: 0.,
+            h: 0.,
+        };
+        let reference = area.target(center, compact);
+        for edge in [Edge::Left, Edge::Right, Edge::MinY, Edge::MaxY] {
+            for size in [list, compact, (408., 526.)] {
+                let body = area.target(center, size);
+                let dock = Dock::default();
+                let resize = Transition::new(reference, body, false, false);
+                let midway = resize.sample(area, 0.1).0;
+                let handle = dock.place(Placement::At(edge), area, midway, size);
+                inside(area, handle);
+                match edge {
+                    Edge::Left | Edge::Right => assert_eq!(handle.h, reference.h),
+                    Edge::MinY | Edge::MaxY => assert_eq!(handle.w, reference.w),
+                }
+                assert_eq!(dock.resting(area, handle, list), handle);
+                let revealed = dock.place(Placement::Reveal, area, handle, size);
+                assert_eq!((revealed.w, revealed.h), (body.w, body.h));
+            }
+        }
+    }
+}
+
 #[gpui::test]
 fn docked_shelf_reveals_same_view_name_files_and_selection(cx: &mut gpui::TestAppContext) {
     let (view, cx) = cx.add_window_view(crate::ShelfWindow::new);
@@ -225,6 +261,7 @@ fn docked_shelf_reveals_same_view_name_files_and_selection(cx: &mut gpui::TestAp
         cx.notify();
         (v.history_id, handle)
     });
+    assert_eq!((handle.w, handle.h), (32., 207.));
     cx.simulate_resize(gpui::size(px(handle.w as f32), px(handle.h as f32)));
     view.update(cx, |v, cx| {
         assert_eq!(v.dock.edge(), Some(Edge::Right));

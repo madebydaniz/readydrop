@@ -28,7 +28,7 @@ impl Dock {
 
     pub(super) fn resting(&self, area: Area, r: Rect, size: Dimensions) -> Rect {
         match self.edge() {
-            Some(edge) => edge.handle(area, r, size),
+            Some(edge) => edge.handle(area, r),
             None => area.target(r, size),
         }
     }
@@ -42,7 +42,7 @@ impl Dock {
                     _ => Edge::nearest(area, body),
                 };
                 self.0.set(Some(edge));
-                edge.handle(area, body, size)
+                edge.handle(area, body)
             }
             #[cfg(target_os = "macos")]
             Placement::Corner => {
@@ -106,24 +106,24 @@ impl Edge {
         .0
     }
 
-    fn handle(self, area: Area, r: Rect, (w, h): Dimensions) -> Rect {
+    fn handle(self, area: Area, r: Rect) -> Rect {
         // Collapse the native window itself. No hidden body can leak onto an
         // adjacent monitor or get pushed back by the normal work-area clamp.
         let b = area.bounds;
         let (x, y) = r.center();
+        let compact = area.target(r, super::dimensions(crate::panel_size(false)));
         let thickness = 32. * area.units;
-        let span = |n: f64| (n * area.units * area.grid).round() / area.grid;
         let mut handle = match self {
             Self::Left | Self::Right => Rect {
                 x: b.x,
-                y: y - span(h) / 2.,
+                y: y - compact.h / 2.,
                 w: thickness,
-                h: h * area.units,
+                h: compact.h,
             },
             Self::MinY | Self::MaxY => Rect {
-                x: x - span(w) / 2.,
+                x: x - compact.w / 2.,
                 y: b.y,
-                w: w * area.units,
+                w: compact.w,
                 h: thickness,
             },
         };
