@@ -120,7 +120,7 @@ impl Host {
     pub fn frame_clock(&self, activity: super::Activity) -> Option<FrameClock> {
         match activity {
             super::Activity::Resize(t) if !t.opening && !t.reduced && t.from != t.to => {
-                FrameClock::new(&self.panel)
+                Some(FrameClock::new(&self.panel))
             }
             _ => None,
         }

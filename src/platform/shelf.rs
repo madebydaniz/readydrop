@@ -70,6 +70,17 @@ impl Transition {
             progress: 0.,
         }
     }
+    fn previous_opacity(self) -> f32 {
+        let p = self.progress;
+        1. - p * p * (3. - 2. * p)
+    }
+
+    fn advance(&mut self, area: Area, elapsed: f64) -> (Rect, f64, bool) {
+        let (frame, alpha, p) = self.sample(area, elapsed);
+        self.progress = p as f32;
+        (frame, alpha, p >= 1.)
+    }
+
     fn sample(self, area: Area, elapsed: f64) -> (Rect, f64, f64) {
         let duration = if self.opening {
             0.32
@@ -209,8 +220,7 @@ impl Motion {
             && t.from != t.to
         {
             window.request_animation_frame();
-            let p = t.progress;
-            return Some(1. - p * p * (3. - 2. * p));
+            return Some(t.previous_opacity());
         }
         None
     }
@@ -247,13 +257,12 @@ impl Motion {
                         let elapsed = t.start.elapsed().as_secs_f64();
                         #[cfg(target_os = "macos")]
                         let elapsed = clock.as_ref().map_or(elapsed, |c| c.elapsed());
-                        let (frame, alpha, p) = t.sample(area, elapsed);
-                        if p >= 1. {
-                            state.set(Activity::Idle);
+                        let (frame, alpha, done) = t.advance(area, elapsed);
+                        state.set(if done {
+                            Activity::Idle
                         } else {
-                            t.progress = p as f32;
-                            state.set(Activity::Resize(t));
-                        }
+                            Activity::Resize(t)
+                        });
                         (frame, alpha)
                     }
                     #[cfg(target_os = "macos")]
@@ -315,10 +324,8 @@ impl Motion {
                 }
                 #[cfg(target_os = "macos")]
                 {
-                    if !idle
-                        && let Some(link) = &mut clock
-                        && link.tick(cx.background_executor()).await
-                    {
+                    if !idle && let Some(link) = &mut clock {
+                        link.tick(cx.background_executor()).await;
                         continue;
                     }
                     clock = None;
