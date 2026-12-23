@@ -1,8 +1,9 @@
 use super::conflict::{Answer, Choice, Question};
 use crate::{
-    INK, MUTED, ShelfWindow,
+    ShelfWindow,
     i18n::{rtl, tr},
     panel_size,
+    ui::Palette,
 };
 use gpui::{
     AsyncWindowContext, Context, Div, FontWeight, KeyDownEvent, WeakEntity, Window, div,
@@ -72,7 +73,7 @@ impl Dialog {
         }
     }
 
-    pub(crate) fn render(&self, cx: &Context<ShelfWindow>) -> Div {
+    pub(crate) fn render(&self, colors: Palette, cx: &Context<ShelfWindow>) -> Div {
         let checked = self.checked;
         let checkbox = crate::ui::components::form::checkbox("transfer-apply-all", checked)
             .on_click(cx.listener(|view, _, _, cx| {
@@ -93,8 +94,8 @@ impl Dialog {
             .flex()
             .flex_col()
             .justify_between()
-            .bg(rgb(0xfafafa))
-            .text_color(rgb(INK))
+            .bg(rgb(colors.surface))
+            .text_color(rgb(colors.text))
             .text_size(px(13.))
             .line_height(px(18.))
             .when(rtl(), |el| el.text_right())
@@ -104,7 +105,7 @@ impl Dialog {
                     .child(tr(self.question.message)),
             )
             .child(
-                div().text_color(rgb(MUTED)).children(
+                div().text_color(rgb(colors.secondary)).children(
                     self.question
                         .detail
                         .lines()

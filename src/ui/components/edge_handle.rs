@@ -1,5 +1,5 @@
-use crate::ui::{LEFT, MUTED, PANEL, RIGHT, icon};
-use gpui::{App, MouseButton, MouseDownEvent, Window, div, prelude::*, px, rgb, rgba};
+use crate::ui::{LEFT, Palette, RIGHT, icon};
+use gpui::{App, MouseButton, MouseDownEvent, Window, div, prelude::*, px, rgba};
 
 pub(crate) const RADIUS: f32 = 14.;
 
@@ -14,6 +14,7 @@ pub(crate) fn handle(
     direction: Direction,
     title: String,
     accent: Option<u32>,
+    colors: Palette,
     press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let path = match direction {
@@ -22,6 +23,7 @@ pub(crate) fn handle(
         Direction::Up => "m6 15 6-6 6 6",
         Direction::Down => "m6 9 6 6 6-6",
     };
+    let panel = colors.shelf(accent);
     let surface = div().id("edge-handle");
     let radius = px(RADIUS);
     let surface = match direction {
@@ -38,11 +40,9 @@ pub(crate) fn handle(
         .items_center()
         .justify_center()
         .border_1()
-        .border_color(rgba(0x0000002a))
-        .bg(rgba(PANEL))
-        .when_some(accent, |el, color| {
-            el.border_color(rgb(color)).bg(rgba((color << 8) | 0x40))
-        })
+        .border_color(panel.border)
+        .bg(panel.fill)
+        .hover(|s| s.bg(panel.fill.blend(rgba(colors.control))))
         .on_mouse_down(MouseButton::Left, press)
-        .child(icon(path, 20., MUTED))
+        .child(icon(path, 20., colors.secondary))
 }

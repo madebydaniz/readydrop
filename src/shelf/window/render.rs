@@ -27,7 +27,7 @@ fn history_date(seconds: u64) -> String {
 
 fn popup_control(
     label: &'static str,
-    path: &str,
+    path: &'static str,
     cx: &Context<ShelfWindow>,
     open: fn(&mut ShelfWindow, Bounds<Pixels>, &mut Window, &mut Context<ShelfWindow>),
 ) -> Div {
@@ -46,14 +46,15 @@ fn popup_control(
 pub(crate) struct MissingTooltip;
 
 impl Render for MissingTooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let colors = Palette::window(window);
         div()
             .rounded(px(7.))
             .shadow_md()
             .px_2()
             .py_1()
-            .bg(rgb(INK))
-            .text_color(rgb(0xffffff))
+            .bg(rgb(colors.text))
+            .text_color(rgb(colors.background))
             .text_size(px(12.))
             .child(tr("missing"))
     }
@@ -107,6 +108,7 @@ impl ShelfWindow {
     fn menu(
         &self,
         (kind, button): (ShelfMenu, Bounds<Pixels>),
+        colors: Palette,
         viewport: Size<Pixels>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -121,9 +123,9 @@ impl ShelfWindow {
                 .h(px(30.))
                 .px_2()
                 .rounded(px(8.))
-                .hover(|s| s.bg(rgba(0x00000012)))
+                .hover(|s| s.bg(rgba(colors.hover)))
                 .gap_2()
-                .child(icon(path, 15., MUTED))
+                .child(icon(path, 15., colors.secondary))
                 .child(div().min_w_0().flex_1().truncate().child(tr(label)))
         };
         let item = |(action, label): (ShelfAction, &'static str)| {
@@ -132,7 +134,7 @@ impl ShelfWindow {
                     s.child(div().debug_selector(|| "sort-check".to_owned()).child(icon(
                         "M5 12l5 5L20 6",
                         14.,
-                        BLUE,
+                        colors.focus,
                     )))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| this.perform(action, window, cx)))
@@ -164,7 +166,7 @@ impl ShelfWindow {
                             .px_2()
                             .py_1()
                             .text_size(px(11.))
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(colors.secondary))
                             .child(tr(group.title))
                             .into_any_element(),
                     );
@@ -203,15 +205,15 @@ impl ShelfWindow {
             .w(width.min(viewport.width - px(14.)))
             .p_1()
             .rounded(px(13.))
-            .bg(rgb(0xffffff))
+            .bg(rgb(colors.surface))
             .shadow_lg()
             .border_1()
-            .border_color(rgba(0x00000014))
+            .border_color(rgba(colors.border))
             .max_h(height.min(viewport.height - px(14.)))
             .overflow_y_scroll()
             .children(rows)
             .when(kind == ShelfMenu::Actions && !self.expanded, |el| {
-                el.children(self.history_menu(cx))
+                el.children(self.history_menu(colors, cx))
             });
         let menu = match kind {
             ShelfMenu::Sort => {
@@ -251,7 +253,7 @@ impl ShelfWindow {
             .child(menu)
     }
 
-    fn history_menu(&self, cx: &Context<Self>) -> Option<Div> {
+    fn history_menu(&self, colors: Palette, cx: &Context<Self>) -> Option<Div> {
         let entries: Vec<_> = recovery::recent(cx).collect();
         let pins = recovery::pins(cx);
         if entries.is_empty() && pins.is_empty() {
@@ -272,8 +274,8 @@ impl ShelfWindow {
                 .px_2()
                 .py_1()
                 .rounded(px(8.))
-                .hover(|s| s.bg(rgba(0x00000012)))
-                .child(icon(path, 15., MUTED))
+                .hover(|s| s.bg(rgba(colors.hover)))
+                .child(icon(path, 15., colors.secondary))
                 .child(div().min_w_0().truncate().child(label))
         };
         let section = |key| {
@@ -281,12 +283,12 @@ impl ShelfWindow {
                 .px_2()
                 .py_1()
                 .text_size(px(11.))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors.secondary))
                 .child(tr(key))
         };
         let menu = div()
             .border_t_1()
-            .border_color(rgba(0x00000016))
+            .border_color(rgba(colors.border))
             .when(i18n::rtl(), |s| s.text_right())
             .when(pinned, |el| el.child(section("pinned-shelves")))
             .children(pins.into_iter().enumerate().map(|(index, entry)| {
@@ -297,7 +299,7 @@ impl ShelfWindow {
                             .ml_auto()
                             .flex_none()
                             .text_size(px(11.))
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(colors.secondary))
                             .child(entry.pin_subtitle(history_date)),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -311,7 +313,7 @@ impl ShelfWindow {
         }
         Some(
             menu.when(pinned, |el| {
-                el.child(div().border_t_1().border_color(rgba(0x00000016)))
+                el.child(div().border_t_1().border_color(rgba(colors.border)))
             })
             .child(section(if self.all_shelves {
                 "all-shelves"
@@ -356,7 +358,7 @@ impl ShelfWindow {
         )
     }
 
-    fn compact(&self, cx: &Context<Self>) -> Div {
+    fn compact(&self, colors: Palette, cx: &Context<Self>) -> Div {
         let items = &self.shelf.items;
         let panel = div()
             .size_full()
@@ -366,7 +368,12 @@ impl ShelfWindow {
             .justify_center()
             .child(self.grip.clone())
             .when(self.settings.pinned, |s| {
-                s.child(div().absolute().top(px(18.)).child(icon(PIN, 14., MUTED)))
+                s.child(
+                    div()
+                        .absolute()
+                        .top(px(18.))
+                        .child(icon(PIN, 14., colors.secondary)),
+                )
             })
             .child(
                 div().absolute().left(px(7.)).top(px(7.)).child(
@@ -390,8 +397,8 @@ impl ShelfWindow {
                             .px_2()
                             .py_1()
                             .rounded_full()
-                            .bg(rgb(BLUE))
-                            .text_color(rgb(0xffffff))
+                            .bg(rgb(theme::PRIMARY))
+                            .text_color(rgb(theme::ON_PRIMARY))
                             .cursor_pointer()
                             .text_size(px(11.))
                             .child(tr("arc-retry"))
@@ -421,13 +428,13 @@ impl ShelfWindow {
                 .px(px(10.))
                 .h(px(28.))
                 .font_weight(FontWeight::MEDIUM)
-                .hover(|s| s.bg(rgba(0x00000022)));
+                .hover(|s| s.bg(rgba(colors.hover)));
 
             panel
                 .child(stack(item, items.len(), Batch::new(self.shelf.batch())))
                 .child(
                     pill.aria_label(tr("review"))
-                        .bg(rgba(0x00000016))
+                        .bg(rgba(colors.control))
                         .gap(px(2.))
                         .text_size(px(12.))
                         .child(
@@ -438,7 +445,11 @@ impl ShelfWindow {
                                 .child(self.title.clone()),
                         )
                         .when(i18n::rtl(), |row| row.flex_row_reverse())
-                        .child(icon(if i18n::rtl() { LEFT } else { RIGHT }, 12., MUTED))
+                        .child(icon(
+                            if i18n::rtl() { LEFT } else { RIGHT },
+                            12.,
+                            colors.secondary,
+                        ))
                         .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
         } else {
@@ -453,7 +464,7 @@ impl ShelfWindow {
                 div()
                     .text_size(px(15.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgba(0x2424297a))
+                    .text_color(rgb(colors.disabled))
                     .max_w(px(174.))
                     .text_center()
                     .line_height(px(19.))
@@ -462,7 +473,14 @@ impl ShelfWindow {
         }
     }
 
-    fn entry(&self, index: usize, item: &Item, batch: &Batch, cx: &Context<Self>) -> Stateful<Div> {
+    fn entry(
+        &self,
+        colors: Palette,
+        index: usize,
+        item: &Item,
+        batch: &Batch,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let dragging = self
             .outgoing
             .as_ref()
@@ -489,8 +507,8 @@ impl ShelfWindow {
                     .h(px(49.))
                     .when(i18n::rtl(), |row| row.flex_row_reverse())
             })
-            .when(item.selected, |s| s.bg(rgba(0x297ff62b)))
-            .when(!item.selected, |s| s.hover(|s| s.bg(rgba(0x3049660f))))
+            .when(item.selected, |s| s.bg(rgba(colors.selected)))
+            .when(!item.selected, |s| s.hover(|s| s.bg(rgba(colors.hover))))
             .child(
                 div()
                     .w(px(side))
@@ -523,7 +541,7 @@ impl ShelfWindow {
                                 .truncate()
                                 .text_ellipsis_start()
                                 .text_size(px(11.))
-                                .text_color(rgb(MUTED))
+                                .text_color(rgb(colors.secondary))
                                 .child(
                                     item.path
                                         .parent()
@@ -539,7 +557,7 @@ impl ShelfWindow {
                     div()
                         .flex_none()
                         .text_size(px(11.))
-                        .text_color(rgb(MUTED))
+                        .text_color(rgb(colors.secondary))
                         .child(if item.available() {
                             item.bytes.map(file_size).unwrap_or_else(|| tr("folder"))
                         } else {
@@ -576,7 +594,7 @@ impl ShelfWindow {
         draggable(row, paths)
     }
 
-    fn expanded(&self, cx: &Context<Self>) -> Div {
+    fn expanded(&self, colors: Palette, cx: &Context<Self>) -> Div {
         let selected = self.shelf.selection_count();
         let count = self.shelf.items.len();
         let batch = Batch::new(self.shelf.batch());
@@ -585,7 +603,7 @@ impl ShelfWindow {
             .flex()
             .rounded_full()
             .p(px(2.))
-            .bg(rgba(0x00000012))
+            .bg(rgba(colors.control))
             .children(
                 [
                     (true, "grid", GRID),
@@ -602,9 +620,17 @@ impl ShelfWindow {
                         .w(px(32.))
                         .h(px(26.))
                         .rounded_full()
-                        .when(active, |s| s.bg(rgb(0xffffff)).shadow_sm())
-                        .when(!active, |s| s.hover(|s| s.bg(rgba(0x0000000e))))
-                        .child(icon(path, 15., if active { INK } else { MUTED }))
+                        .when(active, |s| s.bg(rgb(colors.segment)).shadow_sm())
+                        .when(!active, |s| s.hover(|s| s.bg(rgba(colors.hover))))
+                        .child(icon(
+                            path,
+                            15.,
+                            if active {
+                                colors.text
+                            } else {
+                                colors.secondary
+                            },
+                        ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.grid = grid;
                             cx.notify();
@@ -644,7 +670,7 @@ impl ShelfWindow {
                             div()
                                 .truncate()
                                 .text_size(px(11.))
-                                .text_color(rgb(MUTED))
+                                .text_color(rgb(colors.secondary))
                                 .child(subtitle.join(" · ")),
                         )
                     }),
@@ -679,9 +705,14 @@ impl ShelfWindow {
                             .items
                             .iter()
                             .enumerate()
-                            .map(|(index, item)| self.entry(index, item, &batch, cx)),
+                            .map(|(index, item)| self.entry(colors, index, item, &batch, cx)),
                     ),
             );
+        let export_text = if available == 0 {
+            colors.disabled
+        } else {
+            colors.text
+        };
         let export = target("export")
             .flex()
             .items_center()
@@ -689,15 +720,14 @@ impl ShelfWindow {
             .px_3()
             .py_1()
             .rounded_full()
-            .bg(rgba(0x00000012))
-            .hover(|s| s.bg(rgba(0x00000021)))
-            .text_color(rgb(INK))
+            .bg(rgba(colors.control))
+            .when(available > 0, |s| s.hover(|s| s.bg(rgba(colors.hover))))
+            .text_color(rgb(export_text))
             .child(icon(
                 "M14 5h5v5M19 5 9 15M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4",
                 15.,
-                INK,
+                export_text,
             ))
-            .when(available == 0, |s| s.opacity(0.45))
             .child(if available == 0 {
                 tr("missing")
             } else if selected == 0 && available < count {
@@ -714,12 +744,12 @@ impl ShelfWindow {
             .justify_between()
             .pt_2()
             .border_t_1()
-            .border_color(rgba(0x31496225))
+            .border_color(rgba(colors.border))
             .child(
                 target("remove")
                     .cursor_pointer()
-                    .text_color(rgb(MUTED))
-                    .hover(|s| s.text_color(rgb(0xc03735)))
+                    .text_color(rgb(colors.secondary))
+                    .hover(|s| s.text_color(rgb(colors.danger)))
                     .child(tr(if selected == 0 {
                         "clear"
                     } else {
@@ -751,16 +781,21 @@ impl ShelfWindow {
             .child(footer)
     }
 
-    fn content(&mut self, previous: Option<f32>, cx: &Context<Self>) -> impl IntoElement {
+    fn content(
+        &mut self,
+        colors: Palette,
+        previous: Option<f32>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let expanded = if previous.is_some() && !self.shelf.items.is_empty() {
             !self.expanded
         } else {
             self.expanded
         };
         let content = if expanded {
-            self.expanded(cx)
+            self.expanded(colors, cx)
         } else {
-            self.compact(cx)
+            self.compact(colors, cx)
         };
         content
             .when_some(previous, |s, _| {
@@ -841,6 +876,7 @@ impl ShelfWindow {
 
 impl Render for ShelfWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = Palette::window(_window);
         if let Some(edge) = self.dock.edge() {
             let direction = match edge {
                 Edge::Left => Direction::Right,
@@ -856,6 +892,7 @@ impl Render for ShelfWindow {
                     direction,
                     self.title.clone(),
                     self.settings.accent(),
+                    colors,
                     cx.listener(|this, _, w, cx| {
                         if let Some(motion) = &mut this.motion {
                             motion.drag(false, w, cx);
@@ -867,12 +904,13 @@ impl Render for ShelfWindow {
             .motion
             .as_ref()
             .and_then(|motion| motion.previous_opacity(_window));
+        let panel = colors.shelf(self.settings.accent());
         let surface = div()
             .size_full()
             .rounded(px(RADIUS))
             .overflow_hidden()
             .border_1()
-            .border_color(rgba(0x0000002a))
+            .border_color(rgba(colors.border))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_move));
         let viewport = _window.viewport_size();
         let resizing = self.motion.as_ref().is_some_and(|motion| motion.resizing());
@@ -905,7 +943,7 @@ impl Render for ShelfWindow {
                 .track_focus(&self.focus)
                 .on_key_down(cx.listener(transfer::Dialog::key))
                 .when(constrained, |el| el.overflow_scroll())
-                .child(dialog.render(cx).when(constrained, fixed));
+                .child(dialog.render(colors, cx).when(constrained, fixed));
         }
         #[cfg(target_os = "macos")]
         let surface = surface.capture_any_mouse_down(cx.listener(|this, _, _, cx| {
@@ -919,11 +957,9 @@ impl Render for ShelfWindow {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(PANEL))
-            .when_some(self.settings.accent(), |el, color| {
-                el.border_color(rgb(color)).bg(rgba((color << 8) | 0x40))
-            })
-            .text_color(rgb(INK))
+            .bg(panel.fill)
+            .border_color(panel.border)
+            .text_color(rgb(colors.text))
             .text_size(px(13.))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.grip.update(cx, |grip, cx| grip.hover(*hovered, cx));
@@ -987,7 +1023,7 @@ impl Render for ShelfWindow {
                     }
                 }
             }))
-            .drag_over::<ExternalPaths>(|s, _, _, _| s.border_color(rgb(BLUE)))
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(colors.focus)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 #[cfg(target_os = "macos")]
                 let first = this.shelf.items.is_empty();
@@ -1007,17 +1043,19 @@ impl Render for ShelfWindow {
             })
             .child(if constrained {
                 fixed(div())
-                    .child(self.content(previous, cx))
+                    .child(self.content(colors, previous, cx))
                     .into_any_element()
             } else {
-                self.content(previous, cx).into_any_element()
+                self.content(colors, previous, cx).into_any_element()
             })
             .child(
                 div()
                     .absolute()
                     .inset_0()
                     .rounded(px(RADIUS - 1.))
-                    .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(rgb(BLUE))),
+                    .drag_over::<ExternalPaths>(move |s, _, _, _| {
+                        s.border_2().border_color(rgb(colors.focus))
+                    }),
             )
             .child(
                 div()
@@ -1025,7 +1063,7 @@ impl Render for ShelfWindow {
                     .inset_0()
                     .rounded(px(RADIUS - 1.))
                     .border_2()
-                    .border_color(rgb(BLUE))
+                    .border_color(rgb(colors.focus))
                     .with_animation(
                         "opening",
                         Animation::new(Duration::from_millis(780)),
@@ -1038,8 +1076,8 @@ impl Render for ShelfWindow {
                         .absolute()
                         .bottom(px(11.))
                         .rounded_full()
-                        .bg(rgba(0x28282bec))
-                        .text_color(rgb(0xffffff))
+                        .bg(rgb(colors.text))
+                        .text_color(rgb(colors.background))
                         .text_size(px(12.))
                         .px(px(12.))
                         .py(px(5.))
@@ -1047,7 +1085,7 @@ impl Render for ShelfWindow {
                 )
             })
             .when_some(self.popup, |el, popup| {
-                el.child(self.menu(popup, _window.viewport_size(), cx))
+                el.child(self.menu(popup, colors, _window.viewport_size(), cx))
             })
             .when_some(self.editor.clone(), |el, editor| el.child(editor))
     }
@@ -1062,7 +1100,7 @@ fn pin_section_only_appears_for_saved_pins(cx: &mut gpui::TestAppContext) {
     panel.update(|w, c| {
         view.update(c, |v, c| {
             v.collect(&[path.path().to_owned()], w, c);
-            assert!(v.history_menu(c).is_none());
+            assert!(v.history_menu(Palette::window(w), c).is_none());
             for pinned in [true, false] {
                 v.apply_settings(
                     Settings {
@@ -1072,7 +1110,7 @@ fn pin_section_only_appears_for_saved_pins(cx: &mut gpui::TestAppContext) {
                     w,
                     c,
                 );
-                assert_eq!(v.history_menu(c).is_some(), pinned);
+                assert_eq!(v.history_menu(Palette::window(w), c).is_some(), pinned);
                 assert_eq!(recovery::pins(c).len(), usize::from(pinned));
                 assert_eq!(recovery::recent(c).count(), 0);
             }

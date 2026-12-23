@@ -205,16 +205,17 @@ impl Editor {
             px(0.)
         };
         layout.origin = point(bounds.left() + align - layout.scroll, bounds.top());
+        let colors = crate::ui::Palette::window(w);
         for range in field.tokens(&self.state.text) {
             for mut rect in layout.rects(range) {
                 rect.origin.x -= px(2.);
                 rect.size.width += px(4.);
-                w.paint_quad(fill(rect, rgba(0x087aff54)).corner_radii(px(8.)));
+                w.paint_quad(fill(rect, rgba(colors.selected)).corner_radii(px(8.)));
             }
         }
         if focused && !selection.is_empty() {
             for rect in layout.rects(selection.clone()) {
-                w.paint_quad(fill(rect, rgba(0x087aff53)));
+                w.paint_quad(fill(rect, rgba(colors.selected)));
             }
         }
         let _ = line.paint(layout.origin, px(18.), gpui::TextAlign::Left, None, w, cx);
@@ -231,7 +232,7 @@ impl Editor {
                 if self.state.text.is_empty() && crate::i18n::rtl() && !left {
                     cursor.origin.x = bounds.left() + width;
                 }
-                w.paint_quad(fill(cursor, rgb(0x087aff)));
+                w.paint_quad(fill(cursor, rgb(colors.focus)));
             }
         }
     }

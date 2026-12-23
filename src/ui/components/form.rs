@@ -1,11 +1,12 @@
 pub(crate) use super::button::{
     Button, ButtonSize, ButtonState, ButtonStyle, Control, action, button, submit,
 };
+pub(crate) use super::theme::dark;
+use super::theme::{self, Palette};
 use super::{button::control, paragraph};
 use crate::i18n::{rtl, tr};
 use gpui::{
-    Context, Div, FocusHandle, FontWeight, Stateful, Window, WindowAppearance, div, prelude::*, px,
-    rgb, rgba,
+    Context, Div, FocusHandle, FontWeight, Stateful, Window, div, prelude::*, px, rgb, rgba,
 };
 
 #[derive(IntoElement)]
@@ -17,12 +18,6 @@ impl RenderOnce for ControlGroup {
     }
 }
 
-pub(crate) fn dark(window: &Window) -> bool {
-    matches!(
-        window.appearance(),
-        WindowAppearance::Dark | WindowAppearance::VibrantDark
-    )
-}
 const INSET: f32 = 12.;
 const SECTION_GAP: f32 = 10.;
 const HEADER_HEIGHT: f32 = 36.;
@@ -37,7 +32,7 @@ pub(crate) fn shell(focus: &FocusHandle, dark: bool) -> Div {
         .text_size(px(13.))
         .line_height(px(18.))
         .track_focus(focus)
-        .text_color(rgb(if dark { 0xf6f6f7 } else { 0x262628 }))
+        .text_color(rgb(Palette::new(dark).text))
 }
 pub(crate) fn line() -> Div {
     div()
@@ -73,7 +68,7 @@ pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> 
         .cursor_pointer()
         .bg(rgba(0x88888855))
         .rounded_full()
-        .when(checked, |s| s.bg(rgb(0x087aff)))
+        .when(checked, |s| s.bg(rgb(theme::PRIMARY)))
         .when(checked != (style == SwitchStyle::Form && rtl()), |s| {
             s.justify_end()
         })
@@ -82,10 +77,10 @@ pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> 
                 .rounded_full()
                 .h(px(13.))
                 .w(px(20.))
-                .bg(rgb(0xffffff))
+                .bg(rgb(theme::ON_PRIMARY))
                 .when(style == SwitchStyle::Form, |s| s.shadow_sm()),
         );
-    Control(content)
+    Control::plain(content)
 }
 pub(crate) fn card() -> Div {
     div()
@@ -95,7 +90,7 @@ pub(crate) fn card() -> Div {
         .gap(px(9.))
         .p(px(12.))
         .rounded(px(12.))
-        .bg(rgba(0x88889013))
+        .bg(rgba(theme::CARD))
 }
 pub(crate) fn label(text: impl Into<String>) -> Div {
     div()
@@ -148,6 +143,7 @@ fn back_button<T: 'static>(
     dark: bool,
     cx: &Context<T>,
 ) -> Stateful<Div> {
+    let colors = Palette::new(dark);
     let arrow = if rtl() {
         "M9 5l7 7-7 7"
     } else {
@@ -162,13 +158,9 @@ fn back_button<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .bg(rgba(0x88888826))
-        .hover(|s| s.bg(rgba(0x88888847)))
-        .child(crate::icon(
-            arrow,
-            16.,
-            if dark { 0xf6f6f7 } else { 0x555558 },
-        ))
+        .bg(rgba(colors.control))
+        .hover(|s| s.bg(rgba(colors.hover)))
+        .child(crate::icon(arrow, 16., colors.secondary))
         .on_click(cx.listener(move |s, _, w, cx| close(s, w, cx)))
 }
 pub(crate) fn header<T: 'static>(
@@ -214,7 +206,7 @@ pub(crate) fn surface(content: Div, dark: bool) -> Div {
     content
         .size_full()
         .p(px(INSET))
-        .bg(rgb(if dark { 0x29292c } else { 0xfafafa }))
+        .bg(rgb(Palette::new(dark).surface))
 }
 
 pub(crate) fn loading(key: &'static str) -> Div {
@@ -281,16 +273,16 @@ pub(crate) fn radio(key: &'static str, checked: bool) -> Control {
                 .items_center()
                 .justify_center()
                 .bg(if checked {
-                    rgba(0x087affff)
+                    rgba((theme::PRIMARY << 8) | 0xff)
                 } else {
                     rgba(0x88888832)
                 })
                 .when(checked, |s| {
-                    s.child(div().rounded_full().size(px(5.)).bg(rgb(0xffffff)))
+                    s.child(div().rounded_full().size(px(5.)).bg(rgb(theme::ON_PRIMARY)))
                 }),
         )
         .child(tr(key));
-    Control(content)
+    Control::plain(content)
 }
 
 pub(crate) fn tab(backwards: bool, w: &mut Window, cx: &mut gpui::App) {
@@ -313,16 +305,14 @@ pub(crate) fn subtitle_action<T: 'static>(
         .line_height(px(16.))
         .child(small(count))
         .child(small("·"))
-        .child(
+        .child(Control::link(
             control(key)
                 .debug_selector(move || key.into())
                 .aria_label(tr(key))
                 .cursor_pointer()
-                .text_color(rgb(0x087aff))
-                .hover(|s| s.opacity(0.75))
                 .child(tr(key))
                 .on_click(cx.listener(move |v, _, _, cx| f(v, cx))),
-        );
+        ));
     ControlGroup(content)
 }
 
@@ -370,13 +360,13 @@ pub(crate) fn check(checked: bool) -> Div {
         .rounded(px(5.))
         .bg(rgba(0x88888832))
         .when(checked, |s| {
-            s.bg(rgb(0x087aff))
-                .child(crate::icon("M5 12l5 5L19 6", 16., 0xffffff))
+            s.bg(rgb(theme::PRIMARY))
+                .child(crate::icon("M5 12l5 5L19 6", 16., theme::ON_PRIMARY))
         })
 }
 
 pub(crate) fn check_row(id: impl Into<gpui::ElementId>, title: String, on: bool) -> Control {
-    Control(
+    Control::check_row(
         row()
             .id(id)
             .role(gpui::Role::CheckBox)
@@ -388,7 +378,6 @@ pub(crate) fn check_row(id: impl Into<gpui::ElementId>, title: String, on: bool)
             .min_h(px(33.))
             .cursor_pointer()
             .rounded(px(7.))
-            .hover(|s| s.bg(rgba(0x88888821)))
             .aria_label(title.clone())
             .child(label(title).truncate())
             .child(check(on)),
@@ -412,7 +401,7 @@ pub(crate) fn checkbox(key: &'static str, checked: bool) -> Control {
         .when(rtl(), |row| row.flex_row_reverse())
         .child(check(checked))
         .child(tr(key));
-    Control(content)
+    Control::plain(content)
 }
 
 pub(crate) const TAG_LABELS: [&str; 8] = [

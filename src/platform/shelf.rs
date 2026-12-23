@@ -27,6 +27,15 @@ use std::{
 };
 type Dimensions = (f64, f64);
 
+// AppKit provides a blurred backing. Other hosts need a more opaque fill.
+pub(crate) fn surface_alpha(dark: bool) -> u32 {
+    if cfg!(target_os = "macos") {
+        if dark { 0xcd } else { 0xab }
+    } else {
+        0xed
+    }
+}
+
 fn dimensions(s: Size<Pixels>) -> Dimensions {
     (s.width.as_f32().into(), s.height.as_f32().into())
 }

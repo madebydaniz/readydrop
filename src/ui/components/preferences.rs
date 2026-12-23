@@ -8,7 +8,7 @@ use gpui::{Div, div, prelude::*, px, rgb, rgba};
 
 pub(crate) fn group(dark: bool) -> Div {
     div()
-        .bg(rgb(if dark { 0x353538 } else { 0xf2f2f3 }))
+        .bg(rgb(super::theme::Palette::new(dark).group))
         .rounded(px(12.))
         .px(px(10.))
         .mb(px(10.))

@@ -86,6 +86,7 @@ pub(crate) struct ShelfWindow {
 
 impl ShelfWindow {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        theme::follow_system(window);
         let release = cx.on_release(recovery::closed);
         let changes = cx.observe_self(recovery::changed);
         let focus = cx.focus_handle();

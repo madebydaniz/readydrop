@@ -7,9 +7,10 @@ pub(crate) mod interaction;
 #[cfg(target_os = "macos")]
 pub(crate) mod preferences;
 use crate::{
-    BLUE, INK, MUTED, ShelfWindow,
+    ShelfWindow,
     i18n::{self, tr},
     motion, target,
+    ui::Palette,
     ui::components::input::{Editor, FieldKey, Fields, TextForm},
 };
 use gpui::{AnimationExt, App, Context, MouseButton, Window, div, prelude::*, px, rgb, rgba};
@@ -204,7 +205,8 @@ impl Fields<Name> for ShelfForm {
 }
 
 impl Render for ShelfForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = Palette::window(window);
         use crate::ui::components::form;
         let field = self.input("shelf-name", Name, cx);
         let swatches = COLORS.into_iter().enumerate().map(|(i, color)| {
@@ -214,9 +216,9 @@ impl Render for ShelfForm {
                 .rounded_full()
                 .border_2()
                 .border_color(if self.color == i {
-                    rgb(BLUE)
+                    rgb(colors.focus)
                 } else {
-                    rgb(0xffffff)
+                    rgb(colors.surface)
                 })
                 .bg(rgb(color))
                 .cursor_pointer()
@@ -234,14 +236,14 @@ impl Render for ShelfForm {
             .w(px(294.))
             .p_4()
             .rounded(px(19.))
-            .bg(rgb(0xfafafc))
+            .bg(rgb(colors.surface))
             .shadow_lg()
             .border_1()
-            .border_color(rgba(0x00000021))
+            .border_color(rgba(colors.border))
             .flex()
             .flex_col()
             .gap_3()
-            .text_color(rgb(INK))
+            .text_color(rgb(colors.text))
             .child(
                 div()
                     .flex()
@@ -280,7 +282,7 @@ impl Render for ShelfForm {
                     .child(
                         div()
                             .text_size(px(11.))
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(colors.secondary))
                             .child(tr("shelf-only")),
                     )
                     .child(
@@ -298,7 +300,7 @@ impl Render for ShelfForm {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x0000000c))
+            .bg(rgba(colors.scrim))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {

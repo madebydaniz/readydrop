@@ -1,6 +1,7 @@
+use super::theme::{self, Palette};
 use crate::{
     i18n::tr,
-    ui::{INFO, INK, icon, target},
+    ui::{INFO, icon, target},
 };
 use gpui::{Context, Div, MouseButton, Stateful, Window, prelude::*, px, rgb, rgba};
 
@@ -9,13 +10,47 @@ pub(super) fn control(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
         .role(gpui::Role::Button)
         .tab_index(0)
         .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
-        .focus_visible(|s| s.border_1().border_color(rgb(0x087aff)))
+        .focus_visible(|s| s.border_1().border_color(rgb(theme::FOCUS)))
 }
 
 #[derive(IntoElement)]
-pub(crate) struct Control(pub(super) Stateful<Div>);
+pub(crate) struct Control(Stateful<Div>, Face);
+
+enum Face {
+    Plain,
+    Link,
+    CheckRow,
+    Icon(&'static str),
+    Info,
+    #[cfg(target_os = "macos")]
+    Picker,
+    Input {
+        focused: bool,
+    },
+}
 
 impl Control {
+    pub(super) fn link(element: Stateful<Div>) -> Self {
+        Self(element, Face::Link)
+    }
+
+    pub(super) fn check_row(element: Stateful<Div>) -> Self {
+        Self(element, Face::CheckRow)
+    }
+
+    pub(super) fn plain(element: Stateful<Div>) -> Self {
+        Self(element, Face::Plain)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn picker(element: Stateful<Div>) -> Self {
+        Self(element, Face::Picker)
+    }
+
+    pub(super) fn input(element: Stateful<Div>, focused: bool) -> Self {
+        Self(element, Face::Input { focused })
+    }
+
     pub(crate) fn on_click(
         mut self,
         listener: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
@@ -46,8 +81,40 @@ impl Control {
 }
 
 impl RenderOnce for Control {
-    fn render(self, _: &mut Window, _: &mut gpui::App) -> impl IntoElement {
-        self.0
+    fn render(self, window: &mut Window, _: &mut gpui::App) -> impl IntoElement {
+        let colors = Palette::window(window);
+        match self.1 {
+            Face::Plain => self.0,
+            Face::Link => self
+                .0
+                .text_color(rgb(colors.focus))
+                .hover(|s| s.opacity(0.75)),
+            Face::CheckRow => self.0.hover(|s| s.bg(rgba(colors.hover))),
+            Face::Icon(path) => self
+                .0
+                .bg(rgba(colors.control))
+                .hover(|s| s.bg(rgba(colors.hover)))
+                .active(|s| s.bg(rgba(colors.pressed)))
+                .child(icon(path, 17., colors.text)),
+            #[cfg(target_os = "macos")]
+            Face::Picker => self.0.hover(|s| s.bg(rgba(colors.hover))).child(
+                gpui::div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .size(px(21.))
+                    .bg(rgba(colors.control))
+                    .child(icon("M6 9l6-6 6 6M6 15l6 6 6-6", 13., colors.secondary)),
+            ),
+            Face::Info => self.0.child(icon(INFO, 14., colors.secondary)),
+            Face::Input { focused } => self
+                .0
+                .bg(rgb(colors.group))
+                .border_color(rgba(colors.border))
+                .when(focused, |s| s.border_color(rgb(colors.focus))),
+        }
     }
 }
 
@@ -60,12 +127,11 @@ pub(crate) fn info_button(key: &'static str) -> Control {
         .flex()
         .items_center()
         .justify_center()
-        .cursor_pointer()
-        .child(icon(INFO, 14., 0x87878b));
-    Control(element)
+        .cursor_pointer();
+    Control(element, Face::Info)
 }
 
-pub(crate) fn icon_button(label: &'static str, path: &str) -> Control {
+pub(crate) fn icon_button(label: &'static str, path: &'static str) -> Control {
     let element = target(label)
         .debug_selector(move || label.to_owned())
         .aria_label(tr(label))
@@ -74,12 +140,8 @@ pub(crate) fn icon_button(label: &'static str, path: &str) -> Control {
         .flex()
         .items_center()
         .justify_center()
-        .cursor_pointer()
-        .bg(rgba(0x00000015))
-        .hover(|s| s.bg(rgba(0x00000025)))
-        .active(|s| s.bg(rgba(0x00000033)))
-        .child(icon(path, 17., INK));
-    Control(element)
+        .cursor_pointer();
+    Control(element, Face::Icon(path))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -119,6 +181,7 @@ impl From<bool> for ButtonState {
 pub(crate) struct Button {
     element: Stateful<Div>,
     size: ButtonSize,
+    style: ButtonStyle,
     enabled: bool,
 }
 
@@ -158,8 +221,29 @@ impl Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, _: &mut gpui::App) -> impl IntoElement {
-        let el = self.element;
+    fn render(self, window: &mut Window, _: &mut gpui::App) -> impl IntoElement {
+        let colors = Palette::window(window);
+        let el = match self.style {
+            ButtonStyle::Normal => self
+                .element
+                .bg(rgba(colors.control))
+                .when(!self.enabled, |s| s.text_color(rgb(colors.disabled)))
+                .when(self.enabled, |s| {
+                    s.hover(|s| s.bg(rgba(colors.hover)))
+                        .active(|s| s.bg(rgba(colors.pressed)))
+                }),
+            style => {
+                let (base, hover) = if style == ButtonStyle::Destructive {
+                    (0xd73530, 0xb72d28)
+                } else {
+                    (theme::PRIMARY, 0x006be2)
+                };
+                self.element
+                    .bg(rgb(base))
+                    .text_color(rgb(theme::ON_PRIMARY))
+                    .when(self.enabled, |s| s.hover(|s| s.bg(rgb(hover))))
+            }
+        };
         match self.size {
             ButtonSize::Regular => el,
             ButtonSize::Compact => el.px(px(7.)),
@@ -225,7 +309,7 @@ pub(crate) fn with_state(
     } else {
         target(id)
             .role(gpui::Role::Button)
-            .opacity(0.45)
+            .when(style != ButtonStyle::Normal, |s| s.opacity(0.45))
             .cursor_default()
     };
     let element = el
@@ -238,23 +322,11 @@ pub(crate) fn with_state(
         .min_h(px(25.))
         .px(px(10.))
         .text_size(px(12.))
-        .when(style != ButtonStyle::Normal, |s| {
-            let (base, hover) = match style {
-                ButtonStyle::Destructive => (0xd73530, 0xb72d28),
-                _ => (0x087aff, 0x006be2),
-            };
-            s.bg(rgb(base))
-                .text_color(rgb(0xffffff))
-                .when(enabled, |s| s.hover(|s| s.bg(rgb(hover))))
-        })
-        .when(style == ButtonStyle::Normal, |s| {
-            s.bg(rgba(0x88888826))
-                .when(enabled, |s| s.hover(|s| s.bg(rgba(0x88888847))))
-        })
         .child(title);
     Button {
         element,
         enabled,
+        style,
         size: ButtonSize::Regular,
     }
 }

@@ -263,6 +263,10 @@ fn docked_shelf_reveals_same_view_name_files_and_selection(cx: &mut gpui::TestAp
     });
     assert_eq!((handle.w, handle.h), (32., 207.));
     cx.simulate_resize(gpui::size(px(handle.w as f32), px(handle.h as f32)));
+    let (window, bounds) = cx.update(|w, _| (w.window_handle(), w.bounds()));
+    cx.simulate_window_decorations_change(window, gpui::Decorations::Server);
+    cx.run_until_parked();
+    cx.update(|w, _| assert_eq!(w.bounds(), bounds));
     view.update(cx, |v, cx| {
         assert_eq!(v.dock.edge(), Some(Edge::Right));
         let click = v.dock.release(handle, handle, a, handle.center()).unwrap();

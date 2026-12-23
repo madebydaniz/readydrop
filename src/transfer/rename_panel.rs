@@ -336,7 +336,7 @@ impl State {
                     .py(px(2.))
                     .text_size(px(11.5))
                     .line_height(px(16.))
-                    .text_color(rgb(if dark { 0x85bcff } else { 0x065db3 }))
+                    .text_color(rgb(crate::ui::Palette::new(dark).focus))
                     .bg(rgba(0x087aff1a))
                     .hover(|s| s.bg(rgba(0x087aff33)))
                     .active(|s| s.bg(rgba(0x087aff50)))
@@ -526,19 +526,16 @@ struct Tooltip(Option<Vec<[String; 2]>>);
 
 impl Render for Tooltip {
     fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let dark = matches!(
-            w.appearance(),
-            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-        );
+        let colors = crate::ui::Palette::window(w);
         let bubble = card()
             .w(px(300.))
             .gap(px(5.))
             .p(px(9.))
             .shadow_lg()
             .border_1()
-            .border_color(rgba(0x88888855))
-            .text_color(rgb(if dark { 0xf6f6f7 } else { 0x303033 }))
-            .bg(rgba(if dark { 0x303034fa } else { 0xfafafcfa }))
+            .border_color(rgba(colors.border))
+            .text_color(rgb(colors.text))
+            .bg(rgba((colors.surface << 8) | 0xfa))
             .text_size(px(11.5))
             .line_height(px(15.));
         let Some(rows) = &self.0 else {

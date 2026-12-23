@@ -71,7 +71,7 @@ impl Pickers {
     ) -> super::form::ControlGroup {
         #[cfg(target_os = "macos")]
         {
-            use gpui::{div, px, rgba};
+            use gpui::{div, px};
             let key = choices
                 .iter()
                 .find(|(value, _)| *value == selected)
@@ -87,19 +87,7 @@ impl Pickers {
                 .cursor_pointer()
                 .rounded_full()
                 .when(crate::i18n::rtl(), |s| s.flex_row_reverse())
-                .hover(|s| s.bg(rgba(0x88888822)))
                 .child(choice_label(key))
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .size(px(21.))
-                        .bg(rgba(0x88888826))
-                        .child(crate::icon("M6 9l6-6 6 6M6 15l6 6 6-6", 13., 0x86868b)),
-                )
                 .on_click(move |event, w, cx| {
                     dismissal.set(menu::choose_value(
                         choices,
@@ -110,7 +98,7 @@ impl Pickers {
                         cx,
                     ));
                 });
-            super::form::ControlGroup(div().flex().child(trigger))
+            super::form::ControlGroup(div().flex().child(super::button::Control::picker(trigger)))
         }
         #[cfg(not(target_os = "macos"))]
         super::form::ControlGroup(inline(id, selected, choices, apply))

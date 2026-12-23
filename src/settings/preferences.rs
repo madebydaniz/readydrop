@@ -333,7 +333,8 @@ impl Preferences {
             .child(other)
     }
 
-    fn content(&self, dark: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn content(&self, colors: crate::ui::Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let dark = colors.dark;
         div()
             .id(self.page.title())
             .when_some(self.archives.as_ref(), |el, panel| {
@@ -343,7 +344,7 @@ impl Preferences {
             .flex_1()
             .h_full()
             .overflow_y_scroll()
-            .bg(rgb(if dark { 0x29292c } else { 0xfafafa }))
+            .bg(rgb(colors.surface))
             .px(px(20.))
             .pt(px(31.))
             .pb(px(10.))
@@ -364,7 +365,7 @@ impl Preferences {
             })
     }
 
-    fn sidebar(&self, active: bool, cx: &Context<Self>) -> Div {
+    fn sidebar(&self, colors: crate::ui::Palette, active: bool, cx: &Context<Self>) -> Div {
         let about = target("show-about")
             .aria_label(tr("about"))
             .mx(px(6.))
@@ -376,7 +377,7 @@ impl Preferences {
             .gap(px(8.))
             .h(px(90.))
             .rounded(px(12.))
-            .hover(|s| s.bg(rgba(0x0000000c)))
+            .hover(|s| s.bg(rgba(colors.hover)))
             .cursor_pointer()
             .child(img(self.logo.clone()).size(px(34.)))
             .child(
@@ -411,8 +412,8 @@ impl Preferences {
                 row().id(("page",i)).aria_label(tr(page.title()))
                     .gap(px(6.)).px(px(6.)).min_h(px(32.)).rounded(px(8.))
                     .cursor_pointer()
-                    .when(page == self.page,|s| s.bg(rgba(0x88888830)).when(active,|s| s.bg(rgb(0x087aff)).text_color(rgb(0xffffff)).font_weight(FontWeight::MEDIUM)))
-                    .when(page != self.page,|s| s.hover(|s| s.bg(rgba(0x88888818))))
+                    .when(page == self.page,|s| s.bg(rgba(colors.selected)).when(active,|s| s.bg(rgb(crate::ui::theme::PRIMARY)).text_color(rgb(crate::ui::theme::ON_PRIMARY)).font_weight(FontWeight::MEDIUM)))
+                    .when(page != self.page,|s| s.hover(|s| s.bg(rgba(colors.hover))))
                     .child(row().flex_none().size(px(20.)).rounded(px(5.)).bg(rgb(color))
                        .justify_center().child(icon(path,16.,0xffffff)))
                     .child(div().flex_1().when(rtl(), |s| s.text_right()).child(tr(page.title())))
@@ -552,7 +553,9 @@ impl Preferences {
                     .bg(rgba(0x88888827))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgba(0x88888840)))
-                    .when(active, |s| s.border_2().border_color(rgb(0x087aff)))
+                    .when(active, |s| {
+                        s.border_2().border_color(rgb(crate::ui::theme::PRIMARY))
+                    })
                     .child(if active {
                         "…".into()
                     } else {
@@ -590,8 +593,8 @@ impl Preferences {
             })
     }
 
-    fn modal(&self, sheet: &Sheet, background: u32, cx: &Context<Self>) -> Div {
-        let dark = background != 0xffffff;
+    fn modal(&self, sheet: &Sheet, colors: crate::ui::Palette, cx: &Context<Self>) -> Div {
+        let dark = colors.dark;
         let (width, content) = match sheet {
             Sheet::Actions => (500., self.actions(dark, cx)),
             Sheet::Advanced => (500., Self::advanced(dark, cx)),
@@ -659,7 +662,7 @@ impl Preferences {
                 div()
                     .w(px(width))
                     .rounded(px(16.))
-                    .bg(rgb(background))
+                    .bg(rgb(colors.background))
                     .shadow_xl()
                     .border_1()
                     .border_color(rgba(0x88888855))
@@ -671,12 +674,7 @@ impl Preferences {
 
 impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dark = form::dark(window);
-        let (background, text) = if dark {
-            (0x252527, 0xf6f6f7)
-        } else {
-            (0xffffff, 0x262628)
-        };
+        let colors = crate::ui::Palette::window(window);
         self.pickers
             .scope(row())
             .size_full()
@@ -685,12 +683,12 @@ impl Render for Preferences {
             .on_key_down(cx.listener(Self::key))
             .text_size(px(13.))
             .line_height(px(18.))
-            .text_color(rgb(text))
-            .bg(rgb(background))
-            .child(self.sidebar(window.is_window_active(), cx))
-            .child(self.content(dark, cx))
+            .text_color(rgb(colors.text))
+            .bg(rgb(colors.background))
+            .child(self.sidebar(colors, window.is_window_active(), cx))
+            .child(self.content(colors, cx))
             .when_some(self.sheet.as_ref(), |s, sheet| {
-                s.child(self.modal(sheet, background, cx))
+                s.child(self.modal(sheet, colors, cx))
             })
     }
 }

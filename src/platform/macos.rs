@@ -59,6 +59,7 @@ pub(crate) fn open_panel<T: Render>(
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
+        crate::ui::theme::follow_system(window);
         handle_close(window, cx);
         cx.new(|cx| build(window, cx))
     })

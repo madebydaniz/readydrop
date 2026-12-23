@@ -7,14 +7,7 @@ use gpui::{
 };
 use std::time::Duration;
 pub(crate) const RADIUS: f32 = 23.;
-pub(crate) const BLUE: u32 = 0x1675e5;
-pub(crate) const MUTED: u32 = 0x47474b;
-pub(crate) const INK: u32 = 0x202023;
-pub(crate) const PANEL: u32 = if cfg!(target_os = "macos") {
-    0xf6f6f866
-} else {
-    0xfafafac9
-};
+pub(crate) use components::theme::{self, Palette};
 pub(crate) const GRID: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
 pub(crate) const HISTORY: &str = "M9 7V4Q9 2 11 2H16L21 7V15Q21 17 19 17H15M16 2V7H21\
     M5 7H10L15 12V20Q15 22 13 22H5Q3 22 3 20V9Q3 7 5 7ZM10 7V12H15";

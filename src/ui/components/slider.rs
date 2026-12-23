@@ -58,6 +58,7 @@ impl RenderOnce for PercentSlider {
             pointer(&percent, w, cx);
         };
         let down = set.clone();
+        let colors = super::theme::Palette::window(w);
         let slider = div()
             .id(key)
             .debug_selector(move || key.into())
@@ -69,7 +70,7 @@ impl RenderOnce for PercentSlider {
             .aria_max_numeric_value(100.)
             .aria_value(text.clone())
             .track_focus(&focus)
-            .focus_visible(|s| s.border_1().border_color(rgb(0x087aff)))
+            .focus_visible(|s| s.border_1().border_color(rgb(colors.focus)))
             .w(px(144.))
             .h(px(28.))
             .rounded(px(8.))
@@ -134,13 +135,15 @@ impl RenderOnce for PercentSlider {
                         w.paint_quad(
                             fill(
                                 bar(if rtl() { x } else { start }, fill_width),
-                                rgb(0x087aff),
+                                rgb(super::theme::PRIMARY),
                             )
                             .corner_radii(px(2.)),
                         );
                         let thumb = |r| Bounds::new(point(x - r, y - r), size(r * 2., r * 2.));
                         w.paint_quad(fill(thumb(px(9.)), rgba(0x00000032)).corner_radii(px(9.)));
-                        w.paint_quad(fill(thumb(px(8.)), rgb(0xffffff)).corner_radii(px(8.)));
+                        w.paint_quad(
+                            fill(thumb(px(8.)), rgb(super::theme::ON_PRIMARY)).corner_radii(px(8.)),
+                        );
                     },
                 )
                 .size_full(),

@@ -161,6 +161,7 @@ fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, cx: &mut App
                 ..Default::default()
             },
             move |window, cx| {
+                crate::ui::theme::follow_system(window);
                 cx.new(|cx| match owner {
                     Some(owner) => Panel::for_shelf(owner, mode, false, window, cx),
                     None => {

@@ -6,7 +6,7 @@ use crate::macos::{
 };
 use gpui::{
     App, ClipboardItem, Context, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent, Task,
-    Window, WindowAppearance, div, img, prelude::*, px, rgb, rgba, size,
+    Window, div, img, prelude::*, px, rgb, rgba, size,
 };
 
 use crate::{
@@ -84,19 +84,16 @@ impl About {
 impl Render for About {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sheet = self.focus.is_none();
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        let (bg, text, muted, group, hover, pressed) = if dark {
-            (
-                0x252527, 0xf6f6f7, 0xb5b5bc, 0x323234, 0xffffff13, 0xffffff25,
-            )
-        } else {
-            (
-                0xffffff, 0x262628, 0x79797e, 0xf7f7f8, 0x00000010, 0x0000001c,
-            )
-        };
+        let crate::ui::Palette {
+            background: bg,
+            text,
+            secondary: muted,
+            group,
+            hover,
+            pressed,
+            border,
+            ..
+        } = crate::ui::Palette::window(window);
         let row = || {
             div()
                 .flex()
@@ -114,11 +111,7 @@ impl Render for About {
                     && self
                         .hovered_link
                         .is_some_and(|active| active == key || active == keys[index - 1]);
-                let divider = if full {
-                    if dark { 0x515153ff } else { 0xd9d9dbff }
-                } else {
-                    hover
-                };
+                let divider = if full { border } else { hover };
                 target(key)
                     .when(index == 0, |s| s.rounded_t(radius))
                     .when(index + 1 == keys.len(), |s| s.rounded_b(radius))

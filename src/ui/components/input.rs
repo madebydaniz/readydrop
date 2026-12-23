@@ -577,12 +577,6 @@ where
             .flex()
             .items_center()
             .border_1()
-            .border_color(if focused {
-                rgba(0x087affff)
-            } else {
-                rgba(0x88888846)
-            })
-            .bg(rgba(0x88888810))
             .h(px(29.))
             .px(px(INPUT_PADDING))
             .rounded(px(7.))
@@ -658,7 +652,7 @@ where
                     cx.stop_propagation();
                 }),
             );
-        super::button::Control(input)
+        super::button::Control::input(input, focused)
     }
 
     pub(crate) fn insert_at_caret(

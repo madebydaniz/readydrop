@@ -200,11 +200,16 @@ pub fn show<V: 'static>(
         group.setWantsLayer(true);
         if let Some(layer) = group.layer() {
             layer.setCornerRadius(11.);
-            layer.setBackgroundColor(Some(
-                &NSColor::labelColor()
-                    .colorWithAlphaComponent(0.045)
-                    .CGColor(),
-            ));
+            // CALayer stores a resolved CGColor, so use the shared translucent
+            // card tint over the native popover instead of freezing a label color.
+            let tint = gpui::rgba(crate::ui::theme::CARD);
+            let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+                tint.r.into(),
+                tint.g.into(),
+                tint.b.into(),
+                tint.a.into(),
+            );
+            layer.setBackgroundColor(Some(&color.CGColor()));
         }
         view.addSubview(&group);
     }
