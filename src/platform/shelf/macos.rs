@@ -5,7 +5,9 @@ use crate::{
 };
 use gpui::{App, Window, WindowId};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSScreen, NSWindow};
+use objc2_app_kit::{
+    NSEvent, NSEventModifierFlags, NSScreen, NSViewLayerContentsPlacement, NSWindow,
+};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
 fn rect(r: NSRect) -> Rect {
@@ -35,8 +37,12 @@ pub(super) struct Host {
 }
 impl Host {
     pub fn new(w: &Window) -> Option<Self> {
+        let view = macos::view(w)?;
+        // AppKit can resize before GPUI presents the next Metal drawable.
+        // Keep the previous pixels anchored instead of stretching the header.
+        view.setLayerContentsPlacement(NSViewLayerContentsPlacement::TopLeft);
         Some(Self {
-            panel: macos::view(w)?.window()?,
+            panel: view.window()?,
             id: w.window_handle().window_id(),
         })
     }
