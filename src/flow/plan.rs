@@ -215,13 +215,16 @@ impl Step {
         if self.tool == Merge && self.inputs.len() < 2 {
             return Err("flow-merge-minimum");
         }
+        Input::validate(&self.inputs)?;
+        self.validate_options()
+    }
+    pub(super) fn validate_options(&self) -> Result<()> {
         if self.tool == Strip && self.options.metadata.empty() {
             return Err("quick-select-tags");
         }
-        if self.tool.uses_ocr() && !self.options.ocr.languages.contains(&true) {
+        if self.tool.uses_ocr() && self.options.ocr.languages.empty() {
             return Err("ocr-language");
         }
-        Input::validate(&self.inputs)?;
         if self.tool == Resize && !(1..=16384).contains(&self.options.limit) {
             return Err("flow-dimension");
         }

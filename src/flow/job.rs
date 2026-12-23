@@ -102,6 +102,7 @@ struct Artifact {
     kind: Kind,
 }
 struct Run<'a> {
+    models: Option<&'a Path>,
     job: &'a Job,
     progress: &'a Progress,
     ready: HashMap<Input, Artifact>,
@@ -109,10 +110,21 @@ struct Run<'a> {
     report: Report,
 }
 impl Job {
+    #[cfg(test)]
     pub fn run(&self, p: &Progress, previous: &[Published]) -> Report {
         self.resume(p, previous, ocr::Cache::default())
     }
+    #[cfg(test)]
     pub fn resume(&self, p: &Progress, previous: &[Published], cache: ocr::Cache) -> Report {
+        self.execute(p, previous, cache, None)
+    }
+    pub fn execute(
+        &self,
+        p: &Progress,
+        previous: &[Published],
+        cache: ocr::Cache,
+        models: Option<ocr::models::Lease>,
+    ) -> Report {
         let mut report = Report::default();
         report.text.cache = cache;
         let plan = &self.plan;
@@ -166,6 +178,7 @@ impl Job {
             })
             .collect();
         let mut run = Run {
+            models: models.as_ref().map(|m| m.directory()),
             job: self,
             progress: p,
             ready,
@@ -241,6 +254,7 @@ impl Job {
 impl Artifact {
     fn ocr(
         &self,
+        models: Option<&Path>,
         bytes: &[u8],
         step: &Step,
         input: Input,
@@ -249,7 +263,7 @@ impl Artifact {
             force: step.tool == Extract && step.options.ocr.force,
             ..step.options.ocr
         };
-        let doc = ocr::Document::open(bytes, self.kind, settings)?;
+        let doc = ocr::Document::open(bytes, self.kind, settings, models)?;
         Ok((
             doc,
             ocr::Section {
@@ -285,7 +299,7 @@ impl Run<'_> {
             let open = || {
                 let file = self.ready.get(key).ok_or(MISSING)?;
                 let bytes = file.stamp.checked(&file.path)?;
-                let (doc, section) = file.ocr(&bytes, step, *key)?;
+                let (doc, section) = file.ocr(self.models, &bytes, step, *key)?;
                 Ok((doc, section, file.kind.pages(), bytes.len() as u64))
             };
             let (mut doc, section, pages, len) = match open() {
@@ -398,7 +412,7 @@ impl Run<'_> {
                 }
                 let pages = file.kind.pages();
                 let mut overlay = pdf::searchable::Overlay::new(&bytes, pages)?;
-                let (mut doc, section) = file.ocr(&bytes, step, *key)?;
+                let (mut doc, section) = file.ocr(self.models, &bytes, step, *key)?;
                 self.progress.page.store(0, Relaxed);
                 self.progress.pages.store(pages, Relaxed);
                 for n in 0..pages {

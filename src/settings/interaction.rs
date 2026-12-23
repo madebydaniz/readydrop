@@ -149,12 +149,5 @@ impl Interaction {
     }
 }
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
-pub struct Overrides {
-    pub color: bool,
-    pub space: bool,
-    pub sort: bool,
-}
-
 #[cfg(test)]
 mod tests;

@@ -1031,7 +1031,7 @@ impl Render for ShelfWindow {
                         "c" => this.perform(ShelfAction::Copy, window, cx),
                         "n" => cx.defer(open_shelf),
                         #[cfg(not(target_os = "macos"))]
-                        "," => archive::ui::open_settings(cx),
+                        "," => crate::settings::preferences::open(cx),
                         "w" => close_panel(window, cx),
                         "q" if key.modifiers.platform => cx.quit(),
                         _ => {}

@@ -319,16 +319,13 @@ impl ShelfWindow {
             ShelfAction::Video(t) => crate::flow::video::ui::open(self, Some(t), window, cx),
             ShelfAction::Flow(tool) => crate::flow::ui::open(self, tool, window, cx),
             ShelfAction::Sort(sort) => {
-                #[cfg(target_os = "macos")]
-                {
-                    self.overrides.sort = true;
-                }
+                self.overrides.sort = true;
                 self.shelf.sort_by(sort);
             }
             ShelfAction::Archive => archive::ui::open(window, false, false, cx),
             ShelfAction::Review => self.toggle(window, cx),
             #[cfg(not(target_os = "macos"))]
-            ShelfAction::AppSettings => archive::ui::open_settings(cx),
+            ShelfAction::AppSettings => crate::settings::preferences::open(cx),
             #[cfg(not(target_os = "macos"))]
             ShelfAction::FromClipboard => {
                 let read = crate::platform::clipboard::read(cx);

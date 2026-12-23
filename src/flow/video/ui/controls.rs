@@ -197,9 +197,9 @@ impl Panel {
                     v.change().reduce ^= true;
                     cx.notify()
                 })),
-            Strip => {
-                form::metadata_checklist(s.metadata.0, cx, |v, i| v.change().metadata.0[i] ^= true)
-            }
+            Strip => form::metadata_checklist(s.metadata.0, cx, |v, i, _| {
+                v.change().metadata.0[i] ^= true
+            }),
             Watermark => self.watermark(cx),
             Crop => {
                 group = group.child(field_row("video-aspect").child(self.pickers.field(

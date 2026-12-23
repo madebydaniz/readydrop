@@ -1,16 +1,27 @@
 use objc2_foundation::{NSBundle, NSString, NSUserDefaults, ns_string};
-use uuid::Uuid;
-pub(crate) fn instance_id() -> String {
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = ns_string!("ReadyDropInstanceID");
-    if let Some(id) = defaults.stringForKey(key) {
-        return id.to_string();
+pub(crate) fn legacy_id(existing: bool) -> Option<String> {
+    if !existing || std::env::var_os("CFFIXED_USER_HOME").is_some() {
+        return None;
     }
+    NSUserDefaults::standardUserDefaults()
+        .stringForKey(ns_string!("ReadyDropInstanceID"))
+        .map(|id| id.to_string())
+}
 
-    let id = Uuid::new_v4().simple().to_string()[..12].to_ascii_uppercase();
-    // NSString is a property list value supported by NSUserDefaults.
-    unsafe { defaults.setObject_forKey(Some(&NSString::from_str(&id)), key) };
-    id
+pub(crate) fn appearance(theme: crate::ui::theme::Theme) {
+    use crate::ui::theme::Theme;
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
+    };
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let appearance = match theme {
+        Theme::System => None,
+        Theme::Light => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua }),
+        Theme::Dark => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }),
+    };
+    NSApplication::sharedApplication(mtm).setAppearance(appearance.as_deref());
 }
 
 pub(crate) fn build_number() -> Option<String> {

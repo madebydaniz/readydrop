@@ -11,17 +11,18 @@ use std::{
 pub(super) const RUNTIME: &str = "ocr-runtime";
 pub(super) const FAILED: &str = "ocr-failed";
 const MAX_TEXT: usize = 8 << 20;
-const DATA: [&str; 3] = ["eng", "deu", "fas"];
+pub(crate) mod models;
+use models::Languages;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(super) struct Settings {
-    pub languages: [bool; 3],
+    pub languages: Languages,
     pub force: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            languages: [true, false, false],
+            languages: Languages::preferred("en"),
             force: false,
         }
     }
@@ -119,6 +120,7 @@ pub(super) struct Document {
     count: usize,
     root: PathBuf,
     langs: String,
+    models: PathBuf,
 }
 
 fn runtime() -> Result<PathBuf> {
@@ -144,22 +146,33 @@ fn binary() -> &'static str {
     if cfg!(windows) { "node.exe" } else { "node" }
 }
 impl Document {
-    pub fn open(data: &[u8], kind: Kind, settings: Settings) -> Result<Self> {
-        Self::at(runtime()?, data, kind, settings)
+    pub fn open(
+        data: &[u8],
+        kind: Kind,
+        settings: Settings,
+        models: Option<&Path>,
+    ) -> Result<Self> {
+        let root = runtime()?;
+        #[cfg(test)]
+        let models = Some(models.unwrap_or(&root));
+        let dir = models.ok_or("ocr-language-missing")?.to_owned();
+        Self::at(root, dir, data, kind, settings)
     }
-    fn at(root: PathBuf, data: &[u8], kind: Kind, settings: Settings) -> Result<Self> {
-        let languages = DATA
-            .into_iter()
-            .zip(settings.languages)
-            .filter_map(|(name, on)| on.then_some(name))
-            .collect::<Vec<_>>();
+    fn at(
+        root: PathBuf,
+        models: PathBuf,
+        data: &[u8],
+        kind: Kind,
+        settings: Settings,
+    ) -> Result<Self> {
+        let languages: Vec<_> = settings.languages.ids().collect();
         if !root.join(binary()).is_file() {
             return Err(RUNTIME);
         }
         if languages.is_empty()
             || languages
                 .iter()
-                .any(|name| !root.join(format!("{name}.traineddata")).is_file())
+                .any(|name| !models.join(format!("{name}.traineddata")).is_file())
         {
             return Err("ocr-language-missing");
         }
@@ -171,7 +184,7 @@ impl Document {
                 let gray = image::DynamicImage::ImageRgb8(picture.flatten(false)).into_luma8();
                 let (w, h) = gray.dimensions();
                 // On large printed Persian glyphs the line segmenter can miss whole lines.
-                if settings.languages[2] && w * h <= 2_000_000 && w.min(h) >= 100 {
+                if settings.languages.contains("fas") && w * h <= 2_000_000 && w.min(h) >= 100 {
                     scaled = Some(image::imageops::resize(
                         &gray,
                         w * 3 / 5,
@@ -196,6 +209,7 @@ impl Document {
             count: kind.pages(),
             root,
             langs: languages.join("+"),
+            models,
         })
     }
     fn process(&mut self, n: usize, force: bool, layer: bool, p: &Progress) -> Result<PageText> {
@@ -237,6 +251,7 @@ impl Document {
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
             .env_remove("NODE_V8_COVERAGE")
+            .arg(format!("--allow-fs-read={}", self.models.display()))
             .args([
                 "--permission",
                 "--allow-fs-read=.",
@@ -256,6 +271,7 @@ impl Document {
             ])
             .args([n, self.count, self.w as usize, self.h as usize].map(|v| v.to_string()))
             .arg(if layer { "layer" } else { "text" })
+            .arg(&self.models)
             .stdin(self.input.try_clone().map_err(|_| FAILED)?)
             .stdout(output.try_clone().map_err(|_| FAILED)?)
             .stderr(Stdio::null())

@@ -1,0 +1,662 @@
+use super::*;
+use crate::{
+    shelf::file_size,
+    ui::components::{
+        button::secondary,
+        form::{divider, field_row, section},
+        slider::percent_slider,
+    },
+};
+use ocr::models::{CATALOG, Manager, Model as Language, Status};
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Group {
+    Images,
+    Pdf,
+    Video,
+    Ocr,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Entry {
+    Search,
+    Amount,
+}
+impl FieldKey for Entry {
+    fn numeric(self) -> bool {
+        self == Self::Amount
+    }
+    fn left_aligned(self) -> bool {
+        self == Self::Search
+    }
+}
+pub(crate) struct Draft {
+    group: Group,
+    tool: Tool,
+    amount: Editor,
+    filter: Editor,
+    runtime: Option<bool>,
+    note: Option<&'static str>,
+    _subscription: gpui::Subscription,
+}
+pub(crate) type Tools = TextForm<Draft, Entry>;
+
+pub(super) fn display(m: &Language) -> String {
+    match m.id {
+        "eng" => tr("ocr-en"),
+        "deu" => tr("ocr-de"),
+        "fas" => tr("ocr-fa"),
+        _ => m.name.into(),
+    }
+}
+impl Fields<Entry> for Tools {
+    fn editor(&self, k: Entry) -> &Editor {
+        match k {
+            Entry::Amount => &self.amount,
+            Entry::Search => &self.filter,
+        }
+    }
+    fn editor_mut(&mut self, k: Entry) -> &mut Editor {
+        match k {
+            Entry::Amount => &mut self.amount,
+            Entry::Search => &mut self.filter,
+        }
+    }
+    fn focus_order(&self, _: &App) -> Vec<Entry> {
+        match self.group {
+            Group::Ocr => vec![Entry::Search],
+            Group::Pdf | Group::Images if matches!(self.tool, Images | Combine | Resize) => {
+                vec![Entry::Amount]
+            }
+            _ => vec![],
+        }
+    }
+    fn escape(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.field = None;
+        cx.notify()
+    }
+    fn submit(&mut self, _: Entry, w: &mut Window, cx: &mut Context<Self>) {
+        self.escape(w, cx)
+    }
+    fn editing_disabled(&self) -> bool {
+        false
+    }
+    fn on_edit(&mut self, cx: &mut Context<Self>) {
+        if self.field == Some(Entry::Amount) {
+            let mut o = self.current(cx);
+            let value = number(&self.amount).parse().unwrap_or(u32::MAX);
+            if self.tool == Resize {
+                o.limit = value
+            } else {
+                o.margin = value
+            }
+            self.save(Some(o), cx)
+        }
+        cx.notify()
+    }
+}
+impl Tools {
+    pub(crate) fn settings(group: Group, cx: &mut Context<Self>) -> Self {
+        if group == Group::Video {
+            let task = cx.background_spawn(async { video::runtime_available() });
+            cx.spawn(async move |weak, cx| {
+                let ok = task.await;
+                let _ = weak.update(cx, |v, cx| {
+                    v.runtime = Some(ok);
+                    cx.notify()
+                });
+            })
+            .detach();
+        }
+        let tool = match group {
+            Group::Images => Resize,
+            Group::Pdf => Images,
+            _ => Extract,
+        };
+        let mut v = Self::new(
+            Draft {
+                group,
+                tool,
+                amount: Editor::default(),
+                filter: Editor::default(),
+                note: None,
+                runtime: None,
+                _subscription: cx.observe_global::<Store>(|v, cx| {
+                    v.sync(cx);
+                    cx.notify()
+                }),
+            },
+            cx,
+        );
+        v.sync(cx);
+        v
+    }
+
+    fn sync(&mut self, cx: &App) {
+        let o = self.current(cx);
+        let value = if self.tool == Resize {
+            o.limit
+        } else {
+            o.margin
+        };
+        if self.field != Some(Entry::Amount) && self.amount.to_string() != value.to_string() {
+            self.amount = value.to_string().into()
+        }
+    }
+    fn current(&self, cx: &App) -> Options {
+        effective_defaults(&Defaults::default(), cx).get(self.tool)
+    }
+    fn save(&mut self, next: Option<Options>, cx: &mut Context<Self>) {
+        let tool = self.tool;
+        if let Some(o) = next
+            && let Err(reason) = Step::new(tool, o).validate_options()
+        {
+            self.note = Some(reason);
+            cx.notify();
+            return;
+        }
+        let language_change =
+            next.is_none_or(|o| o.ocr.languages != self.current(cx).ocr.languages);
+        self.note = cx
+            .global_mut::<Store>()
+            .update(|lib| {
+                lib.defaults.set(tool, next);
+                if tool == Extract && language_change {
+                    lib.defaults.set(Searchable, None)
+                }
+            })
+            .err()
+            .map(|_| "flow-store-error");
+        self.sync(cx);
+        cx.notify();
+    }
+    fn change(&mut self, cx: &mut Context<Self>, apply: impl FnOnce(&mut Options)) {
+        let mut value = self.current(cx);
+        apply(&mut value);
+        self.save(Some(value), cx)
+    }
+    fn setting<T: Copy + PartialEq + 'static>(
+        &self,
+        key: &'static str,
+        current: T,
+        choices: &'static [(T, &'static str)],
+        cx: &Context<Self>,
+        set: fn(&mut Options, T),
+    ) -> Div {
+        let weak = cx.weak_entity();
+        field_row(key).child(self.pickers.select(key, current, choices, move |t, cx| {
+            let _ = weak.update(cx, |v, cx| v.change(cx, |o| set(o, t)));
+        }))
+    }
+    fn defaults_page(&self, cx: &Context<Self>) -> Div {
+        let choices: &'static [_] = if self.group == Group::Images {
+            &[
+                (Resize, "flow-resize"),
+                (Convert, "flow-convert"),
+                (Compress, "flow-compress"),
+                (Strip, "flow-strip"),
+            ]
+        } else {
+            &[(Images, "flow-images"), (Combine, "flow-combine")]
+        };
+        let weak = cx.weak_entity();
+        let tools = self
+            .pickers
+            .select("pref-tool", self.tool, choices, move |tool, cx| {
+                let _ = weak.update(cx, |v, cx| {
+                    v.tool = tool;
+                    v.note = None;
+                    v.field = None;
+                    v.sync(cx);
+                    cx.notify()
+                });
+            });
+        let mut page = form::stack().child(section().child(field_row("pref-tool").child(tools)));
+        let o = self.current(cx);
+        let matte = || {
+            self.setting("flow-matte", o.black, &quick::COLORS, cx, |o, v| {
+                o.black = v
+            })
+        };
+        let amount =
+            |key| field_row(key).child(div().w(px(100.)).child(self.input(key, Entry::Amount, cx)));
+        let mut group = section();
+        match self.tool {
+            Images | Combine => {
+                group = group
+                    .child(self.setting("flow-size", o.page, &quick::PAGES, cx, |o, v| o.page = v))
+                    .when(o.page != Page::Auto, |g| {
+                        g.child(divider()).child(self.setting(
+                            "flow-fit",
+                            o.fit,
+                            &quick::FITS,
+                            cx,
+                            |o, v| o.fit = v,
+                        ))
+                    })
+                    .child(divider())
+                    .child(amount("flow-margin"))
+                    .child(divider())
+                    .child(matte());
+                page = page.child(group).child(form::small(tr("pref-pdf-note")));
+            }
+            Strip => {
+                page = page.child(form::metadata_checklist(o.metadata.0, cx, |v, i, cx| {
+                    v.change(cx, |o| o.metadata.0[i] ^= true)
+                }))
+            }
+            _ => {
+                if self.tool == Resize {
+                    group = group
+                        .child(
+                            self.setting("quick-axis", o.axis, &quick::AXES, cx, |o, v| o.axis = v),
+                        )
+                        .child(divider())
+                        .child(amount("pref-pixels"))
+                        .child(divider())
+                        .child(form::toggle_row("flow-upscale", o.upscale, cx, |v, cx| {
+                            v.change(cx, |o| o.upscale ^= true)
+                        }))
+                        .child(divider())
+                } else if self.tool == Convert {
+                    group = group
+                        .child(self.setting(
+                            "flow-format",
+                            o.format,
+                            &quick::FORMATS,
+                            cx,
+                            |o, v| o.format = v,
+                        ))
+                        .child(divider());
+                    if o.format == Format::Jpeg {
+                        group = group.child(matte()).child(divider())
+                    }
+                }
+                if self.tool != Convert || o.format == Format::Jpeg {
+                    group = group.child(field_row("flow-quality").child(percent_slider(
+                        "flow-quality",
+                        o.quality,
+                        cx.listener(|v, q: &u8, _, cx| v.change(cx, |o| o.quality = *q)),
+                    )));
+                }
+                if self.tool == Compress || (self.tool == Convert && o.format == Format::Png) {
+                    group = group
+                        .when(self.tool == Compress, |g| g.child(divider()))
+                        .child(
+                            self.setting("quick-png", o.best, &quick::PNG, cx, |o, v| o.best = v),
+                        );
+                }
+                if self.tool == Convert && o.format == Format::Webp {
+                    group = group.child(form::small(tr("flow-webp-note")))
+                }
+                page = page.child(group)
+            }
+        }
+        page.child(self.reset(cx))
+    }
+    fn reset(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        action("flow-reset", false, cx, |v, _, cx| {
+            v.field = None;
+            v.save(None, cx)
+        })
+    }
+    fn video_page(&self, cx: &Context<Self>) -> Div {
+        let state = self.runtime.map_or("…".to_string(), |ok| {
+            tr(if ok { "pref-ready" } else { "pref-unavailable" })
+        });
+        let presets = &cx.global::<Store>().library.video;
+        let mut list = section().child(field_row("pref-runtime").child(small(state)));
+        for name in presets.names() {
+            list = list.child(divider()).child(label(name.to_owned()))
+        }
+        form::stack()
+            .child(list)
+            .child(form::small(tr("pref-preset-note")))
+    }
+}
+
+impl Render for Tools {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = match self.group {
+            Group::Video => self.video_page(cx),
+            Group::Ocr => self.languages_page(cx),
+            _ => self.defaults_page(cx),
+        };
+        self.pickers
+            .scope(form::stack())
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .when_some(
+                self.note.or_else(|| {
+                    cx.global::<Store>()
+                        .unreadable
+                        .then_some("flow-store-error")
+                }),
+                |r, n| r.child(form::validation(tr(n))),
+            )
+            .child(body)
+    }
+}
+fn refresh_until_idle(m: Manager, id: &'static str, cx: &mut App) {
+    cx.refresh_windows();
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(120))
+                .await;
+            let active = matches!(m.status(id), Status::Downloading(_) | Status::Pending);
+            cx.update(|cx| cx.refresh_windows());
+            if !active {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+impl Tools {
+    fn install(&mut self, model: &'static Language, cx: &mut Context<Self>) {
+        let manager = cx.global::<Manager>().clone();
+        if let Some(task) = manager.begin(model) {
+            cx.background_spawn(async move { task.run() }).detach();
+            self.note = None;
+            refresh_until_idle(manager, model.id, cx);
+        }
+    }
+
+    fn remove(&mut self, model: &'static Language, cx: &mut Context<Self>) {
+        let manager = cx.global::<Manager>().clone();
+        self.note = manager.remove(model).err().map(|_| "model-delete-failed");
+        refresh_until_idle(manager, model.id, cx)
+    }
+
+    fn confirm(&self, model: &'static Language, w: &mut Window, cx: &mut Context<Self>) {
+        let defaults = effective_defaults(&Defaults::default(), cx);
+        let mut info = vec![tr("model-effect")];
+        if [Extract, Searchable]
+            .iter()
+            .any(|&t| defaults.get(t).ocr.languages.contains(model.id))
+        {
+            info.push(tr("model-default"));
+        }
+        let recipes = cx.global::<Store>().library.dependent_recipes(model.id);
+        if !recipes.is_empty() {
+            info.push(format!("{} · {}", tr("model-recipes"), recipes.join(", ")))
+        }
+        let response = w.prompt(
+            gpui::PromptLevel::Warning,
+            &format!("{} · {}", tr("model-remove"), display(model)),
+            Some(&info.join("\n")),
+            &[tr("cancel").as_str(), tr("model-remove").as_str()],
+            cx,
+        );
+        cx.spawn(async move |weak, cx| {
+            if matches!(response.await, Ok(1)) {
+                let _ = weak.update(cx, |v, cx| v.remove(model, cx));
+            }
+        })
+        .detach()
+    }
+
+    fn languages_page(&self, cx: &Context<Self>) -> Div {
+        let manager = cx.global::<Manager>();
+        let o = self.current(cx);
+        let selected = o.ocr.languages;
+        let mut installed = section();
+        let mut available = section();
+        let query = self.filter.trim().to_lowercase();
+        let mut count = 0;
+        for (i, model) in CATALOG.iter().enumerate() {
+            let name = display(model);
+            let id = model.id;
+            let state = manager.status(id);
+            let on = selected.contains(id);
+            if state == Status::Installed || on {
+                let title = if state == Status::Installed {
+                    name.clone()
+                } else {
+                    format!("{name} · {}", tr("model-missing"))
+                };
+                let item = form::check_row(("default-language", i), title, on).on_click(
+                    cx.listener(move |v, _, _, cx| v.change(cx, |o| o.ocr.languages.toggle(id))),
+                );
+                installed = installed.child(row().justify_between().child(item).when(
+                    state == Status::Installed,
+                    |r| {
+                        r.child(
+                            row()
+                                .gap(px(8.))
+                                .child(small(file_size(model.bytes)))
+                                .child(secondary(("delete-model", i), "model-remove").on_click(
+                                    cx.listener(move |v, _, w, cx| v.confirm(model, w, cx)),
+                                )),
+                        )
+                    },
+                ));
+            }
+            if state == Status::Installed
+                || !format!("{name} {id} {} {}", model.locale, model.name)
+                    .to_lowercase()
+                    .contains(&query)
+            {
+                continue;
+            }
+            count += 1;
+            let mut line = row().justify_between().min_h(px(36.)).child(label(name));
+            let command = match state {
+                Status::Pending => row().child(small(tr("model-pending"))),
+                Status::Downloading(bytes) => row()
+                    .gap(px(8.))
+                    .child(small(format!(
+                        "{}%",
+                        (100 * bytes / model.download).min(100)
+                    )))
+                    .child(secondary(("cancel-model", i), "cancel").on_click(
+                        cx.listener(move |_, _, _, cx| cx.global::<Manager>().cancel(id)),
+                    )),
+                Status::Failed("model-delete-failed") => row().child(
+                    secondary(("retry-remove", i), "model-retry")
+                        .on_click(cx.listener(move |v, _, _, cx| v.remove(model, cx))),
+                ),
+                _ => row()
+                    .gap(px(8.))
+                    .child(small(file_size(model.download)))
+                    .when(manager.engine && !manager.error, |r| {
+                        r.child(
+                            secondary(
+                                ("install-model", i),
+                                if matches!(state, Status::Failed(_)) {
+                                    "model-retry"
+                                } else {
+                                    "model-install"
+                                },
+                            )
+                            .on_click(cx.listener(move |v, _, _, cx| v.install(model, cx))),
+                        )
+                    }),
+            };
+            line = line.child(command);
+            available = available.child(line);
+            if let Status::Failed(key) = state {
+                available = available.child(form::validation(tr(key)))
+            }
+        }
+        let engine = if manager.engine {
+            "pref-ready"
+        } else {
+            "ocr-runtime"
+        };
+        form::stack()
+            .child(
+                row()
+                    .justify_between()
+                    .child(small(format!("OCR · {}", tr(engine))))
+                    .child(self.reset(cx)),
+            )
+            .when(manager.error, |r| {
+                r.child(form::validation(tr("flow-store-error")))
+            })
+            .when(manager.installed().next().is_none(), |r| {
+                r.child(form::validation(tr("model-none")))
+            })
+            .child(label(tr("model-defaults")))
+            .child(installed)
+            .child(
+                section().child(form::toggle_row("ocr-force", o.ocr.force, cx, |v, cx| {
+                    v.change(cx, |o| o.ocr.force ^= true)
+                })),
+            )
+            .child(form::small(tr("model-note")))
+            .child(
+                field_row("model-available").child(div().w(px(200.)).child(self.input(
+                    "model-search",
+                    Entry::Search,
+                    cx,
+                ))),
+            )
+            .when(count > 0, |r| r.child(available))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ShelfAction;
+
+    fn panel(
+        tool: Tool,
+        shelf: Option<Options>,
+        cx: &mut gpui::TestAppContext,
+    ) -> gpui::Entity<Panel> {
+        let h = cx.add_window(ShelfWindow::new);
+        h.update(cx, |v, w, cx| {
+            v.shelf
+                .add(&[Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/en.png")]);
+            v.media.set(tool, shelf);
+            v.perform(ShelfAction::Flow(Some(tool)), w, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        h.update(cx, |v, _, _| v.panel::<Panel>()).unwrap()
+    }
+    #[gpui::test]
+    fn live_defaults_reach_idle_windows_and_preserve_explicit_steps_and_jobs(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("flows.json");
+        cx.update(|cx| install(cx, path.clone()));
+        let settings = cx.new(|cx| Tools::settings(Group::Images, cx));
+        let inherited = panel(Resize, None, cx);
+        let another = panel(Resize, None, cx);
+        let manual = panel(Resize, None, cx);
+        let recipe = panel(Resize, None, cx);
+        let shelf = panel(
+            Resize,
+            Some(Options {
+                limit: 777,
+                ..Default::default()
+            }),
+            cx,
+        );
+        manual.update(cx, |v, _| v.options_mut().limit = 333);
+        recipe.update(cx, |v, _| {
+            v.plan.steps[0].options.limit = 444;
+            let stored = v.plan.recipe();
+            v.load_recipe(&stored)
+        });
+        let job = inherited.read_with(cx, |v, _| v.job());
+        settings.update(cx, |v, cx| v.change(cx, |o| o.limit = 512));
+        cx.run_until_parked();
+        for p in [inherited, another] {
+            p.read_with(cx, |v, _| {
+                assert_eq!(v.step().options.limit, 512);
+                assert_eq!(v.fields[1].to_string(), "512");
+            });
+        }
+        for (p, limit) in [(manual, 333), (recipe, 444), (shelf, 777)] {
+            assert_eq!(p.read_with(cx, |v, _| v.step().options.limit), limit)
+        }
+        assert_eq!(job.plan.steps[0].options.limit, Options::default().limit);
+        let pdf = panel(Images, None, cx);
+        settings.update(cx, |v, cx| {
+            v.tool = Images;
+            v.change(cx, |o| {
+                o.page = Page::Letter;
+                o.black = true;
+                o.margin = 27;
+                o.fit = Fit::Cover
+            });
+            v.change(cx, |o| o.margin = 251);
+            assert_eq!(v.note, Some("flow-margin-error"));
+            v.tool = Resize;
+            v.save(None, cx);
+        });
+        cx.run_until_parked();
+        let next = Store::open(path);
+        assert!(!next.library.defaults.custom(Resize));
+        let doc = pdf.read_with(cx, |v, _| v.step().options);
+        assert_eq!(doc, next.library.defaults.get(Images));
+        assert_eq!(
+            (doc.page, doc.black, doc.margin, doc.fit),
+            (Page::Letter, true, 27, Fit::Cover)
+        );
+    }
+
+    #[gpui::test]
+    fn locale_only_seeds_a_new_profile_and_missing_recipe_model_blocks_apply(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        if std::env::var_os("RD_OCR_TEST").is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("flows.json");
+        let de = ocr::models::Languages::preferred("de-AT");
+        let fa = ocr::models::Languages::preferred("fa-IR");
+        cx.update(|cx| {
+            install(cx, file.clone());
+            install_models(cx, dir.path(), true, "de-AT");
+            assert_eq!(cx.global::<Store>().library.languages, Some(de));
+            install(cx, file.clone());
+            install_models(cx, dir.path(), true, "fa-IR");
+            assert_eq!(cx.global::<Store>().library.languages, Some(de));
+        });
+        let quick = panel(Extract, None, cx);
+        let explicit = panel(Extract, None, cx);
+        explicit.update(cx, |v, cx| {
+            let recipe = v.plan.recipe();
+            cx.global_mut::<Store>()
+                .update(|l| {
+                    l.recipes.insert("scan".into(), recipe.clone());
+                })
+                .unwrap();
+            v.load_recipe(&recipe);
+        });
+        let settings = cx.new(|cx| Tools::settings(Group::Ocr, cx));
+        settings.update(cx, |v, cx| v.change(cx, |o| o.ocr.languages = fa));
+        cx.run_until_parked();
+        quick.read_with(cx, |v, cx| {
+            assert_eq!(v.step().options.ocr.languages, fa);
+            assert_eq!(v.defaults(cx).get(Searchable).ocr.languages, fa);
+        });
+        explicit.read_with(cx, |v, cx| {
+            assert_eq!(v.step().options.ocr.languages, de);
+            assert!(v.model_problem(cx).is_none());
+            cx.global::<Manager>().remove(&CATALOG[1]).unwrap();
+            assert_eq!(v.model_problem(cx), Some("ocr-language-missing"));
+        });
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let legacy = json
+            .to_string()
+            .replace(r#"["deu"]"#, "[false,true,false]")
+            .replace(r#"["fas"]"#, "[false,false,true]");
+        assert!(legacy.contains("[false,true,false]"));
+        std::fs::write(&file, legacy).unwrap();
+        let old = Store::open(file);
+        assert!(!old.unreadable);
+        assert_eq!(old.library.dependent_recipes("deu"), ["scan"]);
+        assert_eq!(old.library.defaults.get(Extract).ocr.languages, fa);
+        assert_eq!(old.library.languages, Some(de));
+    }
+}

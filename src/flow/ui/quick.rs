@@ -13,7 +13,7 @@ pub(in crate::flow) enum Show {
 
 use form::TAG_LABELS;
 
-const AXES: [(Axis, &str); 3] = [
+pub(super) const AXES: [(Axis, &str); 3] = [
     (Axis::Long, "quick-long"),
     (Axis::Width, "flow-width"),
     (Axis::Height, "flow-height"),
@@ -92,19 +92,20 @@ pub(in crate::flow) fn save_in<T: 'static>(
         .child(action("arc-destination", false, cx, choose))
 }
 
-const FORMATS: [(Format, &str); 3] = [
+pub(super) const FORMATS: [(Format, &str); 3] = [
     (Format::Jpeg, "flow-jpeg"),
     (Format::Png, "flow-png"),
     (Format::Webp, "flow-webp"),
 ];
-const PAGES: [(Page, &str); 3] = [
+pub(super) const PAGES: [(Page, &str); 3] = [
     (Page::Auto, "flow-auto"),
     (Page::A4, "flow-a4"),
     (Page::Letter, "flow-letter"),
 ];
-const FITS: [(Fit, &str); 2] = [(Fit::Contain, "flow-contain"), (Fit::Cover, "flow-cover")];
-const COLORS: [(bool, &str); 2] = [(false, "flow-white"), (true, "flow-black")];
-const PNG: [(bool, &str); 2] = [(false, "flow-fast"), (true, "flow-best")];
+pub(super) const FITS: [(Fit, &str); 2] =
+    [(Fit::Contain, "flow-contain"), (Fit::Cover, "flow-cover")];
+pub(super) const COLORS: [(bool, &str); 2] = [(false, "flow-white"), (true, "flow-black")];
+pub(super) const PNG: [(bool, &str); 2] = [(false, "flow-fast"), (true, "flow-best")];
 
 impl Panel {
     fn issue(&self) -> Option<&'static str> {
@@ -127,6 +128,7 @@ impl Panel {
         tool: Tool,
         sources: &[crate::shelf::Source],
         options: Options,
+        cx: &App,
     ) -> f32 {
         // Only reserve space while scanning. The actual controls use decoded file types.
         let formats = || {
@@ -170,7 +172,11 @@ impl Panel {
             Images | Combine => rows(2) + more,
             Merge => rows(1),
             Optimize => 32.,
-            Extract | Searchable => 4. + 16. + 3. * 33. + if tool == Extract { more } else { 0. },
+            Extract | Searchable => {
+                4. + 25.
+                    + (Self::language_rows(options.ocr.languages, cx).count() as f32) * 33.
+                    + if tool == Extract { more } else { 0. }
+            }
         };
         form::INLINE_CHROME + settings + 10. + delivery
     }
@@ -220,8 +226,8 @@ impl Panel {
                 .any(|f| f.alpha && self.step().inputs.contains(&f.key))
     }
     pub(super) fn checklist(&self, cx: &Context<Self>) -> Div {
-        form::metadata_checklist(self.step().options.metadata.0, cx, |v, i| {
-            v.step_mut().options.metadata.0[i] ^= true
+        form::metadata_checklist(self.step().options.metadata.0, cx, |v, i, _| {
+            v.options_mut().metadata.0[i] ^= true
         })
     }
 
@@ -239,7 +245,7 @@ impl Panel {
                 self.step().options.best,
                 &PNG,
                 cx,
-                |v, b| v.step_mut().options.best = b,
+                |v, b| v.options_mut().best = b,
             )));
         }
         if formats.contains(&Format::Webp) {
@@ -252,11 +258,11 @@ impl Panel {
     }
 
     pub(super) fn toggle_language(&mut self, i: usize, cx: &mut Context<Self>) {
-        let settings = &mut self.step_mut().options.ocr;
-        settings.languages[i] ^= true;
+        let settings = &mut self.options_mut().ocr;
+        settings.languages.toggle(ocr::models::CATALOG[i].id);
         let languages = settings.languages;
         self.note = None;
-        if languages.contains(&true)
+        if !languages.empty()
             && cx.try_global::<Store>().is_some()
             && cx
                 .global_mut::<Store>()
@@ -268,12 +274,41 @@ impl Panel {
         cx.notify()
     }
 
+    fn language_rows(
+        languages: ocr::models::Languages,
+        cx: &App,
+    ) -> impl Iterator<Item = (usize, &'static ocr::models::Model)> {
+        use ocr::models::*;
+        CATALOG.iter().enumerate().filter(move |(i, m)| {
+            languages.contains(m.id)
+                || cx
+                    .try_global::<Manager>()
+                    .map_or(*i < 3, |mgr| mgr.status(m.id) == Status::Installed)
+        })
+    }
+    pub(super) fn manage(cx: &Context<Self>) -> impl IntoElement + use<> {
+        action("model-manage", false, cx, |_, _, cx| {
+            crate::settings::preferences::open_ocr(cx)
+        })
+    }
     pub(super) fn languages(&self, cx: &Context<Self>) -> Div {
-        let mut list = section().child(form::hint(tr("ocr-languages")));
-        for (i, key) in ["ocr-en", "ocr-de", "ocr-fa"].into_iter().enumerate() {
-            let on = self.step().options.ocr.languages[i];
+        let selected = self.step().options.ocr.languages;
+        let mut list = section().child(
+            row()
+                .justify_between()
+                .child(form::hint(tr("ocr-languages")))
+                .child(Self::manage(cx)),
+        );
+        for (i, m) in Self::language_rows(selected, cx) {
+            let mut title = preferences::display(m);
+            if cx
+                .try_global::<ocr::models::Manager>()
+                .is_some_and(|mgr| mgr.status(m.id) != ocr::models::Status::Installed)
+            {
+                title.push_str(&format!(" · {}", tr("model-missing")));
+            }
             list = list.child(
-                form::check_row(key, tr(key), on)
+                form::check_row(("language", i), title, selected.contains(m.id))
                     .on_click(cx.listener(move |v, _, _, cx| v.toggle_language(i, cx))),
             );
         }
@@ -285,7 +320,7 @@ impl Panel {
             self.step().options.ocr.force,
             cx,
             |v, cx| {
-                v.step_mut().options.ocr.force ^= true;
+                v.options_mut().ocr.force ^= true;
                 cx.notify()
             },
         ))
@@ -309,7 +344,7 @@ impl Panel {
                         .when(step.tool != Merge && !self.formats().is_empty(), |r| {
                             r.child(divider()).child(field_row("flow-size").child(
                                 self.pickers.field("flow-size", o.page, &PAGES, cx, |v, p| {
-                                    v.step_mut().options.page = p
+                                    v.options_mut().page = p
                                 }),
                             ))
                         }),
@@ -348,7 +383,7 @@ impl Panel {
                             &FORMATS,
                             cx,
                             |v, f| {
-                                v.step_mut().options.format = f;
+                                v.options_mut().format = f;
                                 v.more = false;
                             },
                         )))
@@ -373,40 +408,42 @@ impl Panel {
                 o.black,
                 &COLORS,
                 cx,
-                |v, b| v.step_mut().options.black = b,
+                |v, b| v.options_mut().black = b,
             ))
         };
         Some(match self.step().tool {
             Extract => self.force(cx),
             Resize => section()
                 .child(form::toggle_row("flow-upscale", o.upscale, cx, |v, cx| {
-                    v.step_mut().options.upscale ^= true;
+                    v.options_mut().upscale ^= true;
                     cx.notify()
                 }))
                 .when(self.formats().contains(&Format::Jpeg), |r| {
                     r.child(divider()).child(self.quality_row(cx))
                 }),
             Convert if self.matte() => section().child(matte()),
-            Images | Combine if !self.formats().is_empty() => section()
-                .when(o.page != Page::Auto, |r| {
-                    r.child(field_row("flow-fit").child(self.pickers.field(
-                        "flow-fit",
-                        o.fit,
-                        &FITS,
-                        cx,
-                        |v, f| v.step_mut().options.fit = f,
-                    )))
+            Images | Combine if !self.formats().is_empty() => {
+                section()
+                    .when(o.page != Page::Auto, |r| {
+                        r.child(field_row("flow-fit").child(self.pickers.field(
+                            "flow-fit",
+                            o.fit,
+                            &FITS,
+                            cx,
+                            |v, f| v.options_mut().fit = f,
+                        )))
+                        .child(divider())
+                    })
+                    .child(
+                        field_row("flow-margin").child(div().w(px(88.)).child(self.input(
+                            "flow-margin",
+                            Field::Margin,
+                            cx,
+                        ))),
+                    )
                     .child(divider())
-                })
-                .child(
-                    field_row("flow-margin").child(div().w(px(88.)).child(self.input(
-                        "flow-margin",
-                        Field::Margin,
-                        cx,
-                    ))),
-                )
-                .child(divider())
-                .child(matte()),
+                    .child(matte())
+            }
             _ => return None,
         })
     }
@@ -455,7 +492,7 @@ impl Panel {
             if scanning {
                 form::ButtonState::Loading
             } else {
-                (self.valid() && self.picker.is_none()).into()
+                (self.valid() && self.model_problem(cx).is_none() && self.picker.is_none()).into()
             },
             cx,
             |v, w, cx| v.start(false, w, cx),
@@ -508,12 +545,14 @@ impl Panel {
                 })))
                 .when(self.more, |b| b.child(extra))
             })
-            .when_some(self.issue(), |b, e| b.child(form::validation(tr(e))));
+            .when_some(self.model_problem(cx).or_else(|| self.issue()), |b, e| {
+                b.child(form::validation(tr(e)))
+            });
         root.child(form::scroll("quick-controls", &self.scroll).child(self.fit_body(body, cx)))
     }
 
     pub(super) fn set_axis(&mut self, axis: Axis) {
-        self.step_mut().options.axis = axis;
+        self.options_mut().axis = axis;
     }
     pub(super) fn set_show(&mut self, show: Show) {
         self.show = show;

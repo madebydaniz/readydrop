@@ -63,8 +63,7 @@ pub(crate) struct ShelfWindow {
     pub(crate) title: String,
     pub(crate) title_task: Option<gpui::Task<()>>,
     pub(crate) editor: Option<gpui::Entity<settings::ShelfForm>>,
-    #[cfg(target_os = "macos")]
-    pub(crate) overrides: crate::settings::interaction::Overrides,
+    pub(crate) overrides: crate::settings::profile::Overrides,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
     pub(crate) expanded: bool,
@@ -132,7 +131,6 @@ impl ShelfWindow {
             title: "ReadyDrop".into(),
             title_task: None,
             editor: None,
-            #[cfg(target_os = "macos")]
             overrides: Default::default(),
             #[cfg(target_os = "macos")]
             options: None,
@@ -188,11 +186,10 @@ impl ShelfWindow {
                 item.directory = true;
             }
         }
-        #[cfg(target_os = "macos")]
         {
             self.overrides = saved
                 .overrides
-                .unwrap_or(crate::settings::interaction::Overrides {
+                .unwrap_or(crate::settings::profile::Overrides {
                     color: saved.settings.color != 0,
                     space: saved.settings.own_space,
                     sort: saved.sort != Sort::Added,

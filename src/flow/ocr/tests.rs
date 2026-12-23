@@ -93,7 +93,7 @@ fn ocr_reference_languages_orientation_alpha_and_collision() {
         ),
     ] {
         let mut job = quick(dir, &[name]);
-        job.plan.steps[0].options.ocr.languages = languages;
+        job.plan.steps[0].options.ocr.languages = languages.into();
         let original = fs::read(dir.join(name)).unwrap();
         let report = run(&job);
         assert_eq!(report.text.recognized, 1);
@@ -171,7 +171,7 @@ fn ocr_printed_mixed_runs_and_multilingual_controls() {
         ),
     ] {
         let mut job = quick(dir.path(), &[name]);
-        job.plan.steps[0].options.ocr.languages = languages;
+        job.plan.steps[0].options.ocr.languages = languages.into();
         let text = run(&job).text.preview.unwrap();
         let body = text.split_once("--- Page 1 ---\n").unwrap().1;
         assert_eq!(
@@ -315,12 +315,12 @@ fn ocr_read_only_forms_locked_bad_files_and_missing_assets() {
     assert_eq!(run(&job).text.native, 1);
     assert_eq!(pdf::scan(b"%PDF-1.6 broken"), Err(INVALID));
     assert!(matches!(
-        Document::at(root.into(), &bytes, kind, Settings::default()),
+        Document::at(root.into(), root.into(), &bytes, kind, Settings::default()),
         Err(RUNTIME)
     ));
     fs::write(root.join(binary()), b"").unwrap();
     assert!(matches!(
-        Document::at(root.into(), &bytes, kind, Settings::default()),
+        Document::at(root.into(), root.into(), &bytes, kind, Settings::default()),
         Err("ocr-language-missing")
     ));
 }
@@ -430,4 +430,28 @@ fn clipboard_image_resizes_then_extracts_without_touching_the_source(
     });
     assert!(result.text.preview.unwrap().contains("ReadyDrop"));
     assert_eq!(fs::read(&paths[0]).unwrap(), before);
+}
+#[test]
+#[ignore = "Live model download, then offline OCR through a profile lease"]
+fn french_profile_download_and_offline_worker() {
+    use models::*;
+    let d = tempfile::tempdir().unwrap();
+    let m = Manager::open(d.path());
+    let fr = CATALOG.iter().find(|m| m.id == "fra").unwrap();
+    m.begin(fr).unwrap().run();
+    assert_eq!(m.status("fra"), Status::Installed);
+    let next = Manager::open(d.path());
+    let mut job = quick(d.path(), &["fr.png"]);
+    let languages = Languages::preferred("fr");
+    job.plan.steps[0].options.ocr.languages = languages;
+    let snapshot = next.acquire([languages]).unwrap();
+    next.remove(fr).unwrap();
+    assert_eq!(next.status("fra"), Status::Pending);
+    let result = job.execute(&Progress::default(), &[], Cache::default(), Some(snapshot));
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let text = result.text.preview.unwrap();
+    eprintln!("fra via pinned model in isolated profile: {text}");
+    assert!(text.contains("Bonjour Québec") && text.contains("4827"));
+    assert_eq!(next.status("fra"), Status::Missing);
+    assert_eq!(Manager::open(d.path()).status("fra"), Status::Missing);
 }

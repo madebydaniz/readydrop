@@ -27,9 +27,8 @@ pub struct SavedShelf {
     pub references: Vec<crate::identity::Reference>,
     #[serde(default)]
     pub folders: Vec<usize>,
-    #[cfg(target_os = "macos")]
     #[serde(default)]
-    pub overrides: Option<crate::settings::interaction::Overrides>,
+    pub overrides: Option<crate::settings::profile::Overrides>,
     pub settings: Settings,
     #[serde(default)]
     pub archive: crate::archive::Overrides,

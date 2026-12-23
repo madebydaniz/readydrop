@@ -1,54 +1,16 @@
 use super::{Activation, Preferences, Sheet, divider, group, pill, row, setting};
 use crate::{
     Sort,
-    app::recovery,
     i18n::{rtl, tr},
     macos::{activation, login},
     settings::interaction::{BorderClick, FileClick},
-    shelf::file_size,
     ui,
 };
-use gpui::{Context, Div, FontWeight, PromptLevel, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, div, prelude::*, px};
 
 const CLICK: &str = "M11 3v3M5 5l2 2M3 11h3M5 17l2-2M17 5l-2 2M10 10l10 4-4 2-2 4z";
 const STAR: &str = "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z";
-const LANGUAGES: &[(&str, &str)] = &[
-    ("", "system-language"),
-    ("ar", "@العربية"),
-    ("bn", "@বাংলা"),
-    ("cs", "@Čeština"),
-    ("da", "@Dansk"),
-    ("de", "@Deutsch"),
-    ("el", "@Ελληνικά"),
-    ("en", "@English"),
-    ("es", "@Español"),
-    ("fa", "@فارسی"),
-    ("fi", "@Suomi"),
-    ("fr", "@Français"),
-    ("he", "@עברית"),
-    ("hi", "@हिन्दी"),
-    ("hu", "@Magyar"),
-    ("id", "@Bahasa Indonesia"),
-    ("it", "@Italiano"),
-    ("ja", "@日本語"),
-    ("ko", "@한국어"),
-    ("ms", "@Bahasa Melayu"),
-    ("nb", "@Norsk bokmål"),
-    ("nl", "@Nederlands"),
-    ("pl", "@Polski"),
-    ("pt", "@Português (Brasil)"),
-    ("pt-PT", "@Português (Portugal)"),
-    ("ro", "@Română"),
-    ("ru", "@Русский"),
-    ("sv", "@Svenska"),
-    ("th", "@ไทย"),
-    ("tr", "@Türkçe"),
-    ("uk", "@Українська"),
-    ("ur", "@اردو"),
-    ("vi", "@Tiếng Việt"),
-    ("zh", "@简体中文"),
-    ("zh-TW", "@繁體中文"),
-];
+use super::LANGUAGES;
 
 fn sheet_body(title: &'static str, content: Div) -> Div {
     div().child(
@@ -227,6 +189,7 @@ impl Preferences {
             .map_or("", |x| x.0);
         let language = self.preference("language", tag, LANGUAGES, |p, v| p.language = v.into());
         let manage = pill("manage", "manage").on_click(cx.listener(|this, _, _, cx| {
+            this.measure(cx);
             this.sheet = Some(Sheet::Data);
             cx.notify();
         }));
@@ -254,63 +217,7 @@ impl Preferences {
             .child(group(dark).child(setting(ui::SLIDERS, "app-data", None, manage)))
     }
 
-    pub(super) fn data(dark: bool, cx: &Context<Self>) -> Div {
-        let file = recovery::file(cx);
-        let count = recovery::recent(cx).count();
-        let size = file
-            .and_then(|path| path.metadata().ok())
-            .map(|m| file_size(m.len()))
-            .unwrap_or_default();
-        let buttons = row()
-            .gap(px(8.))
-            .flex_wrap()
-            .when_some(file, |s, path| {
-                let path = path.to_owned();
-                s.child(pill("show-data", "reveal").on_click(move |_, _, cx| {
-                    if path.exists() {
-                        cx.reveal_path(&path);
-                    } else if let Some(dir) = path.parent() {
-                        cx.open_with_system(dir);
-                    }
-                }))
-            })
-            .when(count > 0, |s| {
-                s.child(pill("clear-data", "clear-history").on_click(cx.listener(
-                    |_, _, window, cx| {
-                        let answer = window.prompt(
-                            PromptLevel::Warning,
-                            &tr("clear-history"),
-                            Some(&tr("clear-help")),
-                            &[tr("cancel").as_str(), tr("clear-history").as_str()],
-                            cx,
-                        );
-                        cx.spawn(async move |this, cx| {
-                            if matches!(answer.await, Ok(1)) {
-                                let _ = this.update(cx, |_, cx| {
-                                    recovery::clear(cx);
-                                    cx.notify();
-                                });
-                            }
-                        })
-                        .detach();
-                    },
-                )))
-            });
-        sheet_body(
-            "app-data",
-            div()
-                .child(
-                    group(dark).child(setting(
-                        ui::HISTORY,
-                        "recent-shelves",
-                        Some("clear-help"),
-                        row()
-                            .gap(px(10.))
-                            .child(count.to_string())
-                            .child(div().opacity(0.65).child(size)),
-                    )),
-                )
-                .child(buttons),
-        )
+    pub(super) fn data(&self, dark: bool, cx: &Context<Self>) -> Div {
+        sheet_body("app-data", self.storage(dark, cx))
     }
 }

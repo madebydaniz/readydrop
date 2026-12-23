@@ -1,11 +1,10 @@
-#[cfg(target_os = "macos")]
 pub(crate) mod about;
 #[cfg(target_os = "macos")]
 pub(crate) mod activation;
 #[cfg(target_os = "macos")]
 pub(crate) mod interaction;
-#[cfg(target_os = "macos")]
 pub(crate) mod preferences;
+pub(crate) mod profile;
 use crate::{
     ShelfWindow,
     i18n::{self, tr},

@@ -12,6 +12,7 @@ use job::{Job, Progress, Report};
 use recipes::Store;
 use std::sync::{Arc, atomic::Ordering::Relaxed};
 mod controls;
+pub(crate) mod preferences;
 pub(super) mod present;
 pub(super) mod quick;
 mod render;
@@ -26,6 +27,22 @@ enum Mode {
 impl gpui::Global for Store {}
 pub(crate) fn install(cx: &mut App, path: PathBuf) {
     cx.set_global(Store::open(path));
+}
+
+pub(crate) fn install_models(cx: &mut App, dir: &Path, fresh: bool, locale: &str) {
+    if fresh {
+        let store = cx.global_mut::<Store>();
+        if store.library.languages.is_none()
+            && !store.library.defaults.custom(Extract)
+            && !store.library.defaults.custom(Searchable)
+        {
+            let first = ocr::models::Languages::preferred(locale);
+            if store.update(|l| l.languages = Some(first)).is_err() {
+                store.unreadable = true;
+            }
+        }
+    }
+    cx.set_global(ocr::models::Manager::open(dir));
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -57,6 +74,8 @@ enum Screen {
 }
 type Panel = TextForm<Model, Field>;
 struct Model {
+    inherited: std::collections::HashSet<uuid::Uuid>,
+    _defaults: gpui::Subscription,
     screen: Screen,
     content_height: Option<f32>,
     loading_height: f32,
@@ -92,7 +111,7 @@ fn effective_defaults(shelf: &Defaults, cx: &App) -> Defaults {
     if !defaults.custom(Extract)
         && let Some(languages) = store
             .and_then(|s| s.library.languages)
-            .filter(|l| l.contains(&true))
+            .filter(|l| !l.empty())
     {
         let mut options = Options::default();
         options.ocr.languages = languages;
@@ -131,7 +150,7 @@ pub(crate) fn open(
         let progress = Arc::new(Progress::default());
         let p = progress.clone();
         let loading_height = tool.map_or(526., |t| {
-            Panel::loading_height(t, &sources, effective_defaults(&shelf, cx).get(t))
+            Panel::loading_height(t, &sources, effective_defaults(&shelf, cx).get(t), cx)
         });
         let work = cx.background_spawn(async move { job::scan(sources, &p) });
         let task = cx.spawn(async move |this, cx| {
@@ -147,6 +166,9 @@ pub(crate) fn open(
         });
         let panel = Panel::new(
             Model {
+                inherited: Default::default(),
+                _defaults: cx
+                    .observe_global::<Store>(|this: &mut Panel, cx| this.refresh_defaults(cx)),
                 screen: Screen::Scan,
                 content_height: None,
                 loading_height,
@@ -189,6 +211,31 @@ impl Model {
     }
     fn step_mut(&mut self) -> &mut Step {
         &mut self.plan.steps[self.active]
+    }
+    fn options_mut(&mut self) -> &mut Options {
+        let id = self.step().id;
+        self.inherited.remove(&id);
+        &mut self.step_mut().options
+    }
+    fn model_problem(&self, cx: &App) -> Option<&'static str> {
+        let m = cx.try_global::<ocr::models::Manager>()?;
+        for s in self.plan.steps.iter().filter(|s| s.tool.uses_ocr()) {
+            if !m.engine {
+                return Some(ocr::RUNTIME);
+            }
+            if m.installed().next().is_none() {
+                return Some("model-none");
+            }
+            if s.options
+                .ocr
+                .languages
+                .ids()
+                .any(|id| m.status(id) != ocr::models::Status::Installed)
+            {
+                return Some("ocr-language-missing");
+            }
+        }
+        None
     }
     fn defaults(&self, cx: &App) -> Defaults {
         effective_defaults(&self.shelf, cx)
@@ -273,8 +320,12 @@ impl Fields<Field> for Panel {
         let s = &mut m.plan.steps[m.active];
         let [name, limit, margin, _] = &m.fields;
         s.name = name.to_string();
+        let before = s.options;
         s.options.limit = number(limit).parse().unwrap_or_default();
         s.options.margin = number(margin).parse().unwrap_or(u32::MAX);
+        if s.options != before {
+            m.inherited.remove(&s.id);
+        }
     }
     fn focus_order(&self, _: &App) -> Vec<Field> {
         match self.screen {
@@ -335,6 +386,31 @@ impl Panel {
         }
         self.go(Screen::Edit, cx)
     }
+    fn load_recipe(&mut self, recipe: &recipes::Recipe) {
+        self.inherited.clear();
+        self.plan.load(recipe);
+    }
+    fn refresh_defaults(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.screen, Screen::Run | Screen::Done) {
+            return;
+        }
+        let defaults = self.defaults(cx);
+        let m = &mut self.model;
+        for (i, s) in m.plan.steps.iter_mut().enumerate() {
+            if !m.inherited.contains(&s.id) {
+                continue;
+            }
+            let o = defaults.get(s.tool);
+            if s.options != o {
+                s.options = o;
+                if m.active == i {
+                    m.fields[1] = o.limit.to_string().into();
+                    m.fields[2] = o.margin.to_string().into();
+                }
+            }
+        }
+        cx.notify();
+    }
     fn add(&mut self, t: Tool, cx: &mut Context<Self>) {
         if self.plan.steps.len() >= MAX_STEPS {
             return;
@@ -345,6 +421,8 @@ impl Panel {
             self.mode = Mode::Flow
         }
         self.plan.add(t, o);
+        let id = self.plan.steps.last().unwrap().id;
+        self.inherited.insert(id);
         self.more = false;
         self.edit(self.plan.steps.len() - 1, cx);
         if promote {
@@ -415,6 +493,24 @@ impl Panel {
             return;
         }
         let job = self.job();
+        let languages = job
+            .plan
+            .steps
+            .iter()
+            .filter(|s| s.tool.uses_ocr())
+            .map(|s| s.options.ocr.languages);
+        let models = match cx
+            .try_global::<ocr::models::Manager>()
+            .map(|m| m.acquire(languages))
+            .transpose()
+        {
+            Ok(models) => models,
+            Err(reason) => {
+                self.note = Some(reason);
+                cx.notify();
+                return;
+            }
+        };
         let prior = if retry {
             self.report.files.clone()
         } else {
@@ -431,18 +527,12 @@ impl Panel {
             _ => None,
         };
         let cache = if retry {
-            Some(std::mem::take(&mut self.report.text.cache))
+            std::mem::take(&mut self.report.text.cache)
         } else {
-            None
+            ocr::Cache::default()
         };
         self.preview = None;
-        let work = cx.background_spawn(async move {
-            if let Some(cache) = cache {
-                job.resume(&p, &prior, cache)
-            } else {
-                job.run(&p, &prior)
-            }
-        });
+        let work = cx.background_spawn(async move { job.execute(&p, &prior, cache, models) });
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
             let mut report = work.await;
             let _ = this.update_in(cx, |s, w, cx| {

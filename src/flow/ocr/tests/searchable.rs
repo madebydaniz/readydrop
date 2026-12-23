@@ -103,7 +103,7 @@ fn searchable_five_page_recipe_preserves_dependencies() {
     let plan = &mut job.plan;
     plan.steps.clear();
     let mut o = Options::default();
-    o.ocr.languages = [true, true, false];
+    o.ocr.languages = [true, true, false].into();
     for tool in [Images, Searchable, Merge] {
         plan.add(tool, o);
     }
@@ -150,7 +150,7 @@ fn searchable_rotated_crops_and_multilingual_scans_are_idempotent() {
     for name in ["searchable/rotated.pdf", "searchable/languages.pdf"] {
         let mut job = searchable(dir.path(), &[name]);
         if name.ends_with("languages.pdf") {
-            job.plan.steps[0].options.ocr.languages = [true; 3];
+            job.plan.steps[0].options.ocr.languages = [true; 3].into();
         }
         let first = job.run(&Progress::default(), &[]);
         assert!(first.errors.is_empty(), "{:?}", first.errors);

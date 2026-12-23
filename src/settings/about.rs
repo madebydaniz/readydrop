@@ -1,12 +1,13 @@
 use std::{sync::Arc, time::Duration};
 
-use crate::macos::{
-    self,
-    bundle::{build_number, instance_id},
-};
+use super::profile::Profile;
+#[cfg(target_os = "macos")]
+use crate::macos;
+#[cfg(any(target_os = "macos", test))]
+use gpui::size;
 use gpui::{
     App, ClipboardItem, Context, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent, Task,
-    Window, div, img, prelude::*, px, rgb, rgba, size,
+    Window, div, img, prelude::*, px, rgb, rgba,
 };
 
 use crate::{
@@ -18,9 +19,10 @@ use crate::{
 pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LINKS: [&str; 5] = ["website", "tips", "terms", "privacy", "acknowledgements"];
 
+#[cfg(target_os = "macos")]
 pub fn open(cx: &mut App) {
     macos::open_panel(cx, size(px(400.), px(606.)), |window, cx| {
-        About::new(instance_id(), window, cx)
+        About::new(Profile::id(cx), window, cx)
     });
 }
 
@@ -41,6 +43,7 @@ pub(super) struct About {
 }
 
 impl About {
+    #[cfg(any(target_os = "macos", test))]
     fn new(id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -50,13 +53,18 @@ impl About {
         }
     }
 
-    pub(super) fn sheet(logo: Arc<Image>) -> Self {
-        Self::embedded(instance_id(), logo)
+    pub(super) fn sheet(logo: Arc<Image>, cx: &App) -> Self {
+        Self::embedded(Profile::id(cx), logo)
     }
 
     fn embedded(id: String, logo: Arc<Image>) -> Self {
-        let version =
-            build_number().map_or_else(|| VERSION.to_string(), |b| format!("{VERSION} ({b})"));
+        #[cfg(target_os = "macos")]
+        let build = crate::macos::bundle::build_number()
+            .map(|n| format!("{} · {n}", env!("RD_BUILD")))
+            .unwrap_or_else(|| env!("RD_BUILD").into());
+        #[cfg(not(target_os = "macos"))]
+        let build = env!("RD_BUILD");
+        let version = format!("{} ({build})", VERSION);
         Self {
             focus: None,
             logo,
@@ -68,6 +76,9 @@ impl About {
     }
 
     fn copy_id(&mut self, cx: &mut Context<Self>) {
+        if self.id.is_empty() {
+            return;
+        }
         cx.write_to_clipboard(ClipboardItem::new_string(self.id.clone()));
         let timer = cx.background_executor().timer(Duration::from_millis(1400));
         self.copied = Some(cx.spawn(async move |this, cx| {
@@ -167,9 +178,19 @@ impl Render for About {
                                     .text_color(rgb(muted))
                                     .font_family("Menlo")
                                     .text_size(px(12.))
-                                    .child(self.id.clone()),
+                                    .child(if self.id.is_empty() {
+                                        tr("pref-id-failed")
+                                    } else if self.id.len() > 20 {
+                                        format!(
+                                            "{}…{}",
+                                            &self.id[..8],
+                                            &self.id[self.id.len() - 6..]
+                                        )
+                                    } else {
+                                        self.id.clone()
+                                    }),
                             )
-                            .child(copy),
+                            .when(!self.id.is_empty(), |r| r.child(copy)),
                     ),
             );
 
@@ -190,8 +211,9 @@ impl Render for About {
                         let command =
                             key.modifiers.platform && key.modifiers.number_of_modifiers() == 1;
                         if key.key == "escape" || (command && key.key == "w") {
-                            macos::close(window, cx);
+                            crate::close_panel(window, cx);
                         } else if command {
+                            #[cfg(target_os = "macos")]
                             macos::menu::dispatch_shortcut(&key.key, cx);
                         }
                     })

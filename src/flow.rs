@@ -1,6 +1,6 @@
 mod job;
 mod metadata;
-mod ocr;
+pub(crate) mod ocr;
 mod plan;
 mod recipes;
 pub(crate) mod ui;

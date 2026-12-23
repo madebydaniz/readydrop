@@ -39,6 +39,8 @@ impl Panel {
                                 if step.tool != t {
                                     step.tool = t;
                                     step.options = opt;
+                                    let id = step.id;
+                                    v.inherited.insert(id);
                                 }
                                 v.edit(v.active, cx);
                             } else {
@@ -64,7 +66,7 @@ impl Panel {
                 library = library.child(entry(("recipe", i), name.clone()).on_click(cx.listener(
                     move |v, _, _, cx| {
                         if let Some(r) = cx.global::<Store>().library.recipes.get(&name) {
-                            v.plan.load(r);
+                            v.load_recipe(r);
                             v.fields[Field::Title as usize] = name.clone().into();
                             v.edit(0, cx)
                         }
@@ -204,6 +206,8 @@ impl Panel {
                 .child(action("flow-reset-run", false, cx, move |v, _, cx| {
                     let options = v.defaults(cx).get(t);
                     v.step_mut().options = options;
+                    let id = v.step().id;
+                    v.inherited.insert(id);
                     v.edit(v.active, cx)
                 })),
         );
@@ -236,6 +240,7 @@ impl Panel {
                         v.note = Some("flow-saved");
                         if shelf {
                             v.shelf.set(t, value);
+                            v.refresh_defaults(cx);
                             if let Some(owner) = w.root::<ShelfWindow>().flatten() {
                                 owner.update(cx, |x, cx| {
                                     x.media = v.shelf.clone();
@@ -362,7 +367,7 @@ impl Panel {
             Screen::Edit => form::submit(
                 "flow-run",
                 "flow-run",
-                self.valid() && self.picker.is_none(),
+                self.valid() && self.model_problem(cx).is_none() && self.picker.is_none(),
                 cx,
                 |v, w, cx| v.start(false, w, cx),
             ),
@@ -479,6 +484,15 @@ impl Render for Panel {
             };
             return root.child(
                 form::scroll("flow-content", &self.scroll).child(self.fit_body(content, cx)),
+            );
+        }
+        if self.screen == Screen::Edit
+            && let Some(n) = self.model_problem(cx)
+        {
+            root = root.child(
+                row()
+                    .child(error(n))
+                    .when(!self.step().tool.uses_ocr(), |r| r.child(Self::manage(cx))),
             );
         }
         if let Some(n) = self.note {

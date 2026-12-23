@@ -130,11 +130,6 @@ pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<Shelf
     });
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn open_settings(cx: &mut App) {
-    open_panel(Mode::App, None, cx);
-}
-
 fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, cx: &mut App) {
     cx.defer(move |cx| {
         if let Some(active) = cx
@@ -356,7 +351,7 @@ impl Panel {
     }
 
     fn embedded(&self) -> bool {
-        cfg!(target_os = "macos") && self.owner.is_none()
+        self.owner.is_none() && self.mode == Mode::App
     }
     fn options(&self, cx: &App) -> Options {
         let app = cx

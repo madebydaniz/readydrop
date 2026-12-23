@@ -171,7 +171,7 @@ pub(super) struct Library {
     #[serde(default)]
     pub last_pdf_dir: Option<PathBuf>,
     #[serde(default)]
-    pub languages: Option<[bool; 3]>,
+    pub languages: Option<ocr::models::Languages>,
     #[serde(default)]
     pub video: super::video::Library,
     pub defaults: Defaults,
@@ -181,6 +181,18 @@ pub(super) struct Store {
     file: PathBuf,
     pub library: Library,
     pub unreadable: bool,
+}
+impl Library {
+    pub fn dependent_recipes(&self, id: &str) -> Vec<&str> {
+        self.recipes
+            .iter()
+            .filter_map(|(name, r)| {
+                r.0.iter()
+                    .any(|t| t.tool.uses_ocr() && t.options.ocr.languages.contains(id))
+                    .then_some(name.as_str())
+            })
+            .collect()
+    }
 }
 impl Store {
     pub fn results(&self) -> PathBuf {

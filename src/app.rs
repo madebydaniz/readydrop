@@ -101,6 +101,10 @@ fn build_window(
         macos::prepare(window, cx);
         cx.new(|cx| {
             let mut view = ShelfWindow::new(window, cx);
+            #[cfg(not(target_os = "macos"))]
+            if let Some(profile) = cx.try_global::<crate::settings::profile::Profile>() {
+                view.shelf.sort = profile.options.sort;
+            }
             #[cfg(target_os = "macos")]
             if saved.is_none()
                 && let Some(prefs) = crate::settings::interaction::Interaction::get(cx).cloned()
@@ -157,7 +161,7 @@ pub fn run() -> io::Result<()> {
     });
     app.run(move |cx| {
         archive::install(cx, dir.join("archives.json"));
-        crate::flow::ui::install(cx, dir.join("flows.json"));
+        crate::settings::profile::install(&dir, cx);
         crate::flow::video::auto::install(cx);
         recovery::install(cx, dir.join("history.json"));
         #[cfg(target_os = "macos")]

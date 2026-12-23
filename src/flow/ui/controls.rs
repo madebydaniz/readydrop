@@ -10,7 +10,7 @@ fn choice(
 ) -> form::Button {
     action(key, selected, cx, move |v, _, cx| {
         v.field = None;
-        change(&mut v.step_mut().options);
+        change(v.options_mut());
         cx.notify();
     })
 }
@@ -410,7 +410,7 @@ impl Panel {
             cx.listener(|v, value: &u8, _, cx| {
                 v.field = None;
                 v.note = None;
-                v.step_mut().options.quality = *value;
+                v.options_mut().quality = *value;
                 cx.notify();
             }),
         ))
@@ -450,7 +450,7 @@ impl Panel {
                                 };
                                 action(key, o.limit == p, cx, move |v, _, cx| {
                                     v.field = None;
-                                    v.step_mut().options.limit = p;
+                                    v.options_mut().limit = p;
                                     v.fields[1] = p.to_string().into();
                                     cx.notify()
                                 })
@@ -512,7 +512,7 @@ impl Panel {
         }
         if self.more && s.tool == Resize {
             body = body.child(toggle("flow-upscale", o.upscale, cx, |v, cx| {
-                v.step_mut().options.upscale ^= true;
+                v.options_mut().upscale ^= true;
                 cx.notify()
             }))
         }

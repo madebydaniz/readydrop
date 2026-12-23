@@ -8,8 +8,30 @@ pub(crate) fn follow_system(window: &Window) {
         .detach();
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+// Palette consumers receive only a Window. Mirror the profile on its UI thread.
+thread_local! { static CURRENT:std::cell::Cell<Theme>=const {std::cell::Cell::new(Theme::System)}; }
+impl Theme {
+    pub(crate) fn apply(self, _cx: &gpui::App) {
+        CURRENT.set(self);
+        #[cfg(target_os = "macos")]
+        if !_cx.is_test() {
+            crate::macos::bundle::appearance(self);
+        }
+    }
+}
 pub(crate) fn dark(window: &Window) -> bool {
-    is_dark(window.appearance())
+    match CURRENT.get() {
+        Theme::System => is_dark(window.appearance()),
+        Theme::Light => false,
+        Theme::Dark => true,
+    }
 }
 
 fn is_dark(appearance: WindowAppearance) -> bool {

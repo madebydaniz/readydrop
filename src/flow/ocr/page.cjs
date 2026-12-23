@@ -1,6 +1,6 @@
 // A fresh, offline process for one page. Input and output are private file descriptors.
 const fs = require('node:fs');
-const [langs, force, page, total, width, height, output] = process.argv.slice(1);
+const [langs, force, page, total, width, height, output, models] = process.argv.slice(1);
 const cap = 12_000_000;
 
 class PageError extends Error {
@@ -24,7 +24,7 @@ async function recognize(data, w, h, view) {
   const core = await require('./tesseract-core-simd-lstm.cjs')();
   for (const code of langs.split('+')) {
     const file = code + '.traineddata';
-    core.FS.writeFile('/' + file, fs.readFileSync(file));
+    core.FS.writeFile('/' + file, fs.readFileSync(require('node:path').join(models,file)));
   }
   const api = new core.TessBaseAPI();
   if (api.Init('/', langs, 1) !== 0) throw new PageError(22);

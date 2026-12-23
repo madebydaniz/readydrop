@@ -802,7 +802,7 @@ fn ocr_new_shelf_folder_and_remembered_languages(cx: &mut gpui::TestAppContext) 
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/native.pdf");
     cx.update(|cx| {
         Store::open(store.clone())
-            .update(|l| l.languages = Some([true, true, true]))
+            .update(|l| l.languages = Some([true, true, true].into()))
             .unwrap();
         install(cx, store);
     });
@@ -817,7 +817,7 @@ fn ocr_new_shelf_folder_and_remembered_languages(cx: &mut gpui::TestAppContext) 
     let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
     w.update(|w, cx| {
         panel.update(cx, |v, cx| {
-            assert_eq!(v.step().options.ocr.languages, [true; 3]);
+            assert_eq!(v.step().options.ocr.languages, [true; 3].into());
             v.show = Show::Manager;
             v.folder = Some(folder.clone());
             let report = v.job().run(&Progress::default(), &[]);
@@ -848,9 +848,9 @@ fn ocr_new_shelf_folder_and_remembered_languages(cx: &mut gpui::TestAppContext) 
 
 #[gpui::test]
 fn ocr_shelf_languages_survive_other_shelves_and_explicit_recipes(cx: &mut gpui::TestAppContext) {
-    const EN: [bool; 3] = [true, false, false];
-    const FA: [bool; 3] = [false, false, true];
-    const DE: [bool; 3] = [false, true, false];
+    let en: ocr::models::Languages = [true, false, false].into();
+    let fa: ocr::models::Languages = [false, false, true].into();
+    let de: ocr::models::Languages = [false, true, false].into();
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path().join("flows.json");
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/native.pdf");
@@ -861,7 +861,7 @@ fn ocr_shelf_languages_survive_other_shelves_and_explicit_recipes(cx: &mut gpui:
                 .get(Extract)
                 .ocr
                 .languages,
-            EN
+            en
         );
     });
     let a = cx.add_window(ShelfWindow::new);
@@ -879,41 +879,41 @@ fn ocr_shelf_languages_survive_other_shelves_and_explicit_recipes(cx: &mut gpui:
         window.update(cx, |v, _, _| v.panel::<Panel>()).unwrap()
     };
     let mut options = Options::default();
-    options.ocr.languages = FA;
+    options.ocr.languages = fa;
     a.update(cx, |v, _, _| v.media.set(Extract, Some(options)))
         .unwrap();
     let first = open(a, cx);
     assert_eq!(
         first.read_with(cx, |v, _| v.step().options.ocr.languages),
-        FA
+        fa
     );
     a.update(cx, |v, w, cx| v.restore_shelf(w, cx)).unwrap();
-    options.ocr.languages = DE;
+    options.ocr.languages = de;
     cx.update(|cx| {
         cx.global_mut::<Store>()
             .update(|l| l.defaults.set(Extract, Some(options)))
             .unwrap()
     });
     let recipe = open(b, cx).update(cx, |v, cx| {
-        assert_eq!(v.step().options.ocr.languages, DE);
+        assert_eq!(v.step().options.ocr.languages, de);
         v.toggle_language(0, cx);
         v.toggle_language(1, cx);
-        assert_eq!(v.step().options.ocr.languages, EN);
+        assert_eq!(v.step().options.ocr.languages, en);
         serde_json::to_string(&v.plan.recipe()).unwrap()
     });
-    assert_eq!(Store::open(store).library.languages, Some(EN));
+    assert_eq!(Store::open(store).library.languages, Some(en));
     open(a, cx).update(cx, |v, cx| {
-        assert_eq!(v.step().options.ocr.languages, FA);
+        assert_eq!(v.step().options.ocr.languages, fa);
         assert_eq!(
             effective_defaults(&Defaults::default(), cx)
                 .get(Extract)
                 .ocr
                 .languages,
-            DE
+            de
         );
         v.plan.load(&serde_json::from_str(&recipe).unwrap());
-        assert_eq!(v.step().options.ocr.languages, EN);
-        assert_eq!(v.defaults(cx).get(Extract).ocr.languages, FA);
+        assert_eq!(v.step().options.ocr.languages, en);
+        assert_eq!(v.defaults(cx).get(Extract).ocr.languages, fa);
     });
 }
 
@@ -934,7 +934,7 @@ fn searchable_quick_delivery_and_ocr_defaults(cx: &mut gpui::TestAppContext) {
         w.update(|w, cx| {
             owner.update(cx, |v, cx| {
                 let mut options = Options::default();
-                options.ocr.languages = [true, true, false];
+                options.ocr.languages = [true, true, false].into();
                 v.media.set(Extract, Some(options));
                 v.shelf.add(&[input.clone(), other.clone()]);
                 v.perform(ShelfAction::Flow(Some(Searchable)), w, cx);
@@ -945,7 +945,7 @@ fn searchable_quick_delivery_and_ocr_defaults(cx: &mut gpui::TestAppContext) {
         assert!(w.debug_bounds("ocr-force").is_none());
         w.update(|w, cx| {
             panel.update(cx, |v, cx| {
-                assert_eq!(v.step().options.ocr.languages, [true, true, false]);
+                assert_eq!(v.step().options.ocr.languages, [true, true, false].into());
                 assert_eq!(v.step().inputs.len(), 1);
                 if show == Show::Current {
                     v.show = Show::Manager;
@@ -990,4 +990,24 @@ fn searchable_quick_delivery_and_ocr_defaults(cx: &mut gpui::TestAppContext) {
         });
         assert_eq!(fs::read(&input).unwrap(), original);
     }
+}
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn language_manager_quick_loading_matches_measured_content(cx: &mut gpui::TestAppContext) {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        install(cx, d.path().join("flows.json"));
+        install_models(cx, d.path(), true, "en-US");
+    });
+    let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/native.pdf");
+    assert_quick_scan_height(
+        cx,
+        &[pdf],
+        Searchable,
+        None,
+        form::INLINE_CHROME + 4. + 25. + 99. + 10. + 44.,
+    );
 }

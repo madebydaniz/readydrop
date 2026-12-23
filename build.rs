@@ -1,4 +1,28 @@
 fn main() {
+    println!("cargo::rerun-if-env-changed=RD_BUILD");
+    for path in [".git/HEAD", ".git/packed-refs"] {
+        if std::path::Path::new(path).exists() {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
+    if let Ok(head) = std::fs::read_to_string(".git/HEAD")
+        && let Some(branch) = head.trim().strip_prefix("ref: ")
+    {
+        println!("cargo::rerun-if-changed=.git/{branch}");
+    }
+    let build = std::env::var("RD_BUILD")
+        .ok()
+        .or_else(|| {
+            let out = std::process::Command::new("git")
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .ok()?;
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        })
+        .unwrap_or_else(|| "local".into());
+    println!("cargo::rustc-env=RD_BUILD={build}");
     println!("cargo::rustc-check-cfg=cfg(local_model)");
     println!("cargo::rerun-if-changed=build.rs");
     #[cfg(target_os = "macos")]

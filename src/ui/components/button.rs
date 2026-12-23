@@ -156,7 +156,6 @@ pub(crate) enum ButtonSize {
     Compact,
     Dialog,
     Header,
-    #[cfg(target_os = "macos")]
     Wide,
 }
 
@@ -191,7 +190,6 @@ impl Button {
         self
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn accessible_label(mut self, key: &'static str) -> Self {
         self.element = self.element.aria_label(tr(key));
         self
@@ -249,7 +247,6 @@ impl RenderOnce for Button {
             ButtonSize::Compact => el.px(px(7.)),
             ButtonSize::Dialog => el.flex_1().h(px(30.)),
             ButtonSize::Header => el.flex_none().h(px(29.)).px(px(14.)).text_size(px(13.)),
-            #[cfg(target_os = "macos")]
             ButtonSize::Wide => el.min_w(px(76.)),
         }
     }
@@ -297,7 +294,9 @@ pub(crate) fn with_state(
     style: ButtonStyle,
     state: ButtonState,
 ) -> Button {
-    let title = if matches!(key, "ZIP" | "7z" | "×" | "+" | "‹" | "›" | "✓") {
+    let title = if let Some(label) = key.strip_prefix('@') {
+        label.to_owned()
+    } else if matches!(key, "ZIP" | "7z" | "×" | "+" | "‹" | "›" | "✓") {
         key.into()
     } else {
         tr(key)

@@ -6,7 +6,6 @@ use {
     std::{cell::Cell, rc::Rc},
 };
 
-#[cfg(any(target_os = "macos", all(test, debug_assertions)))]
 pub(crate) fn choice_label(label: &str) -> String {
     match label {
         "quick-look" => "Quick Look".into(),

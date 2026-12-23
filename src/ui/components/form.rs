@@ -417,7 +417,7 @@ pub(crate) const TAG_LABELS: [&str; 8] = [
 pub(crate) fn metadata_checklist<T: 'static>(
     values: [bool; 8],
     cx: &Context<T>,
-    toggle: fn(&mut T, usize),
+    toggle: fn(&mut T, usize, &mut Context<T>),
 ) -> Div {
     let mut group = section();
     for (i, key) in TAG_LABELS.into_iter().enumerate() {
@@ -425,7 +425,7 @@ pub(crate) fn metadata_checklist<T: 'static>(
             group = group.child(divider())
         }
         let check = checkbox(key, values[i]).on_click(cx.listener(move |v, _, _, cx| {
-            toggle(v, i);
+            toggle(v, i, cx);
             cx.notify()
         }));
         group = group.child(row().min_h(px(33.)).child(check));

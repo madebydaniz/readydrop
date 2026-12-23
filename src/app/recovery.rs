@@ -33,7 +33,6 @@ impl SavedShelf {
                 .collect(),
             references: items.iter().map(|item| item.reference.clone()).collect(),
             paths: items.into_iter().map(|item| item.path.clone()).collect(),
-            #[cfg(target_os = "macos")]
             overrides: Some(view.overrides),
             settings: view.settings.clone(),
             archive: view.archive.clone(),
@@ -116,7 +115,6 @@ pub fn install(cx: &mut App, file: PathBuf) {
     .detach();
 }
 
-#[cfg(target_os = "macos")]
 pub fn refresh_language(cx: &mut App) {
     if cx.has_global::<Session>() {
         let h = &mut cx.global_mut::<Session>().store;
@@ -128,7 +126,6 @@ pub fn refresh_language(cx: &mut App) {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub fn file(cx: &App) -> Option<&std::path::Path> {
     cx.try_global::<Session>()?.store.file.as_deref()
 }

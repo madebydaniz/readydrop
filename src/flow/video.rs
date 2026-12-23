@@ -22,6 +22,14 @@ pub(super) struct Library {
     shelf: Option<String>,
     folder: Option<(String, PathBuf)>,
 }
+pub(super) fn runtime_available() -> bool {
+    runtime::Runtime::get().is_ok()
+}
+impl Library {
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.presets.keys().map(String::as_str)
+    }
+}
 mod overlay;
 mod runtime;
 mod tags;

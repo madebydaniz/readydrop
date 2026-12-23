@@ -1,0 +1,211 @@
+use super::*;
+use crate::{app::recovery, flow::ui::preferences::Group, shelf::file_size, ui};
+use std::path::Path;
+
+pub(crate) fn open_ocr(cx: &mut App) {
+    cx.defer(|cx| {
+        open(cx);
+        if let Some(h) = cx
+            .windows()
+            .into_iter()
+            .find_map(|h| h.downcast::<Preferences>())
+        {
+            let _ = h.update(cx, |v, _, cx| {
+                v.sheet = None;
+                v.navigate(Page::Ocr, cx);
+            });
+        }
+    });
+}
+
+fn usage(path: &Path) -> Option<u64> {
+    let stat = match path.symlink_metadata() {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(0),
+        Err(_) => return None,
+    };
+    if stat.is_file() {
+        return Some(stat.len());
+    }
+    if !stat.is_dir() {
+        return Some(0);
+    }
+    std::fs::read_dir(path)
+        .ok()?
+        .map(|e| usage(&e.ok()?.path()))
+        .sum()
+}
+
+impl Preferences {
+    pub(super) fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        {
+            self.hint = None;
+            if page == Page::General {
+                self.login = macos::login::enabled();
+            }
+        }
+        self.page = page;
+        self.archives =
+            (page == Page::Archives).then(|| cx.new(crate::archive::ui::Panel::defaults));
+        let group = match page {
+            Page::Pictures => Some(Group::Images),
+            Page::Documents => Some(Group::Pdf),
+            Page::Ocr => Some(Group::Ocr),
+            Page::Video => Some(Group::Video),
+            _ => None,
+        };
+        self.tools = group.map(|group| cx.new(|cx| Tools::settings(group, cx)));
+        if page == Page::Storage {
+            self.measure(cx)
+        }
+        cx.notify();
+    }
+
+    pub(super) fn appearance(&self, dark: bool, cx: &Context<Self>) -> Div {
+        let selected = cx
+            .try_global::<Profile>()
+            .map_or(Theme::System, |p| p.options.theme);
+        let theme = self.pickers.select(
+            "pref-theme",
+            selected,
+            &[
+                (Theme::System, "pref-system"),
+                (Theme::Light, "pref-light"),
+                (Theme::Dark, "pref-dark"),
+            ],
+            |theme, cx| Profile::edit(cx, |p| p.theme = theme),
+        );
+        group(dark).child(setting(ui::SLIDERS, "pref-theme", None, theme))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
+        let tag = &cx.global::<Profile>().options.language;
+        let current = LANGUAGES
+            .iter()
+            .find(|(t, _)| *t == tag.as_str())
+            .map_or("", |x| x.0);
+        let picker = self
+            .pickers
+            .select("language", current, LANGUAGES, |v, cx| {
+                Profile::edit(cx, |p| p.language = v.into())
+            });
+        group(dark).child(setting(ui::SLIDERS, "language", None, picker))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn interactions(&self, dark: bool, cx: &Context<Self>) -> Div {
+        let picker = self.pickers.select(
+            "pref-sort",
+            cx.global::<Profile>().options.sort,
+            &crate::Sort::OPTIONS,
+            |v, cx| Profile::edit(cx, |p| p.sort = v),
+        );
+        group(dark).child(setting(ui::SLIDERS, "pref-sort", None, picker))
+    }
+
+    pub(super) fn measure(&mut self, cx: &mut Context<Self>) {
+        self.usage = None;
+        let Some(dir) = cx.try_global::<Profile>().map(|p| p.dir.clone()) else {
+            return;
+        };
+        let work = cx.background_spawn(async move {
+            let mut sizes = ["history.json", "Content", "Results", "OCR/models-v1"]
+                .map(|p| usage(&dir.join(p)));
+            let models = dir.join("OCR/models-v1");
+            sizes[3] = match models.read_dir() {
+                Ok(entries) => entries
+                    .map(|e| {
+                        let p = e.ok()?.path();
+                        if p.extension().is_some_and(|s| s == "traineddata") {
+                            usage(&p)
+                        } else {
+                            Some(0)
+                        }
+                    })
+                    .sum(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(0),
+                Err(_) => None,
+            };
+            sizes
+        });
+        cx.spawn(async move |weak, cx| {
+            let sizes = work.await;
+            let _ = weak.update(cx, |v, cx| {
+                v.usage = Some(sizes);
+                cx.notify()
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn storage(&self, dark: bool, cx: &Context<Self>) -> Div {
+        let mut rows = group(dark);
+        for (i, key) in [
+            "recent-shelves",
+            "pref-content",
+            "pref-results",
+            "pref-models",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bytes = self.usage.map_or_else(
+                || "…".into(),
+                |s| s[i].map_or_else(|| "—".into(), file_size),
+            );
+            if i > 0 {
+                rows = rows.child(divider())
+            }
+            rows = rows.child(form::field_row(key).child(form::small(bytes)));
+        }
+        let buttons = row()
+            .gap(px(6.))
+            .flex_wrap()
+            .when_some(recovery::file(cx), |s, path| {
+                let path = path.to_owned();
+                s.child(pill("show-data", "reveal").on_click(move |_, _, cx| {
+                    if path.exists() {
+                        cx.reveal_path(&path)
+                    } else if let Some(dir) = path.parent() {
+                        cx.open_with_system(dir)
+                    }
+                }))
+            })
+            .when(recovery::recent(cx).next().is_some(), |s| {
+                s.child(pill("clear-data", "clear-history").on_click(cx.listener(
+                    |_, _, window, cx| {
+                        let answer = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            &tr("clear-history"),
+                            Some(&tr("clear-help")),
+                            &[tr("cancel").as_str(), tr("clear-history").as_str()],
+                            cx,
+                        );
+                        cx.spawn(async move |weak, cx| {
+                            if matches!(answer.await, Ok(1)) {
+                                let _ = weak.update(cx, |v, cx| {
+                                    recovery::clear(cx);
+                                    v.measure(cx);
+                                    cx.notify()
+                                });
+                            }
+                        })
+                        .detach()
+                    },
+                )))
+            })
+            .child(
+                pill("manage-models", "pref-ocr").on_click(cx.listener(|v, _, _, cx| {
+                    v.sheet = None;
+                    v.navigate(Page::Ocr, cx)
+                })),
+            );
+        form::stack()
+            .child(rows)
+            .child(form::small(tr("pref-storage-note")))
+            .child(form::small(tr("clear-help")))
+            .child(buttons)
+    }
+}

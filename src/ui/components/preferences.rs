@@ -37,7 +37,7 @@ pub(crate) fn setting(
                 .child(choice_label(label))
                 .when_some(help, |s, text| s.child(small(tr(text)).mt(px(3.)))),
         )
-        .child(div().flex_none().child(control))
+        .child(div().min_w_0().child(control))
 }
 
 #[cfg(all(test, debug_assertions))]

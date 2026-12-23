@@ -1,38 +1,113 @@
+#[cfg(target_os = "macos")]
 use crate::macos::{
     self, apps, hint, menu,
     shortcuts::{self, Binding, Shortcuts},
 };
+#[cfg(target_os = "macos")]
 mod pages;
 
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, FontWeight, Image, KeyDownEvent, PathPromptOptions,
-    Stateful, Task, Window, div, img, prelude::*, px, rgb, rgba, size,
+    App, Context, Div, Entity, FocusHandle, FontWeight, Image, KeyDownEvent, Stateful, Window, div,
+    img, prelude::*, px, rgb, rgba, size,
 };
 use std::sync::Arc;
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 use std::time::Duration;
 
-use super::{
-    about::{self, About},
-    activation::{Activation, Destination, Modifier, Position, Sensitivity},
-};
+use super::about::{self, About};
+#[cfg(target_os = "macos")]
+use super::activation::{Activation, Destination, Modifier, Position, Sensitivity};
 use crate::{
     i18n::{rtl, tr},
     icon, target,
 };
 
+#[cfg(target_os = "macos")]
 const CURSOR: &str = "M3 3l14 10-7 1-4 6zM10 14l4 7M14 4h5m-3 4h6";
+#[cfg(target_os = "macos")]
 const SHIFT: &str = "M3 13L12 4l9 9h-5v7H8v-7z";
+#[cfg(target_os = "macos")]
 const KEYBOARD: &str = "M2 5h20v14H2zM5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 16h8";
+#[cfg(target_os = "macos")]
 const POSITION: &str = "M3 4h18v16H3zM13 7h5v4h-5z";
+#[cfg(target_os = "macos")]
 const CLIPBOARD: &str = "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 14h6m-3-3v6";
+#[cfg(target_os = "macos")]
 const IGNORED: &str = "M3 3l18 18M9 4h11v11M4 9v11h11";
 
+use super::profile::Profile;
+use crate::flow::ui::preferences::Tools;
+use crate::ui::theme::Theme;
+#[cfg(target_os = "macos")]
+use gpui::{PathPromptOptions, Task};
+const LANGUAGES: &[(&str, &str)] = &[
+    ("", "system-language"),
+    ("ar", "@العربية"),
+    ("bn", "@বাংলা"),
+    ("cs", "@Čeština"),
+    ("da", "@Dansk"),
+    ("de", "@Deutsch"),
+    ("el", "@Ελληνικά"),
+    ("en", "@English"),
+    ("es", "@Español"),
+    ("fa", "@فارسی"),
+    ("fi", "@Suomi"),
+    ("fr", "@Français"),
+    ("he", "@עברית"),
+    ("hi", "@हिन्दी"),
+    ("hu", "@Magyar"),
+    ("id", "@Bahasa Indonesia"),
+    ("it", "@Italiano"),
+    ("ja", "@日本語"),
+    ("ko", "@한국어"),
+    ("ms", "@Bahasa Melayu"),
+    ("nb", "@Norsk bokmål"),
+    ("nl", "@Nederlands"),
+    ("pl", "@Polski"),
+    ("pt", "@Português (Brasil)"),
+    ("pt-PT", "@Português (Portugal)"),
+    ("ro", "@Română"),
+    ("ru", "@Русский"),
+    ("sv", "@Svenska"),
+    ("th", "@ไทย"),
+    ("tr", "@Türkçe"),
+    ("uk", "@Українська"),
+    ("ur", "@اردو"),
+    ("vi", "@Tiếng Việt"),
+    ("zh", "@简体中文"),
+    ("zh-TW", "@繁體中文"),
+];
+mod shared;
+pub(crate) use shared::open_ocr;
 pub fn open(cx: &mut App) {
+    #[cfg(not(target_os = "macos"))]
+    {
+        cx.activate(true);
+        if let Some(h) = cx
+            .windows()
+            .into_iter()
+            .find(|h| h.downcast::<Preferences>().is_some())
+        {
+            let _ = h.update(cx, |_, w, _| w.activate_window());
+            return;
+        }
+        let bounds = gpui::Bounds::centered(None, size(px(700.), px(600.)), cx);
+        let _ = cx.open_window(
+            gpui::WindowOptions {
+                window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+                is_resizable: false,
+                is_minimizable: false,
+                ..Default::default()
+            },
+            |w, cx| cx.new(|cx| Preferences::new(w, cx)),
+        );
+    }
+    #[cfg(target_os = "macos")]
     macos::open_panel(cx, size(px(700.), px(600.)), Preferences::new);
 }
 
 // Registered shortcuts reach the system handler before the focused GPUI view.
+#[cfg(target_os = "macos")]
 pub(crate) fn capture(binding: Binding, cx: &mut App) -> bool {
     let Some(handle) = cx.active_window().and_then(|w| w.downcast::<Preferences>()) else {
         return false;
@@ -45,6 +120,13 @@ pub(crate) fn capture(binding: Binding, cx: &mut App) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Archives,
+    Appearance,
+    Pictures,
+    Documents,
+    Video,
+    Ocr,
+    Storage,
+    #[cfg(target_os = "macos")]
     Activation,
     Interaction,
     General,
@@ -53,20 +135,32 @@ enum Page {
 impl Page {
     fn title(self) -> &'static str {
         match self {
+            #[cfg(target_os = "macos")]
             Self::Activation => "activation",
             Self::Interaction => "interactions",
             Self::General => "general",
             Self::Archives => "archives",
+            Self::Appearance => "pref-appearance",
+            Self::Pictures => "flow-photo",
+            Self::Documents => "flow-pdf",
+            Self::Video => "pref-video",
+            Self::Ocr => "pref-ocr",
+            Self::Storage => "pref-storage",
         }
     }
 }
 
 struct Preferences {
     pickers: crate::ui::components::picker::Pickers,
+    #[cfg(target_os = "macos")]
     _activation: gpui::Subscription,
     page: Page,
+    tools: Option<Entity<Tools>>,
+    usage: Option<[Option<u64>; 4]>,
     archives: Option<Entity<crate::archive::ui::Panel>>,
+    #[cfg(target_os = "macos")]
     hint: Option<hint::Hint>,
+    #[cfg(target_os = "macos")]
     login: Option<bool>,
     focus: FocusHandle,
     logo: Arc<Image>,
@@ -74,23 +168,31 @@ struct Preferences {
 }
 
 enum Sheet {
+    #[cfg(target_os = "macos")]
     Actions,
+    #[cfg(target_os = "macos")]
     Advanced,
+    #[cfg(target_os = "macos")]
     Data,
     About(Entity<About>),
+    #[cfg(target_os = "macos")]
     Shortcuts {
         recording: Option<usize>,
         error: bool,
     },
+    #[cfg(target_os = "macos")]
     LoadingApps {
         _task: Task<()>,
     },
+    #[cfg(target_os = "macos")]
     Ignored(Vec<apps::Application>),
 }
 
+#[cfg(target_os = "macos")]
 use crate::ui::components::form::check;
 use crate::ui::components::form::line as row;
 use crate::ui::components::{button::secondary as pill, form};
+#[cfg(target_os = "macos")]
 impl Preferences {
     fn preference<T: Copy + PartialEq + 'static>(
         &self,
@@ -106,6 +208,7 @@ impl Preferences {
 }
 
 use crate::ui::components::preferences::{divider, group, setting};
+#[cfg(target_os = "macos")]
 fn info(control: impl IntoElement, key: &'static str, cx: &Context<Preferences>) -> Div {
     row()
         .gap(px(4.))
@@ -122,6 +225,7 @@ impl Preferences {
             let _ = handle.update(cx, |this, cx| this.dismiss(window, cx));
             false
         });
+        #[cfg(target_os = "macos")]
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() && this.page == Page::General {
                 this.login = macos::login::enabled();
@@ -130,10 +234,18 @@ impl Preferences {
         });
         Self {
             pickers: Default::default(),
+            #[cfg(target_os = "macos")]
             _activation: activation,
+            #[cfg(target_os = "macos")]
             page: Page::Activation,
+            #[cfg(not(target_os = "macos"))]
+            page: Page::General,
+            tools: None,
+            usage: None,
             archives: None,
+            #[cfg(target_os = "macos")]
             hint: None,
+            #[cfg(target_os = "macos")]
             login: None,
             focus,
             logo: about::logo(),
@@ -142,14 +254,18 @@ impl Preferences {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.hint = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.hint = None;
+        }
         if self.sheet.take().is_none() {
-            macos::close(window, cx);
+            crate::close_panel(window, cx);
         } else {
             cx.notify();
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn record(
         &mut self,
         binding: impl FnOnce() -> Option<Binding>,
@@ -174,10 +290,12 @@ impl Preferences {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let command = stroke.modifiers.platform && stroke.modifiers.number_of_modifiers() == 1;
+        #[cfg(target_os = "macos")]
         if stroke.key != "escape" && self.record(Binding::record, cx) {
             cx.stop_propagation();
             return;
         }
+        #[cfg(target_os = "macos")]
         if stroke.key == "escape"
             && matches!(
                 self.sheet,
@@ -191,7 +309,10 @@ impl Preferences {
                 recording: None,
                 error: false,
             });
-        } else if stroke.key == "escape" || (command && stroke.key == "w") {
+            cx.stop_propagation();
+            return;
+        }
+        if stroke.key == "escape" || (command && stroke.key == "w") {
             self.dismiss(window, cx);
         } else if stroke.key == "tab" {
             form::tab(stroke.modifiers.shift, window, cx);
@@ -199,8 +320,9 @@ impl Preferences {
         } else if self.sheet.is_some() && stroke.key == "enter" && self.focus.is_focused(window) {
             self.sheet = None;
         } else if command && self.sheet.is_none() {
+            #[cfg(target_os = "macos")]
             menu::dispatch_shortcut(&stroke.key, cx);
-        } else if self.page == Page::Archives && self.sheet.is_none() {
+        } else if (self.tools.is_some() || self.page == Page::Archives) && self.sheet.is_none() {
             // Let the platform input handler deliver text and composition to the editor.
             return;
         }
@@ -208,6 +330,7 @@ impl Preferences {
         cx.notify();
     }
 
+    #[cfg(target_os = "macos")]
     fn toggle_preference(
         label: &'static str,
         checked: bool,
@@ -222,6 +345,7 @@ impl Preferences {
         ))
     }
 
+    #[cfg(target_os = "macos")]
     fn activation(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = cx.global::<Activation>();
         let group = || group(dark);
@@ -337,6 +461,9 @@ impl Preferences {
         let dark = colors.dark;
         div()
             .id(self.page.title())
+            .when(cx.try_global::<Profile>().is_some_and(|p| p.error), |s| {
+                s.child(form::validation(tr("pref-save-failed")))
+            })
             .when_some(self.archives.as_ref(), |el, panel| {
                 el.track_scroll(&panel.read(cx).scroll)
             })
@@ -354,14 +481,20 @@ impl Preferences {
                     .text_size(px(19.))
                     .line_height(px(24.))
                     .font_weight(FontWeight::BOLD)
-                    .when(self.page != Page::Activation, |s| s.mb(px(22.)))
+                    .when(self.page.title() != "activation", |s| s.mb(px(22.)))
                     .child(tr(self.page.title())),
             )
             .child(match self.page {
+                #[cfg(target_os = "macos")]
                 Page::Activation => self.activation(dark, cx),
                 Page::Interaction => self.interactions(dark, cx),
                 Page::General => self.general(dark, cx),
                 Page::Archives => div().child(self.archives.clone().unwrap()),
+                Page::Appearance => self.appearance(dark, cx),
+                Page::Storage => self.storage(dark, cx),
+                Page::Pictures | Page::Documents | Page::Ocr | Page::Video => {
+                    div().child(self.tools.clone().unwrap())
+                }
             })
     }
 
@@ -388,7 +521,9 @@ impl Preferences {
                     .child(div().opacity(0.6).child(about::VERSION)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.sheet = Some(Sheet::About(cx.new(|_| About::sheet(this.logo.clone()))));
+                this.sheet = Some(Sheet::About(
+                    cx.new(|cx| About::sheet(this.logo.clone(), cx)),
+                ));
                 cx.notify();
             }));
         div()
@@ -404,10 +539,16 @@ impl Preferences {
             .when(!rtl(), |s| s.border_r_1())
             .border_color(rgba(0x88888844))
             .child(div().children([
+#[cfg(target_os = "macos")]
                 (Page::Activation, CURSOR, 0x2bbe50),
                 (Page::Interaction, "M12 2v20M9 5H3v14h6m6 0h6V5h-6M6 12h2m8-1 2 3",0xb54ce1),
                 (Page::General, "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",0x96969c),
-                (Page::Archives,"M3 4h18v5H3zM5 9v11h14V9M10 13h4",0xed9727)
+                (Page::Appearance,"M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 2v20",0x6358cd),
+                (Page::Pictures,"M3 4h18v16H3zM4 16l5-6 5 5 3-3 4 5M16 8h1",0x42ae77),
+                (Page::Documents,"M5 2h10l4 4v16H5zM9 10h6m-6 4h6m-6 4h4",0xdd5255),
+                (Page::Video,"M3 6h12v12H3zM15 10l6-3v10l-6-3",0x2659a3),
+                (Page::Ocr,"M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8h8m-4 0v8",0x00979d),
+                (Page::Archives,"M3 4h18v5H3zM5 9v11h14V9M10 13h4",0xed9727), (Page::Storage,crate::ui::HISTORY,0x818893)
             ].into_iter().enumerate().map(|(i,(page,path,color))| {
                 row().id(("page",i)).aria_label(tr(page.title()))
                     .gap(px(6.)).px(px(6.)).min_h(px(32.)).rounded(px(8.))
@@ -418,16 +559,13 @@ impl Preferences {
                        .justify_center().child(icon(path,16.,0xffffff)))
                     .child(div().flex_1().when(rtl(), |s| s.text_right()).child(tr(page.title())))
                     .on_click(cx.listener(move |this,_,_,cx| {
-                        this.hint = None;
-                        this.page = page;
-                        this.archives=(page==Page::Archives).then(||cx.new(crate::archive::ui::Panel::defaults));
-                        if page == Page::General { this.login = macos::login::enabled(); }
-                        cx.notify();
+                        this.navigate(page,cx);
                     }))
             })))
             .child(about)
     }
 
+    #[cfg(target_os = "macos")]
     fn load_apps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Paint the sheet first. Closing it drops the task and discards late results.
         let (ready, frame) = async_channel::bounded(1);
@@ -451,6 +589,7 @@ impl Preferences {
         cx.notify();
     }
 
+    #[cfg(target_os = "macos")]
     fn applications(rows: Option<&[apps::Application]>, cx: &Context<Self>) -> Div {
         let selected = &cx.global::<Activation>().ignored;
         let list = div()
@@ -496,6 +635,7 @@ impl Preferences {
             .child(list)
     }
 
+    #[cfg(target_os = "macos")]
     fn add_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -521,6 +661,7 @@ impl Preferences {
         .detach();
     }
 
+    #[cfg(target_os = "macos")]
     fn shortcuts(recording: Option<usize>, error: bool, cx: &Context<Self>) -> Div {
         let bindings = cx.global::<Activation>().shortcuts;
         let rows = shortcuts::COMMANDS
@@ -594,14 +735,21 @@ impl Preferences {
     }
 
     fn modal(&self, sheet: &Sheet, colors: crate::ui::Palette, cx: &Context<Self>) -> Div {
+        #[cfg(target_os = "macos")]
         let dark = colors.dark;
         let (width, content) = match sheet {
+            #[cfg(target_os = "macos")]
             Sheet::Actions => (500., self.actions(dark, cx)),
+            #[cfg(target_os = "macos")]
             Sheet::Advanced => (500., Self::advanced(dark, cx)),
-            Sheet::Data => (460., Self::data(dark, cx)),
+            #[cfg(target_os = "macos")]
+            Sheet::Data => (460., self.data(dark, cx)),
             Sheet::About(about) => (400., div().h(px(520.)).child(about.clone())),
+            #[cfg(target_os = "macos")]
             Sheet::LoadingApps { .. } => (430., Self::applications(None, cx)),
+            #[cfg(target_os = "macos")]
             Sheet::Ignored(apps) => (430., Self::applications(Some(apps), cx)),
+            #[cfg(target_os = "macos")]
             Sheet::Shortcuts { recording, error } => {
                 (490., Self::shortcuts(*recording, *error, cx))
             }
@@ -610,7 +758,9 @@ impl Preferences {
             .h(px(54.))
             .px(px(16.))
             .border_t_1()
-            .border_color(rgba(0x88888838))
+            .border_color(rgba(0x88888838));
+        #[cfg(target_os = "macos")]
+        let buttons = buttons
             .when(matches!(sheet, Sheet::Actions), |s| {
                 s.child(
                     pill("reset-actions", "restore-defaults").on_click(cx.listener(
@@ -644,12 +794,11 @@ impl Preferences {
                         },
                     )),
                 )
-            })
-            .child(div().flex_1())
-            .child(
-                form::button("done", "done", form::ButtonStyle::Primary)
-                    .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
-            );
+            });
+        let buttons = buttons.child(div().flex_1()).child(
+            form::button("done", "done", form::ButtonStyle::Primary)
+                .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
+        );
         div()
             .absolute()
             .inset_0()
@@ -693,7 +842,7 @@ impl Render for Preferences {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
     use gpui::{TestAppContext, point};
