@@ -10,11 +10,11 @@ permissions:
 jobs:
   helpers:
     if: vars.RD_CANDIDATE_RECIPIENT != '' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.target == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
-        target: [linux, windows]
+        target: [linux, windows, macos]
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
@@ -29,13 +29,18 @@ jobs:
       - name: Build standalone helper pair
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nasm pkg-config cmake
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            jobs="$(sysctl -n hw.logicalcpu)"
+          else
+            jobs="$(nproc)"
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends nasm pkg-config cmake
+          fi
           if [[ '${{ matrix.target }}' == windows ]]; then
             sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
           fi
           python3 scripts/package/sources.py /tmp/rd
-          JOBS="$(nproc)" bash scripts/package/video.sh /tmp/rd ${{ matrix.target }} > /tmp/compile.log 2>&1 || {
+          JOBS="$jobs" bash scripts/package/video.sh /tmp/rd ${{ matrix.target }} > /tmp/compile.log 2>&1 || {
             grep -m8 -i 'error:' /tmp/compile.log || true
             tail -35 /tmp/compile.log
             tail -50 /tmp/rd/engine/ffbuild/config.log || true
@@ -45,7 +50,11 @@ jobs:
           if [[ '${{ matrix.target }}' == windows ]]; then
             x86_64-w64-mingw32-objdump -p /tmp/rd/video-runtime/ff*.exe | grep 'DLL Name'
           else
-            ldd /tmp/rd/video-runtime/ffmpeg
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              otool -L /tmp/rd/video-runtime/ff*
+            else
+              ldd /tmp/rd/video-runtime/ffmpeg
+            fi
             /tmp/rd/video-runtime/ffmpeg -version
           fi
           mkdir -p target
@@ -84,25 +93,16 @@ jobs:
         with:
           python-version: '3.12'
       - uses: actions/cache/restore@v4
-        if: runner.os != 'macOS'
         with:
           path: target/helpers.tar
           enableCrossOsArchive: true
           fail-on-cache-miss: true
           key: helpers-24-${{ matrix.target }}-${{ hashFiles('scripts/package/sources.*', 'scripts/package/video.sh') }}
       - name: Unpack verified helper set
-        if: runner.os != 'macOS'
         shell: bash
         run: |
           mkdir -p target/helpers
           tar -xf target/helpers.tar -C target/helpers
-      - name: Build Apple Silicon helpers
-        if: runner.os == 'macOS'
-        run: |
-          python3 scripts/package/sources.py /tmp/rd
-          bash scripts/package/video.sh /tmp/rd >/tmp/compile.log 2>&1 || { tail -50 /tmp/compile.log; exit 1; }
-          mkdir -p target/helpers
-          cp -R /tmp/rd/{sources,video-runtime} target/helpers
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |

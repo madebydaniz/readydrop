@@ -10,14 +10,15 @@ unset PKG_CONFIG_PATH
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
 extra=()
 suffix=
-vpx=()
-x264=()
-target=()
+# Keep common flags in the arrays. macOS Bash 3 treats empty arrays as unset under -u.
+vpx=(--disable-examples)
+x264=(--enable-static)
+target=(-DBUILD_SHARED_LIBS=OFF)
 archiver=ar
 case "$(uname -s)" in
   Darwin)
     export MACOSX_DEPLOYMENT_TARGET=14.0
-    vpx=(--target=arm64-darwin24-gcc)
+    vpx+=(--target=arm64-darwin24-gcc)
     extra=(--enable-videotoolbox --enable-audiotoolbox --extra-libs=-lc++)
     ;;
   Linux)
@@ -26,11 +27,11 @@ case "$(uname -s)" in
       export CROSS=x86_64-w64-mingw32-
       archiver=${CROSS}ar
       suffix=.exe
-      target=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64
+      target+=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64
               -DCMAKE_C_COMPILER=${CROSS}gcc -DCMAKE_CXX_COMPILER=${CROSS}g++
               -DCMAKE_RC_COMPILER=${CROSS}windres)
-      x264=(--host=x86_64-w64-mingw32 --cross-prefix="$CROSS")
-      vpx=(--target=x86_64-win64-gcc)
+      x264+=(--host=x86_64-w64-mingw32 --cross-prefix="$CROSS")
+      vpx+=(--target=x86_64-win64-gcc)
       extra+=(--enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$CROSS"
               --pkg-config=pkg-config --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs=-lwinpthread)
     fi
@@ -41,7 +42,7 @@ build() {
   local lib=$1 build=$2
   shift 2
   cmake -S "$root/src/$lib" -B "$root/$build" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF "${target[@]}" "$@"
+    -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib "${target[@]}" "$@"
   cmake --build "$root/$build" -j "$jobs"
 }
 if [[ ! -e prefix/lib/libz.a ]]; then
@@ -55,7 +56,7 @@ if [[ ! -e prefix/lib/libopus.a ]]; then
   cmake --install opus-build
 fi
 if [[ ! -e prefix/lib/libx264.a ]]; then
-  (cd src/x264 && ./configure --prefix="$prefix" "${x264[@]}" --enable-static --disable-cli --disable-opencl &&
+  (cd src/x264 && ./configure --prefix="$prefix" "${x264[@]}" --disable-cli --disable-opencl &&
     make -j"$jobs" && make install)
 fi
 if [[ ! -e prefix/lib/libx265.a ]]; then
@@ -71,7 +72,7 @@ if [[ ! -e prefix/lib/libx265.a ]]; then
   fi
 fi
 if [[ ! -e prefix/lib/libvpx.a ]]; then
-  (cd src/vpx && ./configure --prefix="$prefix" "${vpx[@]}" --disable-examples --disable-tools \
+  (cd src/vpx && ./configure --prefix="$prefix" "${vpx[@]}" --disable-tools \
     --disable-docs --disable-unit-tests --enable-vp9-highbitdepth && make -j"$jobs" && make install)
 fi
 if [[ ! -e prefix/lib/libaom.a ]]; then
