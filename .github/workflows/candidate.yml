@@ -107,7 +107,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libdbus-1-dev libgtk-3-dev libfontconfig1-dev \
+          sudo apt-get install -y --no-install-recommends apt-utils libdbus-1-dev libgtk-3-dev libfontconfig1-dev \
             libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev
       - name: Prepare Windows bindings and compiler
@@ -161,6 +161,17 @@ jobs:
         env:
           CI_RUNNER_TYPE: ${{ runner.environment }}
         run: ./.github/scripts/installed.ps1
+      - name: Verify native update from an installed baseline
+        if: runner.os != 'macOS'
+        env:
+          CI_RUNNER_TYPE: ${{ runner.environment }}
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bash .github/scripts/test-apt.sh
+          else
+            python -B scripts/package/test_windows.py
+          fi
       - name: Exercise mounted copy
         if: runner.os == 'macOS'
         run: |
