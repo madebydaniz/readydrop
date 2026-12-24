@@ -1,0 +1,58 @@
+name: Internal candidate
+on:
+  pull_request:
+    branches: [feat/shelf-archives, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  helpers:
+    if: vars.RD_CANDIDATE_RECIPIENT != '' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux, windows]
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: target/helpers.tar
+          enableCrossOsArchive: true
+          key: helpers-24-${{ matrix.target }}-${{ hashFiles('scripts/package/sources.*', 'scripts/package/video.sh') }}
+      - name: Build standalone helper pair
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm pkg-config cmake
+          if [[ '${{ matrix.target }}' == windows ]]; then
+            sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
+          fi
+          python3 scripts/package/sources.py /tmp/rd
+          JOBS="$(nproc)" bash scripts/package/video.sh /tmp/rd ${{ matrix.target }} > /tmp/compile.log 2>&1 || {
+            grep -m8 -i 'error:' /tmp/compile.log || true
+            tail -35 /tmp/compile.log
+            tail -50 /tmp/rd/engine/ffbuild/config.log || true
+            exit 1
+          }
+          file /tmp/rd/video-runtime/ff*
+          if [[ '${{ matrix.target }}' == windows ]]; then
+            x86_64-w64-mingw32-objdump -p /tmp/rd/video-runtime/ff*.exe | grep 'DLL Name'
+          else
+            ldd /tmp/rd/video-runtime/ffmpeg
+            /tmp/rd/video-runtime/ffmpeg -version
+          fi
+          mkdir -p target
+          tar -cf target/helpers.tar -C /tmp/rd video-runtime sources
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: target/helpers.tar
+          enableCrossOsArchive: true
+          key: ${{ steps.cache.outputs.cache-primary-key }}
