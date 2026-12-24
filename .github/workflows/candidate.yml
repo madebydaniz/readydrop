@@ -56,3 +56,107 @@ jobs:
           path: target/helpers.tar
           enableCrossOsArchive: true
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  package:
+    needs: helpers
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache/restore@v4
+        if: runner.os != 'macOS'
+        with:
+          path: target/helpers.tar
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+          key: helpers-24-${{ matrix.target }}-${{ hashFiles('scripts/package/sources.*', 'scripts/package/video.sh') }}
+      - name: Unpack verified helper set
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          mkdir -p target/helpers
+          tar -xf target/helpers.tar -C target/helpers
+      - name: Build Apple Silicon helpers
+        if: runner.os == 'macOS'
+        run: |
+          python3 scripts/package/sources.py /tmp/rd
+          bash scripts/package/video.sh /tmp/rd >/tmp/compile.log 2>&1 || { tail -50 /tmp/compile.log; exit 1; }
+          mkdir -p target/helpers
+          cp -R /tmp/rd/{sources,video-runtime} target/helpers
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev libgtk-3-dev libfontconfig1-dev \
+            libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Prepare Windows bindings and compiler
+        if: runner.os == 'Windows'
+        run: |
+          ./.github/scripts/windows-ai.ps1
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vc = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c """$vc"" >nul && set" | ForEach-Object {
+            if ($_ -match '^(PATH|INCLUDE|LIB|LIBPATH)=(.*)$') { $_ >> $env:GITHUB_ENV }
+          }
+      - name: Build native installer and separate package checks
+        run: python -B scripts/package/build.py target/helpers target/candidate --qa
+      - name: Encrypt internal delivery
+        shell: bash
+        env:
+          RECIPIENT: ${{ vars.RD_CANDIDATE_RECIPIENT }}
+        run: |
+          set -eo pipefail
+          test -n "$RECIPIENT"
+          export GOBIN="$RUNNER_TEMP"
+          go install filippo.io/age/cmd/age@v1.2.1
+          tar -cf - -C target/candidate/delivery . | "$RUNNER_TEMP/age" -r "$RECIPIENT" -o candidate.tar.age
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-${{ matrix.target }}-${{ github.run_id }}
+          path: candidate.tar.age
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Test installed DEB in disposable X11 session offline
+        if: runner.os == 'Linux'
+        run: |
+          docker build -f .github/scripts/installed.Dockerfile -t installed target/candidate
+          docker run --rm --network none installed
+          docker run --rm installed python3 /tmp/ReadyDropQA/smoke.py /opt/readydrop --online-language
+      - name: Exercise per-user setup, relaunch and uninstall
+        if: runner.os == 'Windows'
+        env:
+          CI_RUNNER_TYPE: ${{ runner.environment }}
+        run: ./.github/scripts/installed.ps1
+      - name: Exercise mounted copy
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/disk" "$RUNNER_TEMP/Ready Drop ü"
+          hdiutil attach target/candidate/delivery/*.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/disk"
+          app="$RUNNER_TEMP/Ready Drop ü/ReadyDrop.app"
+          ditto "$RUNNER_TEMP/disk/ReadyDrop.app" "$app"
+          hdiutil detach "$RUNNER_TEMP/disk"
+          codesign --verify --deep --strict "$app"
+          python3 target/candidate/qa/smoke.py "$app/Contents/Resources"
+          python3 target/candidate/qa/smoke.py "$app/Contents/Resources" --online-language

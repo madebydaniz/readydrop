@@ -1,0 +1,132 @@
+"""Record the exact binaries, source inputs and notices shipped in a layout."""
+import hashlib
+import json
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+WIN = sys.platform == 'win32'
+SUFFIX = '.exe' if WIN else ''
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True, encoding='utf-8', errors='replace').strip()
+
+
+def rust_notices(root):
+    host = output('rustc', '-vV').split('host: ')[1].splitlines()[0]
+    graph = json.loads(output('cargo', 'metadata', '--locked', '--format-version', '1',
+                              '--filter-platform', host))
+    packages = {p['id']: p for p in graph['packages']}
+    edges = {n['id']: n['deps'] for n in graph['resolve']['nodes']}
+    work = [graph['resolve']['root']]
+    used = set()
+    while work:
+        for dep in edges[work.pop()]:
+            if dep['pkg'] not in used and any(k['kind'] is None for k in dep['dep_kinds']):
+                used.add(dep['pkg'])
+                work.append(dep['pkg'])
+    lines = []
+    with zipfile.ZipFile(root / 'crate-licenses.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        for key in sorted(used):
+            package = packages[key]
+            name = package['name'] + '-' + package['version']
+            folder = Path(package['manifest_path']).parent
+            lines.append(f"{name}   {package['license'] or package['license_file']}   "
+                         f"https://crates.io/crates/{package['name']}/{package['version']}")
+            for path in folder.iterdir():
+                if path.is_file() and (path.name.upper().startswith(('LICENSE', 'COPYING', 'NOTICE'))
+                                       or path.name == package['license_file']):
+                    z.writestr(name + '/' + path.name, path.read_bytes())
+    return sorted(lines)
+
+
+def dependencies(path):
+    if sys.platform == 'darwin':
+        libraries = [line.strip().split(' (compatibility')[0]
+                     for line in output('otool', '-L', path).splitlines()[1:]]
+        for lib in libraries:
+            if not lib.startswith(('/System/Library/', '/usr/lib/', '@rpath/libswift')):
+                raise ValueError(f'Unbundled dependency of {path.name}: {lib}')
+        return libraries
+    if WIN:
+        libraries = [s.strip() for s in output('dumpbin', '/dependents', path).splitlines()
+                     if s.strip().lower().endswith('.dll')]
+        for lib in libraries:
+            name = lib.lower()
+            if name.startswith(('libgcc', 'libstdc', 'libwinpthread', 'msvcp14', 'vcruntime')) or (
+                    not name.startswith(('api-ms-', 'ext-ms-'))
+                    and not (Path('C:/Windows/System32') / name).is_file()):
+                raise ValueError(f'Unbundled Windows dependency {path.name}: {lib}')
+        return libraries
+    libs = output('ldd', path)
+    if 'not found' in libs or '/usr/local/' in libs:
+        raise ValueError(libs)
+    return [s.strip().split(' (0x')[0] for s in libs.splitlines()]
+
+
+def write(root, exe, helpers, dest, revision, version, build):
+    package = root / 'video-runtime'
+    ocr = root / 'ocr-runtime'
+    deps = json.loads((HERE / 'sources.json').read_text())
+    source = dest / 'Video-Sources.zip'
+    with zipfile.ZipFile(source, 'w', zipfile.ZIP_DEFLATED) as z:
+        for dep in deps:
+            path = helpers / 'sources' / (dep['name'] + '.tar')
+            if digest(path) != dep['sha256']:
+                raise ValueError(path.name)
+            z.writestr(path.name, path.read_bytes())
+        for name in ('sources.json', 'video.sh', 'sources.py'):
+            z.writestr(name, (HERE / name).read_bytes())
+        z.writestr('BUILD.txt', 'Extract to a space-free directory. Run python3 sources.py work\n'
+                   'then bash video.sh work on macOS arm64 or Ubuntu x64. For Windows run\n'
+                   'bash video.sh work windows on Ubuntu with the POSIX MinGW-w64 compiler.\n'
+                   'Requires a C/C++ toolchain, pkg-config, make, CMake, tar and NASM on x64.\n'
+                   'sources.py applies the CMake compatibility edits to x265.\n')
+    binaries = [exe, ocr / ('node' + SUFFIX), package / ('ffmpeg' + SUFFIX), package / ('ffprobe' + SUFFIX)]
+    version_info = output(binaries[2], '-version').splitlines()[:3]
+    if not version_info[0].startswith('ffmpeg version ' + next(d['version'] for d in deps if d['name'] == 'ffmpeg')):
+        raise ValueError(version_info)
+    if '--enable-gpl' not in version_info[2] or '--enable-nonfree' in version_info[2]:
+        raise ValueError('Unexpected helper license')
+    upstream = json.loads((ocr / 'manifest.json').read_text())
+    if not output(binaries[1], '--version').startswith('v24.24.0'):
+        raise ValueError('Unexpected Node version')
+    if not output(binaries[3], '-version').startswith('ffprobe version ' + version_info[0].split()[2]):
+        raise ValueError('Mismatched ffprobe')
+    inventory = {p.name: dependencies(p) for p in binaries}
+    shutil.copyfile('LICENSE', root / 'ReadyDrop-LICENSE.txt')
+    text = [
+        f'ReadyDrop {version} ({build})  {revision}', 'ReadyDrop-LICENSE.txt  MIT', '',
+        'Standalone FFmpeg and ffprobe executables (GPL-2.0-or-later).',
+        'Corresponding sources and build scripts accompany this installer in Video-Sources.zip.',
+        'License texts, notices and patent terms are in video-runtime/licenses/.',
+        'https://ffmpeg.org/legal.html', *version_info, '',
+        *[f"{p['name']} {p['version']}  {p['license']}  {p['url']}" for p in deps],
+        '', 'OCR and PDF components in ocr-runtime/',
+        'Node.js 24.24.0  MIT and included third parties  NODE-LICENSE',
+        'tesseract.js-core 6.1.2  Apache-2.0  TESSERACT-LICENSE',
+        'Tesseract eng/deu/fas 4.0.0_best_int (@tesseract.js-data 1.0.0)  Apache-2.0  TESSERACT-LICENSE',
+        '@hyzyla/pdfium 3.0.1  MIT  PDFIUM-LICENSE.md',
+        'PDFium WASM and Emscripten glue  PDFIUM-NOTICES.md',
+        *sorted({row['url'] for row in upstream}), '',
+        'Target Cargo dependency inventory. Available crate license files are in crate-licenses.zip.',
+        *rust_notices(root)]
+    (root / 'THIRD_PARTY_NOTICES.txt').write_text('\n'.join(text) + '\n', encoding='utf-8')
+    manifest = dict(version=version, build=build, revision=revision, os=sys.platform,
+                    arch=platform.machine(), dependencies=inventory, ffmpeg=version_info,
+                    sources=deps, source_sha256=digest(source), ocr=upstream,
+                    files={p.relative_to(root).as_posix(): digest(p) for p in sorted(root.rglob('*'))
+                           if p.is_file() and p != exe})
+    (root / 'runtime.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    for name in ('runtime.json', 'THIRD_PARTY_NOTICES.txt'):
+        shutil.copyfile(root / name, dest / name)

@@ -437,10 +437,35 @@ fn french_profile_download_and_offline_worker() {
     let d = tempfile::tempdir().unwrap();
     let m = Manager::open(d.path());
     let fr = CATALOG.iter().find(|m| m.id == "fra").unwrap();
+    let first = m.begin(fr).unwrap();
+    m.cancel("fra");
+    first.run();
+    assert_eq!(m.status("fra"), Status::Missing);
     m.begin(fr).unwrap().run();
     assert_eq!(m.status("fra"), Status::Installed);
-    let next = Manager::open(d.path());
-    let mut job = quick(d.path(), &["fr.png"]);
+    if crate::platform::resources::installed_test() {
+        let target = std::env::current_dir().unwrap().join("downloaded-profile");
+        assert!(!target.exists());
+        fs::rename(d.path(), target).unwrap();
+        return;
+    }
+    offline_french(d.path());
+}
+
+#[test]
+#[ignore = "Second process of the isolated package language check"]
+fn package_french_offline_after_restart() {
+    assert!(crate::platform::resources::installed_test());
+    let dir = std::env::current_dir().unwrap().join("downloaded-profile");
+    assert!(dir.is_dir());
+    offline_french(&dir);
+}
+
+fn offline_french(dir: &Path) {
+    use models::*;
+    let fr = CATALOG.iter().find(|m| m.id == "fra").unwrap();
+    let next = Manager::open(dir);
+    let mut job = quick(dir, &["fr.png"]);
     let languages = Languages::preferred("fr");
     job.plan.steps[0].options.ocr.languages = languages;
     let snapshot = next.acquire([languages]).unwrap();
@@ -452,5 +477,5 @@ fn french_profile_download_and_offline_worker() {
     eprintln!("fra via pinned model in isolated profile: {text}");
     assert!(text.contains("Bonjour Québec") && text.contains("4827"));
     assert_eq!(next.status("fra"), Status::Missing);
-    assert_eq!(Manager::open(d.path()).status("fra"), Status::Missing);
+    assert_eq!(Manager::open(dir).status("fra"), Status::Missing);
 }
