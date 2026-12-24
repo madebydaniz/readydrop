@@ -25,6 +25,12 @@ use gpui::{
     Pixels, Size, Stateful, Window, div, prelude::*, px, rgb, rgba, size,
 };
 use std::{path::PathBuf, time::Duration};
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct RevealRequests(pub Vec<PathBuf>);
+#[cfg(test)]
+impl gpui::Global for RevealRequests {}
 pub(crate) fn panel_size(expanded: bool) -> Size<Pixels> {
     if expanded {
         size(px(400.), px(304.))
@@ -237,6 +243,12 @@ impl ShelfWindow {
     }
 
     pub(crate) fn show_files(paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        // GPUI's test platform has no file manager.
+        #[cfg(test)]
+        if cx.has_global::<RevealRequests>() {
+            cx.global_mut::<RevealRequests>().0.extend(paths);
+            return;
+        }
         #[cfg(target_os = "macos")]
         macos::interaction::reveal(paths, cx);
         #[cfg(not(target_os = "macos"))]

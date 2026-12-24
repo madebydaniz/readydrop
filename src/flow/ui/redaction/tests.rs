@@ -502,6 +502,7 @@ fn redaction_fit_on_first_visit_does_not_need_pointer_input(cx: &mut gpui::TestA
 }
 #[gpui::test]
 fn redaction_pdf_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
+    use crate::shelf::window::RevealRequests;
     if std::env::var_os("RD_OCR_TEST").is_none() {
         return;
     }
@@ -514,6 +515,7 @@ fn redaction_pdf_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
     std::fs::write(&excluded, b"broken").unwrap();
     cx.update(|cx| {
         install(cx, dir.join("flows.json"));
+        cx.set_global(RevealRequests::default());
         cx.set_global(crate::content::Store::new(dir));
     });
     for show in [Show::Current, Show::New, Show::Manager] {
@@ -573,8 +575,13 @@ fn redaction_pdf_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
             assert_eq!(std::fs::read(&pdf).unwrap(), source);
             let shelf = &owner.read(cx).shelf;
             assert!(shelf.items.iter().any(|i| i.path == excluded));
+            let requests = &cx.global::<RevealRequests>().0;
+            assert_eq!(requests.len(), usize::from(show == Show::Manager));
             match show {
-                Show::Manager => assert_eq!(file.parent(), Some(dir)),
+                Show::Manager => {
+                    assert_eq!(file.parent(), Some(dir));
+                    assert_eq!(requests.as_slice(), std::slice::from_ref(file));
+                }
                 Show::Current => assert!(shelf.items.iter().any(|i| i.path == *file && i.selected)),
                 Show::New => assert!(
                     cx.windows()
