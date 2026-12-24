@@ -128,6 +128,7 @@ impl Panel {
         tool: Tool,
         sources: &[crate::shelf::Source],
         options: Options,
+        window: &Window,
         cx: &App,
     ) -> f32 {
         // Only reserve space while scanning. The actual controls use decoded file types.
@@ -167,10 +168,18 @@ impl Panel {
                 let pdf = has("pdf");
                 let excel = has("xlsx");
                 let count = usize::from(pdf) + usize::from(excel);
+                let mut height = form::picker_overflow(window, 408., &PLACES);
+                if pdf {
+                    height += form::picker_overflow(window, 408., &MODES);
+                }
+                if excel {
+                    height += form::picker_overflow(window, 408., &SHEETS);
+                }
                 if count == 0 {
-                    16.
+                    height + 16.
                 } else {
-                    rows(count)
+                    height
+                        + rows(count)
                         + if excel || (pdf && options.markdown.mode != markdown::Mode::Off) {
                             more
                         } else {

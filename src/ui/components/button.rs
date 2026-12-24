@@ -5,6 +5,10 @@ use crate::{
 };
 use gpui::{Context, Div, MouseButton, Stateful, Window, prelude::*, px, rgb, rgba};
 
+pub(super) const REGULAR_HEIGHT: f32 = 25.;
+pub(super) const REGULAR_PADDING: f32 = 10.;
+pub(super) const REGULAR_TEXT: f32 = 12.;
+
 pub(super) fn control(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
     target(id)
         .role(gpui::Role::Button)
@@ -318,9 +322,9 @@ pub(crate) fn with_state(
         .justify_center()
         .items_center()
         .rounded_full()
-        .min_h(px(25.))
-        .px(px(10.))
-        .text_size(px(12.))
+        .min_h(px(REGULAR_HEIGHT))
+        .px(px(REGULAR_PADDING))
+        .text_size(px(REGULAR_TEXT))
         .child(title);
     Button {
         element,

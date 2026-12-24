@@ -17,21 +17,22 @@ shelf = dict(id=str(uuid.uuid4()), open=True, title="Markdown", folders=[],
 (base / "history.json").write_text(json.dumps([shelf]))
 PY
 cargo build --locked
-target/debug/readydrop --qa-markdown &
+target/debug/readydrop --qa-markdown 2> "$dir/app.log" &
 app=$!
-trap 'kill "$app" 2>/dev/null || true' EXIT
+trap 'kill "$app" 2>/dev/null || true; tail -30 "$dir/app.log"' EXIT
 id=$(timeout 30 xdotool search --sync --onlyvisible --pid "$app" | head -1)
 xdotool windowfocus "$id"
 for n in {1..100}; do
     eval "$(xdotool getwindowgeometry --shell "$id")"
-    if [[ $WIDTH == 408 && $HEIGHT == 246 ]]; then break; fi
+    if [[ $WIDTH == 408 ]] && grep -qx "Markdown scan height $HEIGHT" "$dir/app.log"; then break; fi
     sleep 0.1
 done
 sleep 1
 eval "$(xdotool getwindowgeometry --shell "$id")"
 echo "Markdown Quick Action ${WIDTH}x${HEIGHT}"
 ffmpeg -loglevel error -f x11grab -window_id "$id" -i "$DISPLAY" -frames:v 1 -threads 1 -y "$RUNNER_TEMP/markdown.png"
-[[ $WIDTH == 408 && $HEIGHT == 246 ]]
+[[ $WIDTH == 408 ]]
+grep -x "Markdown scan height $HEIGHT" "$dir/app.log"
 xdotool mousemove --window "$id" 356 31
 sleep 0.2
 xdotool click 1

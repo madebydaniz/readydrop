@@ -19,6 +19,10 @@ impl RenderOnce for ControlGroup {
 }
 
 const INSET: f32 = 12.;
+const ROW_GAP: f32 = 6.;
+const LABEL_MIN: f32 = 84.;
+const FIELD_HEIGHT: f32 = 40.;
+const LINE_HEIGHT: f32 = 18.;
 const SECTION_GAP: f32 = 10.;
 const HEADER_HEIGHT: f32 = 36.;
 
@@ -30,7 +34,7 @@ pub(crate) fn shell(focus: &FocusHandle, dark: bool) -> Div {
         .flex_col()
         .gap(px(SECTION_GAP))
         .text_size(px(13.))
-        .line_height(px(18.))
+        .line_height(px(LINE_HEIGHT))
         .track_focus(focus)
         .text_color(rgb(Palette::new(dark).text))
 }
@@ -42,7 +46,7 @@ pub(crate) fn line() -> Div {
 }
 
 pub(crate) fn row() -> Div {
-    line().gap(px(6.))
+    line().gap(px(ROW_GAP))
 }
 #[derive(PartialEq)]
 pub(crate) enum SwitchStyle {
@@ -87,7 +91,7 @@ pub(crate) fn card() -> Div {
         .flex_col()
         .flex_none()
         .gap(px(9.))
-        .p(px(12.))
+        .p(px(INSET))
         .rounded(px(12.))
         .bg(rgba(theme::CARD))
 }
@@ -245,11 +249,43 @@ pub(crate) fn section() -> Div {
     card().gap_0().py(px(2.))
 }
 
+// Inline choices can move below the label before the first measured layout.
+pub(crate) fn picker_overflow<T>(window: &Window, width: f32, choices: &[(T, &str)]) -> f32 {
+    use super::button::{REGULAR_HEIGHT, REGULAR_PADDING, REGULAR_TEXT};
+    if cfg!(target_os = "macos") {
+        return 0.;
+    }
+    let available = width - 2. * (1. + INSET + INSET);
+    let mut line = 0.;
+    let mut extra = 0.;
+    for (_, key) in choices {
+        let s = super::picker::choice_label(key);
+        let run = window.text_style().to_run(s.len());
+        let shaped = window
+            .text_system()
+            .shape_line(s.into(), px(REGULAR_TEXT), &[run], None);
+        let button = f32::from(shaped.width) + 2. * REGULAR_PADDING;
+        if line > 0. && line + ROW_GAP + button > available {
+            extra += REGULAR_HEIGHT + ROW_GAP;
+            line = 0.;
+        }
+        if line > 0. {
+            line += ROW_GAP;
+        }
+        line += button;
+    }
+    if extra > 0. || LABEL_MIN + ROW_GAP + line > available {
+        extra + LINE_HEIGHT + ROW_GAP + REGULAR_HEIGHT - FIELD_HEIGHT
+    } else {
+        0.
+    }
+}
+
 pub(crate) fn field_row(key: &'static str) -> Div {
     row()
-        .min_h(px(40.))
+        .min_h(px(FIELD_HEIGHT))
         .flex_wrap()
-        .child(label(tr(key)).min_w(px(84.)))
+        .child(label(tr(key)).min_w(px(LABEL_MIN)))
 }
 
 pub(crate) fn divider() -> Div {
