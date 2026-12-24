@@ -73,8 +73,15 @@ impl Preferences {
         {
             status.push_str(&format!(" · {}", client.candidate));
         }
-        let status = div().py(px(8.)).child(form::small(status));
-        let mut controls = row().flex_wrap().gap(px(6.)).pb(px(10.));
+        let status = div()
+            .py(px(8.))
+            .debug_selector(|| "update-padding".into())
+            .child(form::small(status).debug_selector(|| "update-status".into()));
+        let mut controls = row()
+            .flex_wrap()
+            .gap(px(6.))
+            .pb(px(10.))
+            .debug_selector(|| "update-controls".into());
         #[cfg(windows)]
         if state == Stage::Store {
             controls = controls.child(pill("store-updates", "upd-store-open").on_click(
@@ -338,6 +345,46 @@ mod tests {
             cx.set_global(Activation::default());
             crate::app::install_profile(dir, "en", cx);
         });
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    fn updates_space_status_and_persist_the_live_toggle(cx: &mut gpui::TestAppContext) {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("appearance.json");
+        std::fs::write(&path, r#"{"theme":"Dark"}"#).unwrap();
+        startup(cx, d.path());
+        cx.update(|cx| {
+            crate::updates::install(cx);
+            cx.global_mut::<crate::updates::Client>().stage = crate::updates::Stage::Current;
+            assert!(!cx.global::<Profile>().options.check_updates);
+        });
+        let (preferences, panel) = cx.add_window_view(Preferences::new);
+        panel.simulate_resize(size(px(700.), px(600.)));
+        panel.update(|_, cx| {
+            preferences.update(cx, |v, cx| {
+                v.navigate(Page::General, cx);
+                cx.notify();
+            })
+        });
+        panel.run_until_parked();
+        let pad = panel.debug_bounds("update-padding").unwrap();
+        let status = panel.debug_bounds("update-status").unwrap();
+        let actions = panel.debug_bounds("update-controls").unwrap();
+        assert_eq!(status.top() - pad.top(), px(8.));
+        assert_eq!(actions.top() - status.bottom(), px(8.));
+        let button = panel.debug_bounds("upd-auto").unwrap().center();
+        for expected in [true, false] {
+            panel.simulate_click(button, Default::default());
+            assert_eq!(
+                panel.read_global::<Profile, _>(|p, _| p.options.check_updates),
+                expected
+            );
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved["check_updates"], expected);
+            assert_eq!(saved["theme"], "Dark");
+        }
     }
 
     #[gpui::test]
