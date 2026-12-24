@@ -1,19 +1,33 @@
 # Smart Redaction
 
-Use **All Actions → Smart Redaction** to review static JPEG, PNG or WebP images and UTF-8 Markdown files (`.md`, `.markdown`). Select specific items first to limit the batch. With no explicit selection the action uses eligible shelf items. After **Deselect all**, choose at least one item to continue.
+Use **All Actions → Smart Redaction** to review PDFs, static JPEG, PNG or WebP images and UTF-8 Markdown files (`.md`, `.markdown`). Select specific items first to limit the batch. With no explicit selection the action uses eligible shelf items. After **Deselect all**, choose at least one item to continue.
 
 ![Review on macOS with one occurrence highlighted in Markdown and seven suggestions beside the source](images/smart-redaction.png)
 
 ## Review a copy
 
 1. Choose categories and optionally enter an exact phrase. Set **Show result** to this shelf, a new shelf or the file manager. Only the file manager needs a folder.
-2. Choose **Scan**. The app scans locally and never tests credentials against a service. Image recognition uses the installed languages from **OCR & Languages**. To mark images by hand without running OCR, clear all categories and leave the phrase empty.
-3. Resize the review window to inspect the active file. On a narrow window switch between **Findings** and **Preview**. Choose a row to locate a match in **Before**. Markdown locations show line and column. Image locations use oriented source pixels. Use the checkbox to change only that occurrence. **Select all** and **Deselect all** affect this file. **Find all** adds literal, case-sensitive matches to this file without resetting earlier decisions. Use **Tab** to move focus and **F6** to switch between editing and actions.
+2. Choose **Scan**. The app scans locally and never tests credentials against a service. Recognition on images and scanned PDF pages uses the installed languages from **OCR & Languages**. To mark images or PDF pages by hand without running OCR, clear all categories and leave the phrase empty.
+3. Resize the review window to inspect the active file. On a narrow window switch between **Findings** and **Preview**. Choose a row to locate a match in **Before**. Markdown locations show line and column. Image locations use oriented source pixels. Use the checkbox to change only that occurrence. **Select all** and **Deselect all** affect the current PDF page or the current image or Markdown file. **Find all** adds literal, case-sensitive matches to that same scope without resetting earlier decisions. Use **Tab** to move focus and **F6** to switch between editing and actions.
 4. Switch to **After** to check the current decisions. Scroll and use the page controls for long Markdown, including links, comments, code and front matter. On images **Fit** uses the available space. **100%** shows one source pixel per logical point. Scroll at higher magnification. In **Before**, drag on empty space to draw a box. Select any manual or OCR box, drag inside it to move it, or drag one of its four handles to resize it. Use **Delete** on the active row or press **Delete** or **Backspace** to remove that box. For a multiword OCR match, the checkbox controls the whole finding. Editing one box leaves its neighbors in place. Check the entire value again in **After**.
-5. Choose **Confirm & next** for each file. A file with nothing selected produces no copy. Changing a decision requires a fresh confirmation. Check the batch totals before choosing **Apply to batch**. This creates copies for all confirmed files with selections.
+5. Choose **Confirm & next** for each image, Markdown file and PDF page, including pages without suggestions. A file with nothing selected produces no copy. Changing a decision requires a fresh confirmation. Check the batch totals before choosing **Apply to batch**. This creates copies for all confirmed files with selections.
 6. Reopen each saved copy and inspect it before sharing. A successful export confirms file creation. Recognition can miss content or select the wrong words, including when there are no matches. Check filenames and linked files too.
 
-A copy uses the original stem followed by ` - Redacted` and a collision-safe suffix if needed. Current Shelf replaces the matching shelf reference. The original stays on disk. After a cancelled scan, review completed files and use **Scan remaining files** to continue. **Rescan this file** applies only to the affected input. Cancellation retains already published copies. Retry skips those copies and uses the original settings snapshot. A changed input requires a new scan and review. For a replaced file with a different identity, add the replacement again.
+A copy uses the original stem followed by ` - Redacted` and a collision-safe suffix if needed. Current Shelf replaces the matching shelf reference. The original stays on disk. After a cancelled scan, review completed pages and files and use **Scan remaining files** to continue. **Rescan this file** applies only to the affected input. Cancellation retains already published copies. Retry skips those copies and uses the original settings snapshot. A changed input requires a new scan and review. For a replaced file with a different identity, add the replacement again.
+
+## Review a multipage PDF
+
+Choose a PDF directly from the shelf. **File** moves between input files. **Page** moves within the active PDF. You can start checking the first page while later pages are scanning. If the preview arrives first, wait for the findings pane before editing. A waiting page has no review result yet. Moving between pages keeps the zoom, scroll position, selection and confirmation for each page.
+
+![Smart Redaction on macOS with page and file navigation and one accepted email](images/smart-redaction-pdf.png)
+
+ReadyDrop uses text with reliable word positions on text pages. Scans, mixed image and text pages and unreliable character maps use local OCR of the visible page. Install the relevant languages before scanning. Check handwriting, vertical text, mixed scripts and text near page boundaries manually. A page with no suggestions can still contain private information.
+
+**Apply to batch** makes one new image-only PDF per reviewed PDF with at least one selected region. Check **Files ready** for the output count. Every page is rendered at 180 dpi, including unchanged pages. Rotation and the visible crop are baked into the image. Coordinates start at the top left of that image. Selected regions become opaque black pixels. Compare **After** and the saved document at high zoom. Fine print, colors and vector edges can differ from the original.
+
+The new document loses searchable text, interactive links, editing structure and accessibility tags. It contains only the visible page images. Original objects, attachments, scripts, metadata and hidden notes are discarded. Text visible outside the selected regions can still be read or recognized by OCR. A failed document produces no partial PDF. Resume a cancelled scan to process just the remaining pages. Cancelling an export keeps previously completed files. Retry rebuilds the unfinished PDF in full.
+
+Encrypted, malformed, signed and interactive form PDFs cannot be processed. Visible annotations are rejected, except plain links with no border or appearance. Hidden and NoView annotations are omitted. Nonstandard page units are unsupported. Limits include 1,000 pages, 128 MiB per input or output, 12 million pixels per rendered page and 8,192 pixels per edge. Oversize documents fail without lowering export resolution. Fit previews can use a smaller thumbnail. Zoom loads full resolution for the active page.
 
 ## What the scan looks for
 
@@ -28,7 +42,7 @@ A copy uses the original stem followed by ` - Redacted` and a collision-safe suf
 | Passwords | Assigned values after password, passwd, Passwort or the Persian password label, with a colon or equals sign. Complex escaping or multiline secrets need manual review. |
 | Exact phrase | Literal, non-overlapping occurrences in source or recognized words. Includes Persian half-spaces. Spelling, digit forms and spacing must match. |
 
-The category scan maps Persian and Arabic-Indic digits back to the original source offsets. OCR can change spacing, spelling or word order. Mixed Persian text remains experimental. There is no automatic name, postal address, face, signature or barcode detector. PDF and DOCX are outside this action. Unattended workflows and folder rules cannot apply redactions.
+The category scan maps Persian and Arabic-Indic digits back to the original source offsets. OCR can change spacing, spelling or word order. Mixed Persian text remains experimental. There is no automatic name, postal address, face, signature or barcode detector. DOCX is outside this action. Unattended workflows and folder rules cannot apply redactions.
 
 ## Output and defaults
 
@@ -36,4 +50,4 @@ The category scan maps Persian and Arabic-Indic digits back to the original sour
 
 - Images use the oriented source pixel grid. OCR matches cover entire intersecting words with a two-pixel margin. Manual boxes use the displayed coordinates mapped back to source pixels. The output is a fresh 8-bit RGBA PNG with opaque black selected pixels. EXIF, thumbnails, text chunks and ICC profiles are omitted. Color-managed images may look different because no profile conversion is performed. Transparent pixels outside marked regions can still contain RGB data. Animated and unsupported color formats are rejected.
 - Markdown uses the source, including headings, tables, code, comments, links and front matter. The default marker is `[REDACTED]`. It may be escaped in labels, encoded in link destinations or quoted in front matter. A plain YAML scalar containing a replacement is quoted as a unit when needed, including inside flow lists. Check complex multiline scalars, tags and anchors manually. Overlapping accepted spans are replaced once. Source outside those spans stays unchanged. Complex nested syntax, malformed input or a selection containing structural delimiters can require manual correction. Check the source and rendered result. Referenced assets are left untouched. No links or images are fetched.
-- Review limits include 2 MiB per Markdown source, 2,048 suggestions per file and a shared 96 MiB preview and text budget. Split large batches when needed. The image decoder limits inputs to 24 megapixels and 16,384 pixels per side.
+- Review limits include 2 MiB per Markdown source, 2,048 suggestions per image, Markdown file or PDF page and a shared 96 MiB preview and text budget. Split large batches when needed. The image decoder limits inputs to 24 megapixels and 16,384 pixels per side.
