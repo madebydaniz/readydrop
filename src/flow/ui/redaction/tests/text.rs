@@ -1,5 +1,6 @@
 use super::*;
 use gpui::{MouseButton, VisualTestContext};
+mod pending;
 
 fn review_text(
     cx: &mut gpui::TestAppContext,

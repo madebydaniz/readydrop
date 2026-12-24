@@ -92,10 +92,32 @@ impl Panel {
         }
         let path = self.sources[source.file].path.clone();
         let stamp = source.stamp.clone();
-        let check = cx.background_spawn(async move { stamp.checked(&path).is_ok() });
+        let mark = (action == TextAction::Mark).then(|| {
+            let token = Uuid::new_v4();
+            self.pending_mark = Some(token);
+            cx.notify();
+            token
+        });
+        #[cfg(test)]
+        let gate = mark.and_then(|_| self.mark_gate.take());
+        let check = cx.background_spawn(async move {
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
+            stamp.checked(&path).is_ok()
+        });
         cx.spawn_in(w, async move |this, cx| {
             let unchanged = check.await;
             let _ = this.update_in(cx, |panel, w, cx| {
+                // Retire only this request, even if its selection has since expired.
+                if let Some(token) = mark {
+                    if panel.pending_mark != Some(token) {
+                        return;
+                    }
+                    panel.pending_mark = None;
+                    cx.notify();
+                }
                 // Native menus can restore focus while the source check is running.
                 if !panel.current_selection(&source, &selection, action, w, cx) {
                     return;

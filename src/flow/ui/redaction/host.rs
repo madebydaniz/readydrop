@@ -80,7 +80,17 @@ impl Panel {
                     }
                     let weak = panel.downgrade();
                     let close = cx.on_window_closed(move |cx, id| {
-                        if id == owner {
+                        if id == host.window_id() {
+                            // A removed window cannot run the stamp callback via update_in.
+                            let _ = weak.update(cx, |v, cx| {
+                                if v.host.is_some_and(|h| h.window_id() == id) {
+                                    v.pending_mark = None;
+                                    v.host = None;
+                                    v._close = None;
+                                    cx.notify();
+                                }
+                            });
+                        } else if id == owner {
                             let _ = weak.update(cx, |v, _| v.progress.cancel.store(true, Relaxed));
                             cx.defer(move |cx| {
                                 let _ = host.update(cx, |_, w, cx| preview::close(w, cx));

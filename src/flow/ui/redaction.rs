@@ -81,6 +81,9 @@ struct Model {
     progress: Arc<Progress>,
     task: Option<gpui::Task<()>>,
     applying: bool,
+    pending_mark: Option<Uuid>,
+    #[cfg(test)]
+    mark_gate: Option<async_channel::Receiver<()>>,
     page: Page,
     active: usize,
     after: bool,
@@ -142,6 +145,9 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
                 progress: Default::default(),
                 task: None,
                 applying: false,
+                pending_mark: None,
+                #[cfg(test)]
+                mark_gate: None,
                 page: Page::Setup,
                 active: 0,
                 after: false,
@@ -242,6 +248,7 @@ impl Panel {
         cx.notify()
     }
     fn reset(&mut self) {
+        self.pending_mark = None;
         self.note = None;
         self.field = None;
         self.cancel_drag();
@@ -274,7 +281,7 @@ impl Panel {
         self.picker.is_none() && (!self.show.save_row(false) || self.folder.is_some())
     }
     fn run(&mut self, apply: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.task.is_some() || !self.ready() {
+        if self.pending_mark.is_some() || self.task.is_some() || !self.ready() {
             return;
         }
         let Some(guard) = crate::updates::work(cx) else {

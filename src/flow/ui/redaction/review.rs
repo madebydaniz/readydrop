@@ -622,6 +622,9 @@ impl Panel {
         view.child(tools).child(area).child(help)
     }
     fn confirm(&mut self, cx: &mut Context<Self>) {
+        if self.pending_mark.is_some() {
+            return;
+        }
         let m = &mut self.model;
         let batch = m.batch.as_mut().unwrap();
         let i = m.active;
@@ -797,8 +800,10 @@ impl Panel {
                     .child(hint(tr(state)))
             })
         }
-        let check = doc.is_some_and(|r| !r.reviewed);
-        let reason = summary.blocked.unwrap_or("red-keep-originals");
+        let checking = self.pending_mark.is_some();
+        let check = !checking && doc.is_some_and(|r| !r.reviewed);
+        let blocked = checking.then_some("flow-scan").or(summary.blocked);
+        let reason = blocked.unwrap_or("red-keep-originals");
         let totals = row()
             .flex_none()
             .child(form::summary(summary.label()))
@@ -845,7 +850,7 @@ impl Panel {
                     "red-batch"
                 },
                 summary.ready,
-                summary.blocked,
+                blocked,
                 cx,
                 |v, w, cx| v.run(true, w, cx),
             ));
