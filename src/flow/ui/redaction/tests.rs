@@ -607,25 +607,7 @@ fn redaction_pdf_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
             let file = &f.output.as_ref().unwrap().0;
             assert_eq!(pdf::raster::count(&std::fs::read(file).unwrap()), Ok(4));
             assert_eq!(std::fs::read(&pdf).unwrap(), source);
-            let shelf = &owner.read(cx).shelf;
-            assert!(shelf.items.iter().any(|i| i.path == excluded));
-            let requests = &cx.global::<RevealRequests>().0;
-            assert_eq!(requests.len(), usize::from(show == Show::Manager));
-            match show {
-                Show::Manager => {
-                    assert_eq!(file.parent(), Some(dir));
-                    assert_eq!(requests.as_slice(), std::slice::from_ref(file));
-                }
-                Show::Current => assert!(shelf.items.iter().any(|i| i.path == *file && i.selected)),
-                Show::New => assert!(
-                    cx.windows()
-                        .into_iter()
-                        .filter_map(|h| h.downcast::<ShelfWindow>())
-                        .filter_map(|h| h.read(cx).ok())
-                        .any(|v| v.history_id != owner.read(cx).history_id
-                            && v.shelf.items.iter().any(|i| i.path == *file && i.selected))
-                ),
-            }
+            assert_delivery(cx, &owner, show, dir, &excluded, file);
         });
     }
 }
@@ -771,4 +753,152 @@ fn redaction_pdf_background_page_keeps_active_view_and_decisions(cx: &mut gpui::
     });
     assert_eq!(w.debug_bounds("red-batch").unwrap(), footer);
     assert_eq!(w.debug_bounds("red-preview-area").unwrap(), area);
+}
+
+fn assert_delivery(
+    cx: &App,
+    owner: &gpui::Entity<ShelfWindow>,
+    show: Show,
+    dir: &std::path::Path,
+    excluded: &std::path::Path,
+    file: &PathBuf,
+) {
+    use crate::shelf::window::RevealRequests;
+    let shelf = &owner.read(cx).shelf;
+    assert!(shelf.items.iter().any(|i| i.path == excluded));
+    let requests = &cx.global::<RevealRequests>().0;
+    assert_eq!(requests.len(), usize::from(show == Show::Manager));
+    match show {
+        Show::Manager => {
+            assert_eq!(file.parent(), Some(dir));
+            assert_eq!(requests.as_slice(), std::slice::from_ref(file));
+        }
+        Show::Current => assert!(shelf.items.iter().any(|i| i.path == *file && i.selected)),
+        Show::New => assert!(
+            cx.windows()
+                .into_iter()
+                .filter_map(|h| h.downcast::<ShelfWindow>())
+                .filter_map(|h| h.read(cx).ok())
+                .any(|v| v.history_id != owner.read(cx).history_id
+                    && v.shelf.items.iter().any(|i| i.path == *file && i.selected))
+        ),
+    }
+}
+
+#[gpui::test]
+fn redaction_docx_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
+    use crate::shelf::window::RevealRequests;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let input = dir.join("Letter.docx");
+    let source = include_bytes!("../../../../tests/redaction/Letter.docx");
+    let excluded = dir.join("Other.docx");
+    std::fs::write(&input, source).unwrap();
+    std::fs::write(&excluded, b"broken").unwrap();
+    cx.update(|cx| {
+        install(cx, dir.join("flows.json"));
+        cx.set_global(RevealRequests::default());
+        cx.set_global(crate::content::Store::new(dir));
+    });
+    for show in [Show::Current, Show::New, Show::Manager] {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|w, cx| {
+            owner.update(cx, |v, cx| {
+                v.shelf.add(&[input.clone(), excluded.clone()]);
+                v.shelf.items[0].selected = true;
+                v.perform(crate::ShelfAction::Redact, w, cx)
+            })
+        });
+        w.run_until_parked();
+        let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+        form::click(w, "bulk-clear");
+        form::click(w, "red-email");
+        w.update(|_, cx| {
+            cx.global_mut::<Store>()
+                .update(|l| {
+                    l.privacy.enabled = [false; 7];
+                    l.privacy.marker = "[MASK]".into()
+                })
+                .unwrap();
+            panel.update(cx, |p, cx| {
+                assert!(p.has_word && !p.has_pdf && p.sources.len() == 1);
+                p.show = show;
+                if show == Show::Manager {
+                    p.folder = Some(dir.to_owned());
+                }
+                cx.notify()
+            });
+        });
+        w.run_until_parked();
+        form::click(w, "red-scan");
+        let host = panel.read_with(w, |p, _| p.host.unwrap());
+        let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+        w.run_until_parked();
+        assert!(w.debug_bounds("red-word-add").is_some());
+        assert!(w.debug_bounds("red-page-next").is_none());
+        assert!(w.debug_bounds("red-confirm-page").is_none());
+        let text = panel.read_with(w, |p, _| p.locations[0].text.clone().unwrap());
+        form::click(w, "match-0");
+        text.read_with(w, |t, _| {
+            let (s, _, range) = t.source_state();
+            assert_eq!(&s[range.unwrap()], "team@example.org");
+        });
+        form::click(w, "bulk-clear");
+        assert_eq!(
+            panel.read_with(w, |v, _| v.document().unwrap().selected()),
+            0
+        );
+        form::click(w, "red-confirm");
+        for (phrase, retained, reviewed, selected) in [
+            ("absent", "absent", true, 0),
+            ("team@example.org", "", true, 0),
+            ("Approval", "", false, 1),
+        ] {
+            panel.update(w, |v, cx| {
+                v.query = phrase.to_owned().into();
+                cx.notify()
+            });
+            form::click(w, "red-find");
+            panel.read_with(w, |v, _| {
+                let d = v.document().unwrap();
+                assert_eq!(
+                    (&*v.query, d.reviewed, d.selected()),
+                    (retained, reviewed, selected)
+                );
+                assert!(!d.hits[0].selected);
+            });
+        }
+        let area = w.debug_bounds("source-row-0").unwrap();
+        let pos = |x| area.origin + gpui::point(px(x), px(9.));
+        w.simulate_mouse_down(pos(1.), gpui::MouseButton::Left, Default::default());
+        w.simulate_mouse_move(pos(38.), gpui::MouseButton::Left, Default::default());
+        w.simulate_mouse_up(pos(38.), gpui::MouseButton::Left, Default::default());
+        w.run_until_parked();
+        form::click(w, "red-word-mark");
+        assert_eq!(
+            panel.read_with(w, |v, _| v.document().unwrap().selected()),
+            2
+        );
+        form::click(w, "bulk-select");
+        form::click(w, "red-after");
+        w.update(|_, cx| {
+            cx.global_mut::<Store>()
+                .update(|l| l.privacy = Default::default())
+                .unwrap()
+        });
+        text.read_with(w, |t, _| {
+            let s = t.source_state().0;
+            assert!(s.contains("To   [MASK]") && s.contains("[MASK] code 731"));
+        });
+        form::click(w, "red-confirm");
+        form::click(w, "red-batch");
+        w.update(|_, cx| {
+            let f = &panel.read(cx).batch.as_ref().unwrap().files[0];
+            assert_eq!(f.error, None);
+            let file = &f.output.as_ref().unwrap().0;
+            assert_eq!(file.extension().unwrap(), "docx");
+            assert_eq!(std::fs::read(&input).unwrap(), source);
+            assert_delivery(cx, &owner, show, dir, &excluded, file);
+        });
+    }
 }

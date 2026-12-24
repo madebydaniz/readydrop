@@ -68,6 +68,7 @@ impl std::ops::DerefMut for FileView {
 
 struct Model {
     has_pdf: bool,
+    has_word: bool,
     sources: Vec<Source>,
     shelf: Defaults,
     overrides: Option<redact::Flags>,
@@ -119,6 +120,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
     if sources.is_empty() {
         return;
     }
+    let has_word = sources.iter().any(|s| redact::word_file(&s.path));
     let shelf = view.media.clone();
     let Some(owner) = w.window_handle().downcast::<ShelfWindow>() else {
         return;
@@ -127,6 +129,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
         let panel = Panel::new(
             Model {
                 has_pdf,
+                has_word,
                 sources,
                 shelf,
                 overrides: None,
@@ -218,7 +221,10 @@ fn preview_frame(event: ScanEvent<(image::RgbaImage, [u32; 2])>) -> ScanEvent<Re
 
 impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
-        gpui::size(px(408.), px(if self.has_pdf { 604. } else { 526. }))
+        gpui::size(
+            px(408.),
+            px(526. + if self.has_pdf { 78. } else { 0. } + if self.has_word { 108. } else { 0. }),
+        )
     }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.task.is_some() {
@@ -398,7 +404,13 @@ impl Panel {
         if let Some(i) = only {
             batch.files[i].error = None;
         }
-        let models = if batch.preferences.enabled.contains(&true) || !batch.query.trim().is_empty()
+        let needs_ocr = batch.files.iter().any(|f| {
+            f.pending()
+                && !redact::word_file(&f.source.path)
+                && !redact::markdown_file(&f.source.path)
+        });
+        let models = if needs_ocr
+            && (batch.preferences.enabled.contains(&true) || !batch.query.trim().is_empty())
         {
             cx.try_global::<ocr::models::Manager>()
                 .map(|m| m.acquire([batch.settings.languages]))
@@ -523,6 +535,7 @@ impl Panel {
         form::stack()
             .child(hint(tr("red-review-note")))
             .when(self.has_pdf, |s| s.child(hint(tr("red-pdf-policy"))))
+            .when(self.has_word, |s| s.child(hint(tr("red-word-policy"))))
             .child(form::checklist(
                 "red-bulk",
                 CATEGORIES,
@@ -609,6 +622,8 @@ impl Panel {
                     )))
                     .child(hint(tr(if file.pdf {
                         "red-pdf-policy"
+                    } else if review.word.is_some() {
+                        "red-word-policy"
                     } else if review.picture.is_some() {
                         "red-policy"
                     } else {
@@ -671,14 +686,21 @@ impl Render for Panel {
                     self.progress.file.load(Relaxed),
                     self.sources.len()
                 )))
-                .when(self.has_pdf && self.progress.pages.load(Relaxed) > 0, |r| {
-                    r.child(small(format!(
-                        "{} {} / {}",
-                        tr("red-page"),
-                        self.progress.page.load(Relaxed),
-                        self.progress.pages.load(Relaxed)
-                    )))
-                })
+                .when(
+                    self.sources
+                        .get(self.progress.file.load(Relaxed).wrapping_sub(1))
+                        .is_some_and(|s| !redact::word_file(&s.path))
+                        && self.has_pdf
+                        && self.progress.pages.load(Relaxed) > 0,
+                    |r| {
+                        r.child(small(format!(
+                            "{} {} / {}",
+                            tr("red-page"),
+                            self.progress.page.load(Relaxed),
+                            self.progress.pages.load(Relaxed)
+                        )))
+                    },
+                )
                 .child(action("flow-cancel", false, cx, Self::back))
                 .into_any_element();
         }

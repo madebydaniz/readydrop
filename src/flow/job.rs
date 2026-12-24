@@ -9,7 +9,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 mod delivery;
-pub(super) use delivery::{publish_new, write_staged};
+pub(super) use delivery::{publish_new, write_checked, write_staged};
 
 const WRITE: &str = "flow-write";
 pub(super) const STOP: &str = "flow-stopped";

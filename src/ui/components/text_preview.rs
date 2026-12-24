@@ -15,6 +15,7 @@ pub(crate) struct TextPreview {
     viewport: Option<gpui::ScrollHandle>,
     mark: Option<Range<usize>>,
     lines: Vec<usize>,
+    sections: Option<(&'static str, Vec<(usize, String)>)>,
 }
 
 impl TextPreview {
@@ -30,6 +31,7 @@ impl TextPreview {
             viewport: None,
             mark: None,
             lines: vec![],
+            sections: None,
         })
     }
     fn pages(text: &str) -> Vec<usize> {
@@ -86,10 +88,17 @@ impl TextPreview {
                 .unwrap()
                 .scroll_to_top_of_item(line.saturating_sub(1));
         }
+        if reveal {
+            self.anchor = 0;
+            self.caret = 0;
+        }
         self.mark = mark;
         cx.notify();
     }
-    fn selection(&self) -> Range<usize> {
+    pub(crate) fn annotate(&mut self, labels: Vec<(usize, String)>, unit: &'static str) {
+        self.sections = Some((unit, labels));
+    }
+    pub(crate) fn selection(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
     pub(crate) fn copy(&self, all: bool, cx: &mut gpui::App) {
@@ -157,7 +166,10 @@ impl Render for TextPreview {
                                 v.turn(false, cx)
                             }))
                         })
-                        .child(format!("{} / {}", self.page + 1, pages))
+                        .when_some(self.sections.as_ref(), |r, (unit, _)| {
+                            r.child(form::small(crate::i18n::tr(unit)))
+                        })
+                        .child(form::ltr(format!("{} / {}", self.page + 1, pages)))
                         .when(self.page + 1 < pages, |r| {
                             r.child(form::action("ocr-next", false, cx, |v, _, cx| {
                                 v.turn(true, cx)
@@ -243,6 +255,41 @@ fn source_rows(text: &str, start: usize, end: usize) -> impl Iterator<Item = Ran
 }
 
 impl TextPreview {
+    fn selectable(span: gpui::Div, piece: &str, at: usize, cx: &Context<Self>) -> gpui::Div {
+        let styled = StyledText::new(piece.to_owned());
+        let layout = styled.layout().clone();
+        let len = piece.len();
+        let hit = move |pos| {
+            at + layout
+                .index_for_position(pos)
+                .unwrap_or_else(|i| i)
+                .min(len)
+        };
+        let down = hit.clone();
+        span.debug_selector(move || format!("source-row-{at}"))
+            .cursor_text()
+            .child(styled)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, e: &gpui::MouseDownEvent, w, cx| {
+                    w.focus(&v.focus, cx);
+                    v.caret = v.text.floor_char_boundary(down(e.position));
+                    if !e.modifiers.shift {
+                        v.anchor = v.caret;
+                    }
+                    cx.stop_propagation();
+                    cx.notify()
+                }),
+            )
+            .on_mouse_move(cx.listener(move |v, e: &gpui::MouseMoveEvent, w, cx| {
+                if e.dragging() && v.focus.is_focused(w) {
+                    v.caret = v.text.floor_char_boundary(hit(e.position));
+                    cx.stop_propagation();
+                    cx.notify()
+                }
+            }))
+    }
+
     fn source_page(
         &self,
         start: usize,
@@ -262,41 +309,67 @@ impl TextPreview {
                 let b = r.end.min(at + part.len());
                 (a < b).then(|| a - at..b - at)
             });
-            // Native text shaping can reorder mixed-direction glyph runs. Paint
-            // the marked span separately so its background follows the value.
-            let line = div().min_w_0().flex_1();
-            let line = if let Some(range) = mark {
-                let rtl = unicode_bidi::BidiInfo::new(part, None)
+            let document = self.sections.is_some();
+            let selected = self.selection();
+            let a = selected.start.max(at);
+            let b = selected.end.min(at + part.len());
+            let (mark, color) = if document && a < b {
+                (Some(a - at..b - at), 0x398af35a)
+            } else {
+                (mark, if palette.dark { 0xe4ab375e } else { 0xffcd537c })
+            };
+            // Isolate each highlighted span so reordered bidi glyphs cannot extend
+            // the highlight into adjacent text. Keep hit testing in source bytes.
+            let rtl = (document || mark.is_some())
+                && unicode_bidi::BidiInfo::new(part, None)
                     .paragraphs
                     .first()
                     .is_some_and(|p| p.level.is_rtl());
-                let mut line = line.flex().flex_wrap().when(rtl, |l| l.flex_row_reverse());
-                for (piece, marked) in [
-                    (&part[..range.start], false),
-                    (&part[range.clone()], true),
-                    (&part[range.end..], false),
+            let mut line = div().min_w_0().flex_1();
+            if let Some(range) = mark {
+                line = line.flex().flex_wrap().when(rtl, |l| l.flex_row_reverse());
+                for (bytes, marked) in [
+                    (0..range.start, false),
+                    (range.clone(), true),
+                    (range.end..part.len(), false),
                 ] {
-                    if !piece.is_empty() {
-                        line = line.child(
-                            div()
-                                .max_w_full()
-                                .min_w_0()
-                                .when(marked, |span| {
-                                    span.bg(rgba(if palette.dark {
-                                        0xe4ab375e
-                                    } else {
-                                        0xffcd537c
-                                    }))
-                                    .rounded(px(3.))
-                                })
-                                .child(isolate(piece)),
-                        )
+                    if !bytes.is_empty() {
+                        let piece = &part[bytes.clone()];
+                        let span = div()
+                            .max_w_full()
+                            .min_w_0()
+                            .when(marked, |s| s.bg(rgba(color)).rounded(px(3.)));
+                        line = line.child(if document {
+                            Self::selectable(span, piece, at + bytes.start, cx)
+                        } else {
+                            span.child(isolate(piece))
+                        });
                     }
                 }
-                line
+            } else if document {
+                line = Self::selectable(line.w_full().when(rtl, |s| s.text_right()), part, at, cx);
             } else {
-                line.child(part.to_owned())
-            };
+                line = line.child(part.to_owned());
+            }
+            if let Some((_, labels)) = &self.sections {
+                let label = labels
+                    .partition_point(|(n, _)| *n < number)
+                    .checked_sub(1)
+                    .and_then(|i| labels.get(i));
+                let title = label.filter(|(n, _)| at == start || self.lines[*n] == at);
+                return div()
+                    .w_full()
+                    .flex_none()
+                    .min_w_0()
+                    .when_some(title, |el, (_, title)| {
+                        el.child(
+                            form::small(title.clone())
+                                .pt(px(6.))
+                                .text_color(rgb(palette.secondary)),
+                        )
+                    })
+                    .child(line);
+            }
             div()
                 .flex()
                 .flex_none()
@@ -340,6 +413,13 @@ impl TextPreview {
                 let view = v.viewport.as_ref().unwrap();
                 let mut next = view.offset();
                 match e.keystroke.key.as_str() {
+                    "c" if v.sections.is_some()
+                        && (e.keystroke.modifiers.platform || e.keystroke.modifiers.control) =>
+                    {
+                        v.copy(false, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     "home" => {
                         v.page = 0;
                         next.y = px(0.);

@@ -482,6 +482,7 @@ impl Render for Tools {
                             cx,
                         ))),
                     ))
+                    .child(form::hint(tr("red-marker-note")))
                     .child(form::hint(tr("red-policy")))
                     .child(form::hint(tr("red-models")))
             }

@@ -20,11 +20,28 @@ pub(super) fn stage(
     )
 }
 pub(in crate::flow) fn write_staged(
-    mut tmp: NamedTempFile,
+    tmp: NamedTempFile,
     data: Vec<u8>,
     kind: Kind,
     permissions: Option<Permissions>,
     error: &'static str,
+) -> Result<(NamedTempFile, Stamp)> {
+    write_checked(tmp, data, permissions, error, |bytes| {
+        Ok(match kind {
+            Kind::Text | Kind::Markdown => {
+                std::str::from_utf8(bytes).is_ok_and(|s| !s.trim().is_empty() && !s.contains('\0'))
+            }
+            _ => inspect(bytes)? == kind,
+        })
+    })
+}
+
+pub(in crate::flow) fn write_checked(
+    mut tmp: NamedTempFile,
+    data: Vec<u8>,
+    permissions: Option<Permissions>,
+    error: &'static str,
+    validate: impl FnOnce(&[u8]) -> Result<bool>,
 ) -> Result<(NamedTempFile, Stamp)> {
     tmp.write_all(&data).map_err(|_| error)?;
     let hash: [u8; 32] = Sha256::digest(&data).into();
@@ -34,13 +51,7 @@ pub(in crate::flow) fn write_staged(
     }
     tmp.as_file().sync_all().map_err(|_| error)?;
     let (stamp, bytes) = Stamp::read(tmp.path(), None)?;
-    let valid = match kind {
-        Kind::Text | Kind::Markdown => {
-            std::str::from_utf8(&bytes).is_ok_and(|s| !s.trim().is_empty() && !s.contains('\0'))
-        }
-        _ => inspect(&bytes)? == kind,
-    };
-    if stamp.hash != hash || !valid {
+    if stamp.hash != hash || !validate(&bytes)? {
         return Err(INVALID);
     }
     Ok((tmp, stamp))

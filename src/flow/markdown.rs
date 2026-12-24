@@ -248,7 +248,7 @@ impl<'a> Package<'a> {
         Ok(links)
     }
 }
-fn xml(text: &str) -> Result<Document<'_>> {
+pub(super) fn xml(text: &str) -> Result<Document<'_>> {
     Document::parse_with_options(
         text,
         roxmltree::ParsingOptions {

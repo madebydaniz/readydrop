@@ -2,23 +2,7 @@ use super::*;
 
 // Keep source bytes outside matches, including CRLF and any BOM. The marker
 // alphabet excludes quotes, tag delimiters, backticks and comment terminators.
-pub(super) fn replace(
-    source: &str,
-    ranges: impl Iterator<Item = Range<usize>>,
-    marker: &str,
-) -> String {
-    let mut ranges: Vec<_> = ranges.collect();
-    ranges.sort_unstable_by_key(|r| r.start);
-    let mut merged: Vec<Range<usize>> = Vec::new();
-    for r in ranges {
-        if let Some(last) = merged.last_mut()
-            && last.end > r.start
-        {
-            last.end = last.end.max(r.end)
-        } else {
-            merged.push(r)
-        }
-    }
+pub(super) fn replace(source: &str, merged: Vec<Range<usize>>, marker: &str) -> String {
     let encoded = marker
         .bytes()
         .map(|b| {
@@ -235,7 +219,8 @@ note: |
             input,
             input
                 .match_indices("qa@example.org")
-                .map(|(i, m)| i..i + m.len()),
+                .map(|(i, m)| i..i + m.len())
+                .collect(),
             "[REDACTED]",
         );
         assert!(!result.contains("qa@example.org"));

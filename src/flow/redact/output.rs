@@ -110,6 +110,8 @@ pub(super) fn save(
             book.raster(pixels, spec.points, p)?;
         }
         (book.finish()?, Kind::Pdf(count), "pdf")
+    } else if let Some(word) = &doc.word {
+        (word.export(&data, doc, marker, p)?, Kind::Docx, "docx")
     } else if let Some(pic) = &doc.picture {
         let mut pixels = pixels::decode(&data)?.pixels.into_rgba8();
         mask(&mut pixels, doc, p)?;
@@ -128,7 +130,14 @@ pub(super) fn save(
     let mut name = path.file_stem().ok_or(INVALID)?.to_owned();
     name.push(format!(" - Redacted.{ext}"));
     let (tmp, _journal) = staged(dir, results).map_err(|_| error)?;
-    let (tmp, _) = job::write_staged(tmp, bytes, kind, None, error)?;
+    let (tmp, _) = if doc.word.is_some() {
+        job::write_checked(tmp, bytes, None, error, |data| {
+            let (_, text) = docx::read(data, p, true)?;
+            Ok(text == doc.after(marker))
+        })?
+    } else {
+        job::write_staged(tmp, bytes, kind, None, error)?
+    };
     let out = job::publish_new(
         tmp,
         &dir.join(name),

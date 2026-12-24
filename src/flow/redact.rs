@@ -4,6 +4,7 @@ use job::{Delivery, Progress};
 use std::{ops::Range, sync::atomic::Ordering::Relaxed};
 
 mod detect;
+mod docx;
 mod markdown;
 mod output;
 #[cfg(test)]
@@ -85,6 +86,7 @@ pub(super) struct Review {
     pub stamp: Stamp,
     pub text: String,
     pub picture: Option<Picture>,
+    pub word: Option<docx::Index>,
     pub hits: Vec<Finding>,
     pub reviewed: bool,
 }
@@ -184,7 +186,13 @@ impl Review {
     ) -> Result<Self> {
         let (stamp, data) = input;
         let mut text = String::new();
-        let picture = if Format::sniff(&data).is_some() {
+        let mut word = None;
+        let picture = if word_file(path) {
+            let (index, source) = docx::read(&data, p, false)?;
+            word = Some(index);
+            text = source;
+            None
+        } else if Format::sniff(&data).is_some() {
             let picture = pixels::decode(&data)?;
             let size = [picture.pixels.width(), picture.pixels.height()];
             let prepared = settings
@@ -222,6 +230,7 @@ impl Review {
             stamp,
             text,
             picture,
+            word,
             hits: vec![],
             reviewed: false,
         })
@@ -254,6 +263,7 @@ impl Review {
         Ok(Self {
             stamp,
             text,
+            word: None,
             picture: Some(Picture {
                 page,
                 size,
@@ -293,7 +303,7 @@ impl Review {
         Ok(())
     }
     pub fn search(&mut self, phrase: &str) -> Result<usize> {
-        if phrase.trim().is_empty() {
+        if phrase.trim().is_empty() || self.word.is_some() && phrase.contains(['\n', '\r', '\t']) {
             return Ok(0);
         }
         let remaining = MAX_FINDINGS - self.hits.len();
@@ -319,6 +329,23 @@ impl Review {
         }
         Ok(added)
     }
+    pub fn mark_selection(&mut self, range: Range<usize>) -> Result<usize> {
+        if self.word.is_none()
+            || self
+                .text
+                .get(range.clone())
+                .is_none_or(|t| t.trim().is_empty() || t.contains(['\n', '\r', '\t']))
+        {
+            return Err("red-word-select");
+        }
+        if self.hits.iter().any(|h| h.range == range) {
+            return Err("red-duplicate");
+        }
+        let id = self.hits.len();
+        self.suggest(CUSTOM, range)?;
+        self.reviewed = false;
+        Ok(id)
+    }
     pub fn manual(&mut self, rect: Rect) -> Result<()> {
         let [w, h] = self.picture.as_ref().ok_or(INVALID)?.size;
         let [x, y, a, b] = rect;
@@ -340,16 +367,42 @@ impl Review {
     pub fn selected(&self) -> usize {
         self.hits.iter().filter(|h| h.selected).count()
     }
-    pub fn after(&self, marker: &str) -> String {
-        markdown::replace(
-            &self.text,
+    fn ranges(&self) -> Vec<Range<usize>> {
+        merged(
             self.hits
                 .iter()
                 .filter(|h| h.selected)
                 .map(|h| h.range.clone()),
-            marker,
         )
     }
+    pub fn after(&self, marker: &str) -> String {
+        if self.word.is_some() {
+            docx::preview(&self.text, self.ranges(), marker)
+        } else {
+            markdown::replace(&self.text, self.ranges(), marker)
+        }
+    }
+}
+
+fn merged(ranges: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
+    let mut ranges: Vec<_> = ranges.collect();
+    ranges.sort_unstable_by_key(|r| r.start);
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for r in ranges {
+        if let Some(last) = merged.last_mut()
+            && last.end > r.start
+        {
+            last.end = last.end.max(r.end)
+        } else {
+            merged.push(r)
+        }
+    }
+    merged
+}
+
+pub(crate) fn word_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("docx") || s.eq_ignore_ascii_case("docm"))
 }
 
 pub(crate) fn markdown_file(path: &Path) -> bool {
@@ -378,6 +431,7 @@ pub(super) struct Batch {
 impl Review {
     fn memory(&self) -> usize {
         self.text.len()
+            + self.word.as_ref().map_or(0, docx::Index::memory)
             + self
                 .hits
                 .iter()
@@ -470,16 +524,16 @@ impl Scan {
             let mut page = next;
             let result = (|| -> Result<()> {
                 let path = &source.path;
-                let md = markdown_file(path);
+                let text_input = markdown_file(path) || word_file(path);
                 let (stamp, data) = {
-                    let _lock = p.acquire(read && !md)?;
+                    let _lock = p.acquire(read && !text_input)?;
                     Stamp::read(path, source.reference.identity().as_ref())
                         .map_err(|e| if previous.is_some() { CHANGED } else { e })?
                 };
                 if previous.is_some_and(|s| s != stamp) {
                     return Err(CHANGED);
                 }
-                let pdf = is_pdf(&data);
+                let pdf = !word_file(path) && is_pdf(&data);
                 let mut input = Some(data);
                 let mut document = if pdf {
                     let _lock = p.acquire(true)?;
@@ -500,7 +554,7 @@ impl Scan {
                     .sqrt()
                     .min(1024.) as u32;
                 while page < count {
-                    let _lock = p.acquire(pdf || read && !md)?;
+                    let _lock = p.acquire(pdf || read && !text_input)?;
                     p.page.store(page + 1, Relaxed);
                     let preview = |image: image::RgbaImage, size| {
                         if image.len() > self.budget {
@@ -520,13 +574,15 @@ impl Scan {
                             path,
                             (stamp.clone(), input.take().ok_or(INVALID)?),
                             settings,
-                            if read && !md { models? } else { None },
+                            if read && !text_input { models? } else { None },
                             p,
                             preview,
                         )?
                     };
                     for (id, r) in detect::find(&doc.text, self.enabled, p)? {
-                        doc.suggest(id, r)?
+                        if doc.word.is_none() || !doc.text[r.clone()].contains(['\n', '\r', '\t']) {
+                            doc.suggest(id, r)?
+                        }
                     }
                     doc.search(&self.query)?;
                     doc.hits.sort_by_key(|h| h.category);

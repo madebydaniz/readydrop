@@ -586,3 +586,5 @@ fn pdf_cancel_during_export_never_publishes_a_prefix() {
     let path = &b.files[0].output.as_ref().unwrap().0;
     assert_eq!(pdf::raster::count(&fs::read(path).unwrap()), Ok(4));
 }
+
+mod docx;

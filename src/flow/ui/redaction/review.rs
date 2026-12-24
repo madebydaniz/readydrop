@@ -45,7 +45,13 @@ impl Panel {
                 image.position = place.position.clone();
                 m.image = Some(image);
             } else if place.text.is_none() {
-                place.text = Some(TextPreview::source(doc.text.clone(), cx));
+                let text = TextPreview::source(doc.text.clone(), cx);
+                if let Some(word) = &doc.word {
+                    text.update(cx, |v, _| {
+                        v.annotate(word.labels(&doc.text), "red-word-section")
+                    });
+                }
+                place.text = Some(text);
             }
         }
         self.resolve_detail(cx);
@@ -209,7 +215,9 @@ impl Panel {
             let last = h.range.end;
             let line = pos.lines.partition_point(|&offset| offset <= first);
             let part = if pos.active == Some(id) { pos.part } else { 0 };
-            let where_ = if let Some(r) = h.boxes.get(part) {
+            let where_ = if let Some(word) = &doc.word {
+                word.location(first)
+            } else if let Some(r) = h.boxes.get(part) {
                 format!("x {} · y {}", r[0], r[1])
             } else {
                 let col = doc.text[pos.lines[line - 1]..first].chars().count() + 1;
@@ -282,18 +290,47 @@ impl Panel {
             })
     }
 
+    fn is_word(&self) -> bool {
+        redact::word_file(&self.sources[self.active].path)
+    }
+    fn findings_title(&self) -> &'static str {
+        if self.is_word() {
+            "red-word-findings"
+        } else if self.batch.as_ref().unwrap().files[self.active].pdf {
+            "red-page-findings"
+        } else {
+            "red-findings"
+        }
+    }
+    fn use_selection(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = &self.locations[self.active].text else {
+            return;
+        };
+        let range = text.read(cx).selection();
+        let m = &mut self.model;
+        let Some(doc) = m
+            .batch
+            .as_mut()
+            .and_then(|b| b.files[m.active].pages[0].as_mut())
+        else {
+            return;
+        };
+        match doc.mark_selection(range) {
+            Ok(id) => {
+                self.note = None;
+                self.locate(id, cx);
+            }
+            Err(note) => self.note = Some(note),
+        }
+        cx.notify()
+    }
+
     fn findings(&self, doc: Option<&Review>, dark: bool, cx: &Context<Self>) -> Div {
-        let panel = form::stack()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .child(row().flex_none().child(form::heading(tr(
-                if self.batch.as_ref().unwrap().files[self.active].pdf {
-                    "red-page-findings"
-                } else {
-                    "red-findings"
-                },
-            ))));
+        let panel = form::stack().size_full().min_w_0().min_h_0().child(
+            row()
+                .flex_none()
+                .child(form::heading(tr(self.findings_title()))),
+        );
         let Some(doc) = doc else {
             return panel.child(
                 form::loading("red-scanning").debug_selector(|| "red-findings-busy".into()),
@@ -317,7 +354,9 @@ impl Panel {
                     row()
                         .flex_none()
                         .child(div().min_w_0().flex_1().child(self.input(
-                            if self.batch.as_ref().unwrap().files[self.active].pdf {
+                            if self.is_word() {
+                                "red-word-add"
+                            } else if self.batch.as_ref().unwrap().files[self.active].pdf {
                                 "red-add-page"
                             } else {
                                 "red-add-file"
@@ -482,7 +521,9 @@ impl Panel {
             .map(Regions::new);
         let image = self.image.as_ref().or(pending.as_ref());
         let picture = image.is_some()
-            || (doc.is_none() && !redact::markdown_file(&self.sources[self.active].path));
+            || (doc.is_none()
+                && !self.is_word()
+                && !redact::markdown_file(&self.sources[self.active].path));
         let mut tools = row()
             .justify_between()
             .flex_none()
@@ -510,7 +551,14 @@ impl Panel {
                 },
             ));
         } else {
-            tools = tools.child(small(tr("red-source")));
+            tools = tools.child(
+                small(tr(if self.is_word() {
+                    "red-word-title"
+                } else {
+                    "red-source"
+                }))
+                .truncate(),
+            );
         }
         let area = div()
             .relative()
@@ -535,7 +583,21 @@ impl Panel {
             .flex_none()
             .h(px(22.))
             .when(doc.is_none(), |s| s.opacity(0.));
-        let help = if !picture || self.after || image.is_some_and(Regions::needs_detail) {
+        let help = if self.is_word() {
+            help.when(!self.after, |h| {
+                h.child(action("red-word-mark", false, cx, Self::use_selection))
+            })
+            .child(form::help(
+                "red-word-summary",
+                "red-word-details",
+                self.help_open,
+                dark,
+                cx.listener(|v, _, _, cx| {
+                    v.help_open = !v.help_open;
+                    cx.notify()
+                }),
+            ))
+        } else if !picture || self.after || image.is_some_and(Regions::needs_detail) {
             let key = if !picture {
                 "red-assets"
             } else if image.is_some_and(Regions::needs_detail) {
@@ -730,14 +792,8 @@ impl Panel {
             main = main.child(if available {
                 pane.child(self.findings(doc, dark, cx))
             } else {
-                pane.child(small(tr(
-                    if self.batch.as_ref().unwrap().files[self.active].pdf {
-                        "red-page-findings"
-                    } else {
-                        "red-findings"
-                    },
-                )))
-                .child(hint(tr(state)))
+                pane.child(small(tr(self.findings_title())))
+                    .child(hint(tr(state)))
             })
         }
         let check = doc.is_some_and(|r| !r.reviewed);
