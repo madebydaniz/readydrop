@@ -22,7 +22,7 @@ impl RenderOnce for ControlGroup {
 const INSET: f32 = 12.;
 const ROW_GAP: f32 = 6.;
 const FIELD_HEIGHT: f32 = 40.;
-const LINE_HEIGHT: f32 = 18.;
+pub(crate) const LINE_HEIGHT: f32 = 18.;
 const SECTION_GAP: f32 = 10.;
 const HEADER_HEIGHT: f32 = 36.;
 

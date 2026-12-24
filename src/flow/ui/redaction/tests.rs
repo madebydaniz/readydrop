@@ -326,9 +326,8 @@ fn edit_individual_ocr_boxes_and_manual_regions(cx: &mut gpui::TestAppContext) {
 fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let files = ["a.png", "b.png"].map(|name| dir.path().join(name));
-    for path in &files {
-        image::RgbaImage::new(300, 200).save(path).unwrap();
-    }
+    image::RgbaImage::new(300, 200).save(&files[0]).unwrap();
+    image::RgbaImage::new(200, 300).save(&files[1]).unwrap();
     cx.update(|cx| install(cx, dir.path().join("flows.json")));
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
     w.update(|w, cx| {
@@ -369,8 +368,14 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     let host = panel.read_with(w, |v, _| v.host.unwrap());
     let w = &mut gpui::VisualTestContext::from_window(*host, cx);
     w.run_until_parked();
-    assert!(w.debug_bounds("region-pending").is_some());
+    w.update(|win, cx| win.simulate_next_frame(cx));
+    w.run_until_parked();
+    let first = w.debug_bounds("region-pending").unwrap();
     assert!(w.debug_bounds("region-editor").is_none());
+    form::click(w, "@200%");
+    form::click(w, "video-after");
+    assert_eq!(first, w.debug_bounds("region-pending").unwrap());
+    panel.read_with(w, |v, _| assert!(!v.after));
     w.update(|w, cx| {
         panel.update(cx, |v, cx| {
             v.scanned(0, pages.remove(0), w, cx);
@@ -378,6 +383,7 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
         })
     });
     w.run_until_parked();
+    assert_eq!(first, w.debug_bounds("region-editor").unwrap());
     form::click(w, "@100%");
     let origin = w.debug_bounds("region-editor").unwrap().origin;
     w.simulate_mouse_down(
@@ -397,7 +403,8 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     );
     w.run_until_parked();
     form::click(w, "red-next");
-    assert!(w.debug_bounds("region-pending").is_some());
+    let last = w.debug_bounds("region-pending").unwrap();
+    assert!(last.size.height > last.size.width);
     assert!(w.debug_bounds("region-editor").is_none());
     form::click(w, "red-prev");
     w.update(|w, cx| {
@@ -413,6 +420,7 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
         })
     });
     form::click(w, "red-next");
+    assert_eq!(last, w.debug_bounds("region-editor").unwrap());
     panel.read_with(w, |v, _| assert_eq!(v.document().unwrap().selected(), 0));
     form::click(w, "red-prev");
     panel.read_with(w, |v, _| {

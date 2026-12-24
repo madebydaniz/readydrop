@@ -116,23 +116,19 @@ impl Position {
 #[derive(Default)]
 pub(crate) struct Viewport(Rc<Cell<[f32; 2]>>);
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Mode {
+    Pending,
+    Before,
+    After,
+}
+
 pub(crate) struct RegionPreview {
     frame: Arc<RenderImage>,
     size: Point,
     full_resolution: bool,
 }
 impl RegionPreview {
-    pub fn still(&self) -> impl IntoElement + use<> {
-        div()
-            .debug_selector(|| "region-pending".into())
-            .size_full()
-            .child(
-                img(ImageSource::Render(self.frame.clone()))
-                    .size_full()
-                    .object_fit(gpui::ObjectFit::Contain),
-            )
-    }
-
     pub fn new(preview: image::RgbaImage, size: Point) -> Self {
         Self {
             full_resolution: preview.dimensions() == (size[0], size[1]),
@@ -178,7 +174,7 @@ impl Regions {
     pub fn view<F: Fn(Edit, &mut gpui::Window, &mut App) -> Option<RegionId> + 'static>(
         &self,
         regions: Vec<(Rect, RegionId)>,
-        after: bool,
+        mode: Mode,
         selected: Option<RegionId>,
         viewport: &Viewport,
         change: F,
@@ -215,9 +211,14 @@ impl Regions {
         let draw = point.clone();
         let start = self.drag.clone();
         let drag = start.clone();
+        let id = if mode == Mode::Pending {
+            "region-pending"
+        } else {
+            "region-editor"
+        };
         let mut area = div()
-            .id("region-editor")
-            .debug_selector(|| "region-editor".into())
+            .id(id)
+            .debug_selector(move || id.into())
             .relative()
             .flex_none()
             .w(px(width))
@@ -239,7 +240,7 @@ impl Regions {
                 .top(px(*y as f32 * scale))
                 .w(px((r - x) as f32 * scale))
                 .h(px((d - y) as f32 * scale));
-            area = area.child(if after {
+            area = area.child(if mode == Mode::After {
                 overlay.bg(rgb(0))
             } else {
                 overlay
@@ -249,7 +250,9 @@ impl Regions {
                     .bg(rgba(0xffb32c26))
             });
         }
-        if !after && let Some((rect, _)) = regions.iter().find(|(_, id)| Some(*id) == selected) {
+        if mode == Mode::Before
+            && let Some((rect, _)) = regions.iter().find(|(_, id)| Some(*id) == selected)
+        {
             for [x, y] in corners(*rect) {
                 area = area.child(
                     div()
@@ -269,7 +272,7 @@ impl Regions {
         let finish = drag.clone();
         let area = area
             .on_mouse_down(MouseButton::Left, move |e, w, cx| {
-                if after {
+                if mode != Mode::Before {
                     return;
                 }
                 cx.stop_propagation();
@@ -281,7 +284,7 @@ impl Regions {
             })
             .on_mouse_up(MouseButton::Left, move |_, _, _| finish.set(None))
             .on_mouse_move(move |e: &MouseMoveEvent, w, cx| {
-                if !e.dragging() || after {
+                if !e.dragging() || mode != Mode::Before {
                     drag.set(None);
                     return;
                 }
@@ -326,7 +329,7 @@ impl Regions {
                     .track_scroll(&pos.scroll)
                     .when(width < vw, |el| el.justify_center())
                     .when(height < vh, |el| el.items_center())
-                    .child(area),
+                    .when(vw > 0. && vh > 0., |el| el.child(area)),
             )
     }
 }

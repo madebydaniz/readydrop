@@ -2,7 +2,7 @@ use super::*;
 use crate::i18n::counted;
 use crate::ui::components::{
     finding::FindingRow,
-    region::{Edit, RegionId},
+    region::{Edit, Mode, RegionId},
     text_preview::{isolate, line_starts},
 };
 
@@ -389,12 +389,17 @@ impl Panel {
         Some((id, part))
     }
 
-    fn region(&self, img: &Regions, doc: &Review, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn region(
+        &self,
+        img: &Regions,
+        doc: Option<&Review>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let i = self.active;
         let weak = cx.weak_entity();
         let regions = doc
-            .hits
-            .iter()
+            .into_iter()
+            .flat_map(|d| &d.hits)
             .enumerate()
             .filter(|(_, h)| h.selected)
             .flat_map(|(id, h)| {
@@ -408,7 +413,11 @@ impl Panel {
         let active = pos.active.map(|id| (id, pos.part));
         img.view(
             regions,
-            self.after,
+            match doc {
+                None => Mode::Pending,
+                Some(_) if self.after => Mode::After,
+                Some(_) => Mode::Before,
+            },
             active,
             &self.viewport,
             move |edit, w, cx| {
@@ -424,30 +433,45 @@ impl Panel {
         )
     }
 
-    fn preview_body(&self, doc: &Review, cx: &Context<Self>) -> Div {
+    fn preview_body(&self, doc: Option<&Review>, cx: &Context<Self>) -> Div {
         let mut view = form::stack()
             .size_full()
             .min_w_0()
             .min_h_0()
             .overflow_hidden();
-        let mut tools = row()
-            .flex_none()
-            .child(action("video-before", !self.after, cx, |v, _, cx| {
-                v.show_after(false, cx)
-            }))
-            .child(action("video-after", self.after, cx, |v, _, cx| {
-                v.show_after(true, cx)
-            }));
-        if let Some(img) = &self.image {
+        let tool = |key: &'static str, active: bool| {
+            let style = if active {
+                ButtonStyle::Primary
+            } else {
+                ButtonStyle::Normal
+            };
+            crate::ui::components::button::with_state(key, key, style, doc.is_some().into())
+        };
+        let mut tools = row().flex_none();
+        for (key, after) in [("video-before", false), ("video-after", true)] {
+            tools = tools.child(
+                tool(key, self.after == after)
+                    .on_click(cx.listener(move |v, _, _, cx| v.show_after(after, cx))),
+            );
+        }
+        // Keep the Fit viewport identical while the frame waits for its editable document.
+        let pending = self.locations[self.active]
+            .frame
+            .as_ref()
+            .filter(|_| doc.is_none())
+            .map(Regions::new);
+        if let Some(img) = self.image.as_ref().or(pending.as_ref()) {
             tools = tools.child(div().flex_1());
             for (z, key) in [(0, "red-fit"), (1, "@100%"), (2, "@200%"), (4, "@400%")] {
-                tools = tools.child(action(key, img.position.zoom == z, cx, move |v, _, cx| {
-                    if let Some(img) = &mut v.image {
-                        img.position.zoom = z
-                    }
-                    v.resolve_detail(cx);
-                    v.mark(false, true, cx);
-                }));
+                tools = tools.child(tool(key, img.position.zoom == z).on_click(cx.listener(
+                    move |v, _, _, cx| {
+                        if let Some(img) = &mut v.image {
+                            img.position.zoom = z
+                        }
+                        v.resolve_detail(cx);
+                        v.mark(false, true, cx);
+                    },
+                )));
             }
             view = view
                 .child(tools)
@@ -458,11 +482,13 @@ impl Panel {
                         .overflow_hidden()
                         .child(self.region(img, doc, cx)),
                 )
-                .child(hint(tr(if img.needs_detail() {
-                    "red-detail"
-                } else {
-                    "red-drag"
-                })));
+                .child(div().when(doc.is_none(), |s| s.opacity(0.)).child(hint(tr(
+                    if img.needs_detail() {
+                        "red-detail"
+                    } else {
+                        "red-drag"
+                    },
+                ))));
         } else if let Some(text) = &self.locations[self.active].text {
             view = view
                 .child(tools.child(div().flex_1()).child(small(tr("red-source"))))
@@ -602,6 +628,7 @@ impl Panel {
         }
         let mut info = row()
             .flex_none()
+            .min_h(px(form::LINE_HEIGHT))
             .child(small(tr(state)))
             .when_some(f.error.or(self.note), |r, n| {
                 r.child(label(tr(n)).truncate())
@@ -618,10 +645,10 @@ impl Panel {
                 }))
             });
         let mut main = form::line().gap(px(12.)).min_h_0().flex_1();
-        if let Some(doc) = &f.review
-            && f.output.is_none()
-        {
-            if doc.selected() == 0 && self.note.is_none() {
+        let doc = f.review.as_ref();
+        let waiting = scanning && f.error.is_none() && self.locations[i].frame.is_some();
+        if f.output.is_none() && (doc.is_some() || waiting) {
+            if doc.is_some_and(|d| d.selected() == 0) && self.note.is_none() {
                 info = info.child(label(tr("red-unchanged")).truncate())
             }
             if !compact || !self.compact_list {
@@ -641,32 +668,15 @@ impl Panel {
                         .overflow_hidden()
                         .when(compact, |r| r.flex_1())
                         .when(!compact, |r| r.w(px(334.)))
-                        .child(self.findings(doc, dark, cx)),
+                        .map(|r| match doc {
+                            Some(doc) => r.child(self.findings(doc, dark, cx)),
+                            None => r
+                                .items_center()
+                                .justify_center()
+                                .child(form::loading("red-scanning")),
+                        }),
                 )
             }
-        } else if scanning
-            && f.error.is_none()
-            && f.output.is_none()
-            && let Some(frame) = &self.locations[i].frame
-        {
-            main = main
-                .child(
-                    card()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .child(frame.still()),
-                )
-                .when(!compact, |r| {
-                    r.child(
-                        card()
-                            .w(px(334.))
-                            .h_full()
-                            .items_center()
-                            .justify_center()
-                            .child(form::loading("red-scanning")),
-                    )
-                });
         } else {
             main = main.child(card().flex_1().child(hint(tr(f.error.unwrap_or(state)))))
         }
