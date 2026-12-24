@@ -270,7 +270,17 @@ impl Panel {
             })
     }
 
-    fn findings(&self, doc: &Review, dark: bool, cx: &Context<Self>) -> Div {
+    fn findings(&self, doc: Option<&Review>, dark: bool, cx: &Context<Self>) -> Div {
+        let panel = form::stack()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .child(row().justify_between().child(small(tr("red-findings"))));
+        let Some(doc) = doc else {
+            return panel.child(
+                form::loading("red-scanning").debug_selector(|| "red-findings-busy".into()),
+            );
+        };
         let entity = cx.weak_entity();
         let list = gpui::uniform_list("red-list", doc.hits.len(), move |range, _, cx| {
             entity
@@ -283,11 +293,7 @@ impl Panel {
         .size_full()
         .min_h_0()
         .flex_1();
-        form::stack()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .child(row().justify_between().child(small(tr("red-findings"))))
+        panel
             .when(!self.search_hidden, |s| {
                 s.child(
                     row()
@@ -434,7 +440,7 @@ impl Panel {
     }
 
     fn preview_body(&self, doc: Option<&Review>, cx: &Context<Self>) -> Div {
-        let mut view = form::stack()
+        let view = form::stack()
             .size_full()
             .min_w_0()
             .min_h_0()
@@ -460,10 +466,14 @@ impl Panel {
             .as_ref()
             .filter(|_| doc.is_none())
             .map(Regions::new);
-        if let Some(img) = self.image.as_ref().or(pending.as_ref()) {
+        let image = self.image.as_ref().or(pending.as_ref());
+        let picture = image.is_some()
+            || (doc.is_none() && !redact::markdown_file(&self.sources[self.active].path));
+        if picture {
+            let zoom = image.map_or(0, |img| img.position.zoom);
             tools = tools.child(div().flex_1());
             for (z, key) in [(0, "red-fit"), (1, "@100%"), (2, "@200%"), (4, "@400%")] {
-                tools = tools.child(tool(key, img.position.zoom == z).on_click(cx.listener(
+                tools = tools.child(tool(key, zoom == z).on_click(cx.listener(
                     move |v, _, _, cx| {
                         if let Some(img) = &mut v.image {
                             img.position.zoom = z
@@ -473,35 +483,40 @@ impl Panel {
                     },
                 )));
             }
-            view = view
-                .child(tools)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .child(self.region(img, doc, cx)),
-                )
-                .child(div().when(doc.is_none(), |s| s.opacity(0.)).child(hint(tr(
-                    if img.needs_detail() {
-                        "red-detail"
-                    } else {
-                        "red-drag"
-                    },
-                ))));
-        } else if let Some(text) = &self.locations[self.active].text {
-            view = view
-                .child(tools.child(div().flex_1()).child(small(tr("red-source"))))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .child(text.clone()),
-                )
-                .child(hint(tr("red-assets")))
+        } else {
+            tools = tools.child(div().flex_1()).child(small(tr("red-source")));
         }
-        view
+        let area = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .debug_selector(|| "red-preview-area".into());
+        let area = if let Some(img) = image {
+            area.child(self.region(img, doc, cx))
+        } else if let Some(text) = &self.locations[self.active].text {
+            area.child(text.clone())
+        } else {
+            area.flex()
+                .flex_col()
+                .when(picture, |area| area.child(self.viewport.measure()))
+                .child(
+                    form::loading("red-loading-preview")
+                        .debug_selector(|| "red-preview-busy".into()),
+                )
+        };
+        let help = if !picture {
+            "red-assets"
+        } else if image.is_some_and(Regions::needs_detail) {
+            "red-detail"
+        } else {
+            "red-drag"
+        };
+        view.child(tools).child(area).child(
+            div()
+                .when(doc.is_none(), |s| s.opacity(0.))
+                .child(hint(tr(help))),
+        )
     }
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let m = &mut self.model;
@@ -645,40 +660,37 @@ impl Panel {
                 }))
             });
         let mut main = form::line().gap(px(12.)).min_h_0().flex_1();
-        let doc = f.review.as_ref();
-        let waiting = scanning && f.error.is_none() && self.locations[i].frame.is_some();
-        if f.output.is_none() && (doc.is_some() || waiting) {
-            if doc.is_some_and(|d| d.selected() == 0) && self.note.is_none() {
-                info = info.child(label(tr("red-unchanged")).truncate())
-            }
-            if !compact || !self.compact_list {
-                main = main.child(
-                    card()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .overflow_hidden()
-                        .child(self.preview_body(doc, cx)),
-                )
-            }
-            if !compact || self.compact_list {
-                main = main.child(
-                    card()
-                        .h_full()
-                        .overflow_hidden()
-                        .when(compact, |r| r.flex_1())
-                        .when(!compact, |r| r.w(px(334.)))
-                        .map(|r| match doc {
-                            Some(doc) => r.child(self.findings(doc, dark, cx)),
-                            None => r
-                                .items_center()
-                                .justify_center()
-                                .child(form::loading("red-scanning")),
-                        }),
-                )
-            }
-        } else {
-            main = main.child(card().flex_1().child(hint(tr(f.error.unwrap_or(state)))))
+        let doc = f.review.as_ref().filter(|_| f.output.is_none());
+        let waiting = doc.is_none() && scanning && f.error.is_none() && f.output.is_none();
+        let available = doc.is_some() || waiting;
+        if doc.is_some_and(|d| d.selected() == 0) && self.note.is_none() {
+            info = info.child(label(tr("red-unchanged")).truncate())
+        }
+        if !compact || !self.compact_list {
+            let pane = card()
+                .debug_selector(|| "red-preview-pane".into())
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden();
+            main = main.child(if available {
+                pane.child(self.preview_body(doc, cx))
+            } else {
+                pane.child(hint(tr(f.error.unwrap_or(state))))
+            })
+        }
+        if !compact || self.compact_list {
+            let pane = card()
+                .debug_selector(|| "red-findings-pane".into())
+                .h_full()
+                .overflow_hidden()
+                .when(compact, |r| r.flex_1())
+                .when(!compact, |r| r.w(px(334.)));
+            main = main.child(if available {
+                pane.child(self.findings(doc, dark, cx))
+            } else {
+                pane.child(small(tr("red-findings"))).child(hint(tr(state)))
+            })
         }
         let summary = [
             counted("red-ready-count", ready),
@@ -689,7 +701,7 @@ impl Panel {
         .chain((failed > 0).then(|| counted("red-failed-count", failed)))
         .collect::<Vec<_>>()
         .join("   ·   ");
-        let check = f.output.is_none() && f.review.as_ref().is_some_and(|r| !r.reviewed);
+        let check = doc.is_some_and(|r| !r.reviewed);
         let controls = row()
             .flex_none()
             .child(action(
@@ -706,8 +718,16 @@ impl Panel {
                 )))
             })
             .child(div().flex_1())
-            .when(check, |r| {
-                r.child(action("red-confirm", false, cx, |v, _, cx| v.confirm(cx)))
+            .when(check || waiting, |r| {
+                r.child(
+                    crate::ui::components::button::with_state(
+                        "red-confirm",
+                        "red-confirm",
+                        ButtonStyle::Normal,
+                        check.into(),
+                    )
+                    .on_click(cx.listener(|v, _, _, cx| v.confirm(cx))),
+                )
             })
             .child(form::submit(
                 "red-batch",

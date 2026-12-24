@@ -116,6 +116,26 @@ impl Position {
 #[derive(Default)]
 pub(crate) struct Viewport(Rc<Cell<[f32; 2]>>);
 
+impl Viewport {
+    pub fn measure(&self) -> impl IntoElement + use<> {
+        let viewport = self.0.clone();
+        canvas(
+            move |b, window, _| {
+                let s = [b.size.width.as_f32(), b.size.height.as_f32()];
+                if s[0] > 0. && s[1] > 0. && viewport.replace(s) != s {
+                    // A notification during prepaint can be consumed by this same draw.
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Mode {
     Pending,
@@ -298,27 +318,11 @@ impl Regions {
                     }
                 }
             });
-        let viewport = viewport.0.clone();
         div()
             .relative()
             .size_full()
             .overflow_hidden()
-            .child(
-                canvas(
-                    move |b, window, _| {
-                        let s = [b.size.width.as_f32(), b.size.height.as_f32()];
-                        if s[0] > 0. && s[1] > 0. && viewport.replace(s) != s {
-                            // A notification during prepaint can be consumed by this same draw.
-                            window.request_animation_frame();
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .child(viewport.measure())
             .child(
                 div()
                     .id("region-scroll")

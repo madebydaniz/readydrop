@@ -340,9 +340,15 @@ impl Panel {
     }
     fn scan(&mut self, guard: Arc<crate::updates::Work>, w: &mut Window, cx: &mut Context<Self>) {
         let only = self.rescan.take();
-        let Some(batch) = self.batch.as_ref() else {
+        let Some(batch) = self.batch.as_mut() else {
             return;
         };
+        if batch.files.is_empty() {
+            return;
+        }
+        if let Some(i) = only {
+            batch.files[i].error = None;
+        }
         let models = if batch.preferences.enabled.contains(&true) || !batch.query.trim().is_empty()
         {
             cx.try_global::<ocr::models::Manager>()
@@ -375,18 +381,15 @@ impl Panel {
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
             while let Ok((i, item)) = receive.recv().await {
                 if this
-                    .update_in(cx, |v, w, cx| v.scanned(i, item, w, cx))
+                    .update_in(cx, |v, _, cx| v.scanned(i, item, cx))
                     .is_err()
                 {
                     return;
                 }
             }
             let _guard = work.await;
-            let _ = this.update_in(cx, |v, w, cx| {
+            let _ = this.update_in(cx, |v, _, cx| {
                 v.task = None;
-                if v.page == Page::Setup {
-                    v.begin_review(0, w, cx);
-                }
                 if v.progress.cancel.load(Relaxed) {
                     let model = &mut v.model;
                     if let Some(batch) = &model.batch {
@@ -409,16 +412,13 @@ impl Panel {
                 cx.notify()
             });
         }));
+        if self.page == Page::Setup {
+            self.begin_review(0, w, cx);
+        }
         cx.notify()
     }
 
-    fn scanned(
-        &mut self,
-        i: usize,
-        item: ScanEvent<RegionPreview>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn scanned(&mut self, i: usize, item: ScanEvent<RegionPreview>, cx: &mut Context<Self>) {
         let Some(batch) = self.batch.as_mut() else {
             return;
         };
@@ -428,9 +428,7 @@ impl Panel {
                     frame: Some(frame),
                     ..Default::default()
                 };
-                if self.page == Page::Setup {
-                    self.begin_review(i, w, cx)
-                } else if self.active == i {
+                if self.active == i {
                     cx.notify()
                 }
                 return;
@@ -443,9 +441,7 @@ impl Panel {
                 }
             }
         }
-        if self.page == Page::Setup {
-            self.begin_review(i, w, cx);
-        } else if self.active == i {
+        if self.active == i {
             self.load(i, cx);
         }
         cx.notify()
@@ -597,16 +593,12 @@ impl Render for Panel {
                 }))
                 .into_any_element();
         }
-        if self.task.is_some() && (self.page != Page::Review || self.applying) {
+        if self.applying {
             w.request_animation_frame();
             return base
                 .justify_center()
                 .items_center()
-                .child(form::loading(if self.applying {
-                    "red-applying"
-                } else {
-                    "red-scanning"
-                }))
+                .child(form::loading("red-applying"))
                 .child(small(format!(
                     "{} / {}",
                     self.progress.done.load(Relaxed),

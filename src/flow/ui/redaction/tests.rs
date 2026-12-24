@@ -338,7 +338,7 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     });
     w.run_until_parked();
     let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
-    // Hold the second event until the first page has been edited.
+    // Deliver preview and scan events separately, including one for an inactive page.
     let mut pages = vec![];
     w.update(|w, cx| {
         panel.update(cx, |v, cx| {
@@ -361,13 +361,39 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
             v.batch = Some(batch);
             v.locations.resize_with(2, Location::default);
             v.task = Some(cx.spawn(async |_, _| std::future::pending().await));
-            v.scanned(0, pages.remove(0), w, cx);
+            v.begin_review(0, w, cx);
         })
     });
     w.run_until_parked();
     let host = panel.read_with(w, |v, _| v.host.unwrap());
     let w = &mut gpui::VisualTestContext::from_window(*host, cx);
     w.run_until_parked();
+    let bounds = |w: &mut gpui::VisualTestContext| {
+        [
+            "red-preview-pane",
+            "red-preview-area",
+            "red-findings-pane",
+            "red-fit",
+            "red-batch",
+        ]
+        .map(|id| w.debug_bounds(id).unwrap_or_else(|| panic!("missing {id}")))
+    };
+    let initial = bounds(w);
+    let loaders = |w: &mut gpui::VisualTestContext| {
+        ["red-preview-busy", "red-findings-busy"].map(|id| w.debug_bounds(id).is_some())
+    };
+    assert_eq!(loaders(w), [true, true]);
+    form::click(w, "red-confirm");
+    panel.read_with(w, |v, _| assert_eq!(v.active, 0));
+    form::click(w, "red-next");
+    assert_eq!(bounds(w), initial);
+    assert_eq!(loaders(w), [true, true]);
+    panel.update(w, |v, cx| v.scanned(0, pages.remove(0), cx));
+    w.run_until_parked();
+    assert_eq!(loaders(w), [true, true]);
+    form::click(w, "red-prev");
+    assert_eq!(bounds(w), initial);
+    assert_eq!(loaders(w), [false, true]);
     w.update(|win, cx| win.simulate_next_frame(cx));
     w.run_until_parked();
     let first = w.debug_bounds("region-pending").unwrap();
@@ -376,13 +402,13 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     form::click(w, "video-after");
     assert_eq!(first, w.debug_bounds("region-pending").unwrap());
     panel.read_with(w, |v, _| assert!(!v.after));
-    w.update(|w, cx| {
-        panel.update(cx, |v, cx| {
-            v.scanned(0, pages.remove(0), w, cx);
-            v.scanned(1, pages.remove(0), w, cx);
-        })
+    panel.update(w, |v, cx| {
+        v.scanned(0, pages.remove(0), cx);
+        v.scanned(1, pages.remove(0), cx);
     });
     w.run_until_parked();
+    assert_eq!(bounds(w), initial);
+    assert_eq!(loaders(w), [false, false]);
     assert_eq!(first, w.debug_bounds("region-editor").unwrap());
     form::click(w, "@100%");
     let origin = w.debug_bounds("region-editor").unwrap().origin;
@@ -404,15 +430,17 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     w.run_until_parked();
     form::click(w, "red-next");
     let last = w.debug_bounds("region-pending").unwrap();
+    assert_eq!(bounds(w), initial);
+    assert_eq!(loaders(w), [false, true]);
     assert!(last.size.height > last.size.width);
     assert!(w.debug_bounds("region-editor").is_none());
     form::click(w, "red-prev");
-    w.update(|w, cx| {
+    w.update(|_, cx| {
         panel.update(cx, |v, cx| {
             assert!(v.task.is_some());
             assert_eq!(v.document().unwrap().selected(), 1);
             assert!(v.batch.as_ref().unwrap().files[1].review.is_none());
-            v.scanned(1, pages.remove(0), w, cx);
+            v.scanned(1, pages.remove(0), cx);
             v.task = None;
             assert_eq!(v.active, 0);
             assert_eq!(v.image.as_ref().unwrap().position.zoom, 1);
@@ -421,6 +449,8 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     });
     form::click(w, "red-next");
     assert_eq!(last, w.debug_bounds("region-editor").unwrap());
+    assert_eq!(bounds(w), initial);
+    assert_eq!(loaders(w), [false, false]);
     panel.read_with(w, |v, _| assert_eq!(v.document().unwrap().selected(), 0));
     form::click(w, "red-prev");
     panel.read_with(w, |v, _| {
