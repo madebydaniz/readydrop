@@ -6,6 +6,8 @@
 
 Quit your old version after work finishes. Install the first updater-enabled package for your operating system under the same user account, in the same location and through the same distribution channel. An older copy without an updater cannot fetch its own replacement. Keep a backup of the profile and important original files.
 
+**About** shows the version and build, for example `0.1.0 (203)`. New profiles save a random ten-character ID with uppercase letters and digits. Copy uses exactly what you see. Older test profiles keep their original identity file and use a stable ten-character code derived from it. Keep the file for recovery. Short IDs can collide and must never be used for authentication. The package manifest lists the channel, platform and minimum OS.
+
 ## Check for updates
 
 Open **Settings → General → Updates**. **Check for Updates…** is also available in the app menu on macOS and the shelf action menu on Windows and Linux.

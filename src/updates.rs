@@ -16,9 +16,6 @@ use std::{
 #[derive(Deserialize)]
 pub(crate) struct Release {
     pub build: u32,
-    pub channel: String,
-    pub target: String,
-    pub minimum: String,
     pub notes: String,
     #[cfg(windows)]
     pub feed: String,
@@ -275,10 +272,14 @@ pub(crate) fn install(cx: &mut App) {
         #[cfg(target_os = "linux")]
         restarting: false,
     });
-    if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
-        && std::env::args_os().any(|arg| arg == "--qa-settings")
-    {
-        cx.defer(crate::settings::preferences::open);
+    if option_env!("RD_UPDATER_TEST_PROFILE").is_some() {
+        #[cfg(target_os = "macos")]
+        if std::env::args_os().any(|arg| arg == "--qa-about") {
+            cx.defer(crate::settings::about::open);
+        }
+        if std::env::args_os().any(|arg| arg == "--qa-settings") {
+            cx.defer(crate::settings::preferences::open);
+        }
     }
     if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
         && std::env::args_os().any(|arg| arg == "--qa-update")

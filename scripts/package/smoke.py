@@ -9,7 +9,6 @@ import subprocess as sp
 import sys
 import tempfile
 import time
-import uuid
 
 MAC = sys.platform == 'darwin'
 WIN = os.name == 'nt'
@@ -19,7 +18,7 @@ FILTERS = [
     'resize_current', 'live_video_defaults_drive_preview', 'codecs_and_size',
     'rejects_bigger_copies', 'seed_model_recognizes', 'stop_a_live_child',
     'second_publication_failure_or_cancel', 'removal_survives_restart',
-    'about_uuid_is_reversible', 'empty_startup_seeds_locale_once',
+    'about_copies_the_stored_installation_id', 'empty_startup_seeds_locale_once',
 ]
 
 
@@ -64,8 +63,9 @@ def start(exe, work, env):
                 time.sleep(.1)
             time.sleep(3)
             check(app.poll() is None and identity.exists(), 'First process alive with installation ID')
-            value = uuid.UUID(identity.read_text().strip())
-            check(value.version == 4 and previous in (None, value), 'UUIDv4 stable')
+            value = identity.read_text().strip()
+            check(len(value) == 10 and set(value) <= set('0123456789ABCDEFGHJKMNPQRSTVWXYZ')
+                  and previous in (None, value), 'Ten-character installation ID stable')
             previous = value
             sp.run([exe], cwd=work, env=env, timeout=15, check=True)
             check(app.poll() is None, 'Second process exited, original still alive')

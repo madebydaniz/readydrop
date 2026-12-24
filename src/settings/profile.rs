@@ -29,8 +29,19 @@ pub(crate) struct Profile {
 }
 impl gpui::Global for Profile {}
 
+const ID_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+fn short_id(seed: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(seed.to_ascii_lowercase())[..10]
+        .iter()
+        .map(|&byte| ID_ALPHABET[usize::from(byte & 31)] as char)
+        .collect()
+}
+
 fn valid_id(id: &str) -> bool {
-    (id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    (id.len() == 10 && id.bytes().all(|b| ID_ALPHABET.contains(&b)))
+        || (id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()))
         || (id.len() == 36 && Uuid::parse_str(id).is_ok_and(|v| !v.is_nil()))
 }
 fn identity(dir: &Path, legacy: Option<String>) -> io::Result<String> {
@@ -43,7 +54,7 @@ fn identity(dir: &Path, legacy: Option<String>) -> io::Result<String> {
     }
     let id = legacy
         .filter(|v| valid_id(v))
-        .unwrap_or_else(|| Uuid::new_v4().to_string());
+        .unwrap_or_else(|| short_id(&Uuid::new_v4().to_string()));
     let mut tmp = NamedTempFile::new_in(dir)?;
     writeln!(tmp, "{id}")?;
     tmp.as_file().sync_all()?;
@@ -57,7 +68,14 @@ impl Profile {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Appearance::default()),
             Err(_) => None,
         };
-        let id = identity(dir, legacy).ok();
+        // Keep pre-release profile files intact during upgrades.
+        let id = identity(dir, legacy).ok().map(|value| {
+            if value.len() == 10 {
+                value
+            } else {
+                short_id(&value)
+            }
+        });
         Self {
             dir: dir.into(),
             id,
@@ -159,7 +177,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut p = Profile::open(dir.path(), None);
         let id = p.id.clone().unwrap();
-        assert_eq!(Uuid::parse_str(&id).unwrap().get_version_num(), 4);
+        assert_eq!(id.len(), 10);
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("installation-id"))
+                .unwrap()
+                .trim(),
+            id
+        );
         p.save(Appearance::default()).unwrap();
         fs::write(dir.path().join("history.json"), b"[]").unwrap();
         assert_eq!(
@@ -174,6 +202,9 @@ mod tests {
             "123456789ABC"
         );
         assert_eq!(identity(old.path(), None).unwrap(), "123456789ABC");
+        let code = Profile::open(old.path(), None).id.unwrap();
+        assert_eq!(code.len(), 10);
+        assert_eq!(Profile::open(old.path(), None).id, Some(code));
         fs::write(old.path().join("installation-id"), "invalid").unwrap();
         assert!(identity(old.path(), None).is_err());
         assert!(identity(&old.path().join("missing"), None).is_err());

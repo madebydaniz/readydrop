@@ -33,6 +33,17 @@ pub(super) fn logo() -> Arc<Image> {
     ))
 }
 
+fn version_label(build: Option<u32>) -> String {
+    let build = build.map(|n| n.to_string()).unwrap_or_else(|| {
+        #[cfg(target_os = "macos")]
+        if let Some(number) = crate::macos::bundle::build_number() {
+            return number;
+        }
+        env!("RD_BUILD").into()
+    });
+    format!("{VERSION} ({build})")
+}
+
 pub(super) struct About {
     focus: Option<FocusHandle>,
     logo: Arc<Image>,
@@ -58,23 +69,7 @@ impl About {
     }
 
     fn embedded(id: String, logo: Arc<Image>) -> Self {
-        #[cfg(target_os = "macos")]
-        let build = crate::macos::bundle::build_number()
-            .map(|n| format!("{} · {n}", env!("RD_BUILD")))
-            .unwrap_or_else(|| env!("RD_BUILD").into());
-        #[cfg(not(target_os = "macos"))]
-        let build = env!("RD_BUILD");
-        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-        let id = uuid::Uuid::parse_str(&id)
-            .map(|id| URL_SAFE_NO_PAD.encode(id.as_bytes()))
-            .unwrap_or(id);
-        let version = match crate::updates::release() {
-            Some(r) => format!(
-                "{} ({}) · {} · {} ≥ {}",
-                VERSION, r.build, r.channel, r.target, r.minimum
-            ),
-            None => format!("{} ({build})", VERSION),
-        };
+        let version = version_label(crate::updates::release().map(|r| r.build));
         Self {
             focus: None,
             logo,
@@ -270,7 +265,7 @@ mod tests {
 
     #[gpui::test]
     fn about_copies_only_the_local_id_and_opens_the_project(cx: &mut TestAppContext) {
-        let id = "560B91115023";
+        let id = "T6SB9115Q4";
         let platform = cx.clone();
         let (view, panel) = cx.add_window_view(|window, cx| About::new(id.into(), window, cx));
         panel.simulate_resize(size(px(400.), px(606.)));
@@ -294,9 +289,29 @@ mod tests {
         cx.update(|cx| assert!(cx.windows().is_empty()));
     }
 
+    #[test]
+    fn about_formats_only_the_version_and_build() {
+        assert_eq!(version_label(Some(203)), format!("{VERSION} (203)"));
+    }
+
     #[gpui::test]
-    fn about_uuid_is_reversible_and_copies_the_visible_id(cx: &mut TestAppContext) {
-        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    fn about_copies_the_stored_installation_id(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| crate::settings::profile::install(dir.path(), "de-AT", cx));
+        let stored = std::fs::read_to_string(dir.path().join("installation-id")).unwrap();
+        let about = cx.new(|cx| About::sheet(logo(), cx));
+        about.update(cx, |v, cx| {
+            assert_eq!(v.id, stored.trim());
+            v.copy_id(cx);
+        });
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().unwrap(),
+            stored.trim()
+        );
+    }
+
+    #[gpui::test]
+    fn about_copies_the_visible_code_and_preserves_the_uuid(cx: &mut TestAppContext) {
         let raw = "091e7f53-4228-4463-b022-0639ac2f167f";
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("installation-id");
@@ -307,14 +322,8 @@ mod tests {
             v.copy_id(cx);
             v.id.clone()
         });
-        assert_eq!(shown, "CR5_U0IoRGOwIgY5rC8Wfw");
+        assert_eq!(shown, "5B5M0G06SJ");
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), shown);
-        assert_eq!(
-            uuid::Uuid::from_slice(&URL_SAFE_NO_PAD.decode(&shown).unwrap())
-                .unwrap()
-                .to_string(),
-            raw
-        );
         assert_eq!(std::fs::read_to_string(file).unwrap(), raw);
     }
 }
