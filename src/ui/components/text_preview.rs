@@ -1,4 +1,7 @@
+mod actions;
 use super::form;
+use super::picker::ActionMenu;
+pub(crate) use actions::{Selection, TextAction};
 use gpui::{
     ClipboardItem, Context, Entity, FocusHandle, HighlightStyle, MouseButton, Render, SharedString,
     StyledText, Window, div, prelude::*, rgba,
@@ -12,6 +15,10 @@ pub(crate) struct TextPreview {
     anchor: usize,
     caret: usize,
     focus: FocusHandle,
+    menu: ActionMenu<TextAction>,
+    handler: Option<actions::Handler>,
+    mapped: bool,
+    revision: u64,
     viewport: Option<gpui::ScrollHandle>,
     mark: Option<Range<usize>>,
     lines: Vec<usize>,
@@ -27,7 +34,11 @@ impl TextPreview {
             page: 0,
             anchor: 0,
             caret: 0,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_index(0),
+            menu: ActionMenu::default(),
+            handler: None,
+            mapped: false,
+            revision: 0,
             viewport: None,
             mark: None,
             lines: vec![],
@@ -52,6 +63,7 @@ impl TextPreview {
         let entity = Self::new(text, cx);
         entity.update(cx, |v, _| {
             v.viewport = Some(Default::default());
+            v.mapped = true;
             v.lines = line_starts(&v.text);
         });
         entity
@@ -61,8 +73,13 @@ impl TextPreview {
         text: Option<String>,
         mark: Option<Range<usize>>,
         reveal: bool,
+        mapped: bool,
         cx: &mut Context<Self>,
     ) {
+        if text.is_some() || reveal || self.mapped != mapped {
+            self.invalidate_actions();
+        }
+        self.mapped = mapped;
         if let Some(text) = text {
             self.starts = Self::pages(&text);
             self.lines = line_starts(&text);
@@ -112,6 +129,7 @@ impl TextPreview {
         }
     }
     fn turn(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.invalidate_actions();
         self.page = if forward {
             self.page + 1
         } else {
@@ -142,18 +160,12 @@ impl Render for TextPreview {
                 },
             )),
         );
-        let layout = text.layout().clone();
-        let hit = move |pos| {
-            start
-                + layout
-                    .index_for_position(pos)
-                    .unwrap_or_else(|i| i)
-                    .min(end - start)
-        };
-        let down = hit.clone();
         let pages = self.starts.len() - 1;
         let bounded = self.viewport.is_some();
-        form::stack()
+        let root = form::stack()
+            .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(Self::secondary))
+            .on_key_down(cx.listener(Self::key))
             .when(bounded, |el| {
                 el.size_full().min_h_0().min_w_0().overflow_hidden()
             })
@@ -182,48 +194,11 @@ impl Render for TextPreview {
             })
             .when(!bounded, |el| {
                 el.child(
-                    div()
-                        .id("text-preview")
-                        .track_focus(&self.focus)
-                        .w_full()
-                        .cursor_text()
-                        .child(text)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |v, e: &gpui::MouseDownEvent, w, cx| {
-                                w.focus(&v.focus, cx);
-                                v.caret = v.text.floor_char_boundary(down(e.position));
-                                if !e.modifiers.shift {
-                                    v.anchor = v.caret;
-                                }
-                                cx.stop_propagation();
-                                cx.notify();
-                            }),
-                        )
-                        .on_mouse_move(cx.listener(move |v, e: &gpui::MouseMoveEvent, w, cx| {
-                            if e.dragging() && v.focus.is_focused(w) {
-                                v.caret = v.text.floor_char_boundary(hit(e.position));
-                                cx.stop_propagation();
-                                cx.notify();
-                            }
-                        }))
-                        .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
-                            let k = &e.keystroke;
-                            if k.modifiers.platform || k.modifiers.control {
-                                match k.key.as_str() {
-                                    "a" => {
-                                        v.anchor = 0;
-                                        v.caret = v.text.len();
-                                        cx.notify();
-                                    }
-                                    "c" => v.copy(false, cx),
-                                    _ => return,
-                                }
-                                cx.stop_propagation();
-                            }
-                        })),
+                    Self::selectable(div().w_full(), text, start, end - start, cx)
+                        .id("text-preview"),
                 )
-            })
+            });
+        self.menu.scope(root, window, cx, |v| &mut v.menu)
     }
 }
 pub(crate) fn line_starts(text: &str) -> Vec<usize> {
@@ -255,10 +230,14 @@ fn source_rows(text: &str, start: usize, end: usize) -> impl Iterator<Item = Ran
 }
 
 impl TextPreview {
-    fn selectable(span: gpui::Div, piece: &str, at: usize, cx: &Context<Self>) -> gpui::Div {
-        let styled = StyledText::new(piece.to_owned());
+    fn selectable(
+        span: gpui::Div,
+        styled: StyledText,
+        at: usize,
+        len: usize,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
         let layout = styled.layout().clone();
-        let len = piece.len();
         let hit = move |pos| {
             at + layout
                 .index_for_position(pos)
@@ -273,17 +252,18 @@ impl TextPreview {
                 MouseButton::Left,
                 cx.listener(move |v, e: &gpui::MouseDownEvent, w, cx| {
                     w.focus(&v.focus, cx);
-                    v.caret = v.text.floor_char_boundary(down(e.position));
-                    if !e.modifiers.shift {
-                        v.anchor = v.caret;
-                    }
+                    let caret = v.text.floor_char_boundary(down(e.position));
+                    v.select(if e.modifiers.shift { v.anchor } else { caret }, caret);
                     cx.stop_propagation();
                     cx.notify()
                 }),
             )
             .on_mouse_move(cx.listener(move |v, e: &gpui::MouseMoveEvent, w, cx| {
-                if e.dragging() && v.focus.is_focused(w) {
-                    v.caret = v.text.floor_char_boundary(hit(e.position));
+                if e.pressed_button == Some(MouseButton::Left)
+                    && !(cfg!(target_os = "macos") && e.modifiers.control)
+                    && v.focus.is_focused(w)
+                {
+                    v.select(v.anchor, v.text.floor_char_boundary(hit(e.position)));
                     cx.stop_propagation();
                     cx.notify()
                 }
@@ -309,22 +289,20 @@ impl TextPreview {
                 let b = r.end.min(at + part.len());
                 (a < b).then(|| a - at..b - at)
             });
-            let document = self.sections.is_some();
             let selected = self.selection();
             let a = selected.start.max(at);
             let b = selected.end.min(at + part.len());
-            let (mark, color) = if document && a < b {
+            let (mark, color) = if a < b {
                 (Some(a - at..b - at), 0x398af35a)
             } else {
                 (mark, if palette.dark { 0xe4ab375e } else { 0xffcd537c })
             };
             // Isolate each highlighted span so reordered bidi glyphs cannot extend
             // the highlight into adjacent text. Keep hit testing in source bytes.
-            let rtl = (document || mark.is_some())
-                && unicode_bidi::BidiInfo::new(part, None)
-                    .paragraphs
-                    .first()
-                    .is_some_and(|p| p.level.is_rtl());
+            let rtl = unicode_bidi::BidiInfo::new(part, None)
+                .paragraphs
+                .first()
+                .is_some_and(|p| p.level.is_rtl());
             let mut line = div().min_w_0().flex_1();
             if let Some(range) = mark {
                 line = line.flex().flex_wrap().when(rtl, |l| l.flex_row_reverse());
@@ -339,17 +317,23 @@ impl TextPreview {
                             .max_w_full()
                             .min_w_0()
                             .when(marked, |s| s.bg(rgba(color)).rounded(px(3.)));
-                        line = line.child(if document {
-                            Self::selectable(span, piece, at + bytes.start, cx)
-                        } else {
-                            span.child(isolate(piece))
-                        });
+                        line = line.child(Self::selectable(
+                            span,
+                            StyledText::new(piece.to_owned()),
+                            at + bytes.start,
+                            piece.len(),
+                            cx,
+                        ));
                     }
                 }
-            } else if document {
-                line = Self::selectable(line.w_full().when(rtl, |s| s.text_right()), part, at, cx);
             } else {
-                line = line.child(part.to_owned());
+                line = Self::selectable(
+                    line.w_full().when(rtl, |s| s.text_right()),
+                    StyledText::new(part.to_owned()),
+                    at,
+                    part.len(),
+                    cx,
+                );
             }
             if let Some((_, labels)) = &self.sections {
                 let label = labels
@@ -398,7 +382,6 @@ impl TextPreview {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(viewport)
-            .track_focus(&self.focus)
             .line_height(px(21.))
             .text_size(px(14.))
             .pr(px(10.))
@@ -409,35 +392,6 @@ impl TextPreview {
                     cx.stop_propagation()
                 }),
             )
-            .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
-                let view = v.viewport.as_ref().unwrap();
-                let mut next = view.offset();
-                match e.keystroke.key.as_str() {
-                    "c" if v.sections.is_some()
-                        && (e.keystroke.modifiers.platform || e.keystroke.modifiers.control) =>
-                    {
-                        v.copy(false, cx);
-                        cx.stop_propagation();
-                        return;
-                    }
-                    "home" => {
-                        v.page = 0;
-                        next.y = px(0.);
-                    }
-                    "end" => {
-                        v.page = v.starts.len() - 2;
-                        next.y = px(-1e7);
-                    }
-                    "pageup" => next.y += view.bounds().size.height * 0.8,
-                    "pagedown" => next.y -= view.bounds().size.height * 0.8,
-                    "up" => next.y += px(21.),
-                    "down" => next.y -= px(21.),
-                    _ => return,
-                }
-                view.set_offset(next);
-                cx.stop_propagation();
-                cx.notify()
-            }))
             .children(lines.collect::<Vec<_>>())
     }
 }

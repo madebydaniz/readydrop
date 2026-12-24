@@ -1,3 +1,5 @@
+mod actions;
+pub(super) use actions::ActionMenu;
 use gpui::{App, Context, Div, prelude::*};
 
 #[cfg(target_os = "macos")]
@@ -88,10 +90,11 @@ impl Pickers {
                 .when(crate::i18n::rtl(), |s| s.flex_row_reverse())
                 .child(choice_label(key))
                 .on_click(move |event, w, cx| {
+                    let apply = apply.clone();
                     dismissal.set(menu::choose_value(
                         choices,
-                        selected,
-                        apply.clone(),
+                        Some(selected),
+                        move |value, _, cx| apply(value, cx),
                         event.position(),
                         w,
                         cx,

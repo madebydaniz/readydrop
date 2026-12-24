@@ -455,6 +455,7 @@ red-word-paragraph = بند
 red-word-section = بخش
 red-word-findings = یافته‌های کل سند
 red-word-add = عبارت دقیق در کل سند
+red-use-phrase = استفاده از انتخاب به‌عنوان عبارت
 red-word-mark = علامت‌گذاری
 red-word-select = متن را در یک سطر از نسخهٔ اصلی انتخاب کنید.
 red-word-invalid = بسته، XML یا ارجاع DOCX نامعتبر است.

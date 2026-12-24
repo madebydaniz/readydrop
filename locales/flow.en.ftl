@@ -455,6 +455,7 @@ red-word-paragraph = Paragraph
 red-word-section = Section
 red-word-findings = Findings in this document
 red-word-add = Exact phrase in document
+red-use-phrase = Use selection as phrase
 red-word-mark = Mark selection
 red-word-select = Select text in one line of the original.
 red-word-invalid = Invalid DOCX package, XML or reference.

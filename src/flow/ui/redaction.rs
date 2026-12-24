@@ -11,6 +11,7 @@ use std::collections::HashSet;
 mod host;
 mod labels;
 mod review;
+mod selection;
 use host::Hosted;
 #[derive(Default)]
 struct Location {
@@ -319,7 +320,7 @@ impl Panel {
             .iter()
             .filter_map(|e| e.output.as_ref().map(|(p, _)| p.clone()))
             .collect();
-        self.leave();
+        self.leave(cx);
         self.reset();
         self.applying = true;
         let progress = Arc::new(Progress::default());

@@ -446,3 +446,44 @@ fn redaction_docx_unicode_boundaries_limits_and_serialized_edits() {
     assert_eq!(b.files[0].error, Some(LIMIT));
     assert!(!b.can_apply() && b.files[0].pending());
 }
+
+#[test]
+fn redaction_text_mark_crosses_docx_runs_and_reaccepts_only_one_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Contacts.docx");
+    fs::write(&path, CONTACTS).unwrap();
+    let mut b = batch(dir.path(), &["Contacts.docx"], [false; 7]);
+    let progress = Progress::default();
+    b.scan(&progress, Err("no-ocr"));
+    let doc = b.files[0].pages[0].as_mut().unwrap();
+    let repeat = "same@example.org";
+    let at = doc.text.rfind(repeat).unwrap();
+    let selected = at..at + repeat.len();
+    doc.reviewed = true;
+    assert_eq!(doc.mark_selection(selected.clone()), Ok(0));
+    assert!(!doc.reviewed);
+    assert_eq!(doc.hits.len(), 1);
+    assert_eq!(doc.hits[0].range, selected);
+    doc.reviewed = true;
+    assert_eq!(doc.mark_selection(selected.clone()), Ok(0));
+    assert!(doc.reviewed);
+    assert_eq!(doc.search(repeat), Ok(1));
+    for hit in &mut doc.hits {
+        hit.selected = false;
+    }
+    doc.reviewed = true;
+    assert_eq!(doc.search(repeat), Ok(0));
+    assert!(doc.reviewed && doc.selected() == 0);
+    assert_eq!(doc.mark_selection(selected), Ok(0));
+    assert!(!doc.reviewed && doc.hits[0].selected && !doc.hits[1].selected);
+    let at = doc.text.find("Secret@example").unwrap();
+    assert_eq!(doc.mark_selection(at..at + "Secret@example".len()), Ok(2));
+    assert_eq!(doc.hits.len(), 3);
+    doc.reviewed = true;
+    b.apply(&progress);
+    let bytes = fs::read(&b.files[0].output.as_ref().unwrap().0).unwrap();
+    let out = read(&bytes, &progress, true).unwrap().1;
+    assert!(out.contains("split[REDACTED].org"));
+    assert!(out.contains("Private   same@example.org\nPublic   [REDACTED]"));
+    assert_eq!(fs::read(path).unwrap(), CONTACTS);
+}

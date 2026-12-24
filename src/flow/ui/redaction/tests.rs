@@ -902,3 +902,5 @@ fn redaction_docx_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
         });
     }
 }
+
+mod text;

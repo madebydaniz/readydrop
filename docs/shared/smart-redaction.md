@@ -15,6 +15,16 @@ Use **All Actions → Smart Redaction** to review text-based Word documents (`.d
 
 A copy uses the original stem followed by ` - Redacted` and a collision-safe suffix if needed. Current Shelf replaces the matching shelf reference. The original stays on disk. After a cancelled scan, review completed pages and files and use **Scan remaining files** to continue. **Rescan this file** applies only to the affected input. Cancellation retains already published copies. Retry skips those copies and uses the original settings snapshot. A changed input requires a new scan and review. For a replaced file with a different identity, add the replacement again.
 
+## Select text in Markdown and DOCX
+
+In **Original**, drag over document text. Right-click the selection, Control-click on macOS, or press **Shift+F10** with the preview focused. Use the arrow keys and Enter to choose an action. Escape closes the menu.
+
+- **Copy** copies the selected text in the current view. In **Redacted preview**, only the displayed text is available. Section labels and line numbers stay out of the selection.
+- **Mark selection** affects this occurrence only. The button below the preview does the same thing. Marking a rejected finding selects it again. Marking an accepted finding reveals it and keeps your confirmation.
+- **Use selection as phrase** fills and focuses the single-line phrase field without changing the clipboard. Choose **Add matches** to search the current file. Repeating a search keeps rejected matches unchecked.
+
+Use Command on macOS or Ctrl on Windows and Linux with A or C in the focused preview or field. Cut and paste work in editable fields. Pasting does not start a search. Select a single line for the phrase field. To review a changed source, scan it again.
+
 ## Review an editable Word document
 
 **Document text** shows paragraphs, headings, lists, table cells (including nested tables), headers, footers, footnotes and endnotes. Hidden text is included. Each label identifies the part and paragraph, with table, row and cell numbers where applicable. A header or footer shared by several sections is shown once. Editing it changes all its uses.

@@ -330,16 +330,24 @@ impl Review {
         Ok(added)
     }
     pub fn mark_selection(&mut self, range: Range<usize>) -> Result<usize> {
-        if self.word.is_none()
-            || self
-                .text
-                .get(range.clone())
-                .is_none_or(|t| t.trim().is_empty() || t.contains(['\n', '\r', '\t']))
+        if self.picture.is_some()
+            || self.text.get(range.clone()).is_none_or(|t| {
+                t.trim().is_empty() || self.word.is_some() && t.contains(['\n', '\r', '\t'])
+            })
         {
             return Err("red-word-select");
         }
-        if self.hits.iter().any(|h| h.range == range) {
-            return Err("red-duplicate");
+        if let Some((id, hit)) = self
+            .hits
+            .iter_mut()
+            .enumerate()
+            .find(|(_, h)| h.range == range)
+        {
+            if !hit.selected {
+                hit.selected = true;
+                self.reviewed = false;
+            }
+            return Ok(id);
         }
         let id = self.hits.len();
         self.suggest(CUSTOM, range)?;
@@ -463,7 +471,7 @@ impl Entry {
         self.pdf = true;
         self.pages.resize_with(count, || None);
     }
-    fn invalidate(&mut self, error: &'static str) {
+    pub(super) fn invalidate(&mut self, error: &'static str) {
         self.error = Some(error);
         self.pages = vec![None];
         self.pdf = false;

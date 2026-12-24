@@ -7,12 +7,19 @@ use crate::ui::components::{
     region::{Edit, Mode, RegionId},
     text_preview::{isolate, line_starts},
 };
+pub(super) fn compact(w: &Window) -> bool {
+    w.viewport_size().width.as_f32() < 804.
+}
+
 impl Panel {
-    pub(super) fn leave(&mut self) {
+    pub(super) fn leave(&mut self, cx: &mut Context<Self>) {
         let after = self.after;
         let image = self.image.take();
         if let Some(place) = self.model.locations.get_mut(self.model.active) {
             place.after = after;
+            if let Some(text) = &place.text {
+                text.update(cx, |v, _| v.invalidate_actions());
+            }
             if let Some(img) = image {
                 place.position = img.position;
             }
@@ -20,12 +27,12 @@ impl Panel {
     }
 
     pub(super) fn visit(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.leave();
+        self.leave(cx);
         self.load(i, cx);
     }
 
     fn visit_page(&mut self, i: usize, n: usize, cx: &mut Context<Self>) {
-        self.leave();
+        self.leave(cx);
         self.locations[i].page = n;
         self.load(i, cx);
     }
@@ -51,6 +58,7 @@ impl Panel {
                         v.annotate(word.labels(&doc.text), "red-word-section")
                     });
                 }
+                selection::bind(&text, i, place.page, doc, cx);
                 place.text = Some(text);
             }
         }
@@ -119,7 +127,9 @@ impl Panel {
                 }
             });
             let mark = hit.filter(|_| !self.after).map(|h| h.range.clone());
-            text.update(cx, |v, cx| v.update_source(next, mark, reveal, cx));
+            text.update(cx, |v, cx| {
+                v.update_source(next, mark, reveal, !self.after, cx)
+            });
         }
         if reveal
             && let Some(pic) = &self.image
@@ -138,7 +148,7 @@ impl Panel {
         }
     }
 
-    fn locate(&mut self, id: usize, cx: &mut Context<Self>) {
+    pub(super) fn locate(&mut self, id: usize, cx: &mut Context<Self>) {
         let refresh = self.after;
         self.after = false;
         self.compact_list = false;
@@ -275,7 +285,7 @@ impl Panel {
     }
 
     pub(super) fn search_visible(&self, w: &Window) -> bool {
-        if w.viewport_size().width.as_f32() < 804. && !self.compact_list {
+        if compact(w) && !self.compact_list {
             return false;
         }
         let Some(batch) = &self.batch else {
@@ -302,29 +312,6 @@ impl Panel {
             "red-findings"
         }
     }
-    fn use_selection(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = &self.locations[self.active].text else {
-            return;
-        };
-        let range = text.read(cx).selection();
-        let m = &mut self.model;
-        let Some(doc) = m
-            .batch
-            .as_mut()
-            .and_then(|b| b.files[m.active].pages[0].as_mut())
-        else {
-            return;
-        };
-        match doc.mark_selection(range) {
-            Ok(id) => {
-                self.note = None;
-                self.locate(id, cx);
-            }
-            Err(note) => self.note = Some(note),
-        }
-        cx.notify()
-    }
-
     fn findings(&self, doc: Option<&Review>, dark: bool, cx: &Context<Self>) -> Div {
         let panel = form::stack().size_full().min_w_0().min_h_0().child(
             row()
@@ -583,11 +570,12 @@ impl Panel {
             .flex_none()
             .h(px(22.))
             .when(doc.is_none(), |s| s.opacity(0.));
+        let help = help.when(
+            !picture && doc.is_some() && !self.after && self.task.is_none(),
+            |h| h.child(action("red-word-mark", false, cx, Self::use_selection)),
+        );
         let help = if self.is_word() {
-            help.when(!self.after, |h| {
-                h.child(action("red-word-mark", false, cx, Self::use_selection))
-            })
-            .child(form::help(
+            help.child(form::help(
                 "red-word-summary",
                 "red-word-details",
                 self.help_open,
@@ -655,7 +643,7 @@ impl Panel {
     pub(super) fn review(&self, w: &Window, cx: &Context<Self>, base: Div) -> Div {
         let width = w.viewport_size().width.as_f32();
         let dark = form::dark(w);
-        let compact = width < 804.;
+        let compact = compact(w);
         let batch = self.batch.as_ref().unwrap();
         let files = &batch.files;
         let i = self.active;

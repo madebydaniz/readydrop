@@ -455,6 +455,7 @@ red-word-paragraph = Absatz
 red-word-section = Abschnitt
 red-word-findings = Treffer im ganzen Dokument
 red-word-add = Wortlaut im Dokument
+red-use-phrase = Auswahl als Suchtext verwenden
 red-word-mark = Auswahl markieren
 red-word-select = Text in einer Zeile des Originals auswählen.
 red-word-invalid = DOCX-Paket, XML oder Verweis ungültig.

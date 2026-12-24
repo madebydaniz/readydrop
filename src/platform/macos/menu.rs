@@ -571,8 +571,8 @@ pub fn dispatch_shortcut(key: &str, cx: &App) -> bool {
 
 pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     choices: &'static [(T, &'static str)],
-    selected: T,
-    apply: impl Fn(T, &mut App) + Clone + 'static,
+    selected: Option<T>,
+    apply: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
     anchor: gpui::Point<Pixels>,
     window: &Window,
     cx: &App,
@@ -585,7 +585,7 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
         let apply = apply.clone();
         app.spawn(async move |cx| {
             let _ = cx.update(|window, cx| {
-                apply(value, cx);
+                apply(value, window, cx);
                 window.refresh();
             });
         })
@@ -593,7 +593,7 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     });
     let current = choices
         .iter()
-        .position(|(value, _)| *value == selected)
+        .position(|(value, _)| Some(*value) == selected)
         .and_then(|i| menu.itemAtIndex(i as isize));
     if let Some(item) = &current {
         item.setState(1);
