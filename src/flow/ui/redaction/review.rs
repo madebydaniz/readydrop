@@ -175,13 +175,17 @@ impl Panel {
         let id = doc.hits.len();
         match doc.search(&phrase) {
             Ok(0) if phrase.trim().is_empty() => (),
-            Ok(0) if doc.text.contains(&phrase) => self.note = Some("red-duplicate"),
-            Ok(0) => self.note = Some("red-not-found"),
-            Ok(_) => {
-                self.locations[self.active]
-                    .scroll
-                    .scroll_to_item(id, gpui::ScrollStrategy::Center);
-                self.locate(id, cx)
+            Ok(0) if !doc.text.contains(&phrase) => self.note = Some("red-not-found"),
+            Ok(added) => {
+                self.query.clear();
+                if added == 0 {
+                    self.note = Some("red-duplicate");
+                } else {
+                    self.locations[self.active]
+                        .scroll
+                        .scroll_to_item(id, gpui::ScrollStrategy::Center);
+                    self.locate(id, cx)
+                }
             }
             Err(err) => self.note = Some(err),
         }

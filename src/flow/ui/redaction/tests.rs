@@ -210,19 +210,33 @@ fn redaction_occurrences_and_views_survive_navigation(cx: &mut gpui::TestAppCont
         assert!(v.document().unwrap().hits.is_empty());
     });
     form::click(w, "red-prev");
-    for q in ["", "not present", "qa@example.org"] {
+    for (q, retained, note) in [
+        ("", "", None),
+        ("not present", "not present", Some("red-not-found")),
+        ("qa@example.org", "", Some("red-duplicate")),
+    ] {
         panel.update(w, |p, cx| {
             p.query = q.to_string().into();
             cx.notify()
         });
         form::click(w, "red-find");
         panel.read_with(w, |v, _| {
+            assert_eq!(&*v.query, retained);
+            assert_eq!(v.note, note);
             assert!(v.after && v.document().unwrap().reviewed);
             assert_eq!(v.document().unwrap().selected(), 1);
         });
     }
     form::click(w, "check-match-1");
     assert!(!panel.read_with(w, |v, _| v.document().unwrap().reviewed));
+    form::click(w, "red-add-file");
+    w.simulate_input("https");
+    w.simulate_keystrokes("enter");
+    w.run_until_parked();
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.document().unwrap().hits.len(), 4);
+        assert!(v.query.is_empty() && v.note.is_none());
+    });
     form::click(w, "red-close");
     assert!(panel.read_with(w, |p, _| p.host.is_none() && p.page == Page::Setup));
 }
@@ -746,4 +760,15 @@ fn redaction_pdf_background_page_keeps_active_view_and_decisions(cx: &mut gpui::
             Some("red-wait-scan")
         );
     });
+    form::click(w, "red-list-button");
+    form::click(w, "red-add-page");
+    w.simulate_input("copy");
+    form::click(w, "red-find");
+    panel.read_with(w, |v, _| {
+        let doc = v.document().unwrap();
+        assert_eq!((doc.hits.len(), doc.selected()), (4, 3));
+        assert!(v.query.is_empty() && v.note.is_none());
+    });
+    assert_eq!(w.debug_bounds("red-batch").unwrap(), footer);
+    assert_eq!(w.debug_bounds("red-preview-area").unwrap(), area);
 }
