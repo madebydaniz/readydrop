@@ -1035,8 +1035,13 @@ fn markdown_quick_geometry_preview_copy_and_delivery(cx: &mut gpui::TestAppConte
         .unwrap();
         p
     });
-    assert_quick_scan_height(cx, &paths[..1], Markdown, None, 142.);
-    assert_quick_scan_height(cx, &paths[1..], Markdown, None, 246.);
+    let (word, mixed) = if cfg!(target_os = "macos") {
+        (142., 246.)
+    } else {
+        (151., 255.)
+    };
+    assert_quick_scan_height(cx, &paths[..1], Markdown, None, word);
+    assert_quick_scan_height(cx, &paths[1..], Markdown, None, mixed);
     for show in [Show::Current, Show::New, Show::Manager] {
         let (owner, w) = cx.add_window_view(ShelfWindow::new);
         w.update(|w, cx| {

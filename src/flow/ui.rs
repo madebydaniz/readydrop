@@ -155,7 +155,7 @@ pub(crate) fn open(
         let progress = Arc::new(Progress::default());
         let p = progress.clone();
         let loading_height = tool.map_or(526., |t| {
-            Panel::loading_height(t, &sources, effective_defaults(&shelf, cx).get(t), w, cx)
+            Panel::loading_height(t, &sources, effective_defaults(&shelf, cx).get(t), cx)
         });
         if option_env!("RD_UPDATER_TEST_PROFILE").is_some() && tool == Some(Markdown) {
             eprintln!("Markdown scan height {loading_height}");

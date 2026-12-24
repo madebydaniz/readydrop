@@ -128,7 +128,6 @@ impl Panel {
         tool: Tool,
         sources: &[crate::shelf::Source],
         options: Options,
-        window: &Window,
         cx: &App,
     ) -> f32 {
         // Only reserve space while scanning. The actual controls use decoded file types.
@@ -168,17 +167,10 @@ impl Panel {
                 let pdf = has("pdf");
                 let excel = has("xlsx");
                 let count = usize::from(pdf) + usize::from(excel);
-                let mut height = form::picker_overflow(window, 408., &PLACES);
-                if pdf {
-                    height += form::picker_overflow(window, 408., &MODES);
-                }
-                if excel {
-                    height += form::picker_overflow(window, 408., &SHEETS);
-                }
                 if count == 0 {
-                    height + 16.
+                    form::WIDE_PICKER_EXTRA + 16.
                 } else {
-                    height
+                    form::WIDE_PICKER_EXTRA
                         + rows(count)
                         + if excel || (pdf && options.markdown.mode != markdown::Mode::Off) {
                             more
@@ -558,7 +550,11 @@ impl Panel {
             .pickers
             .field("quick-show", self.show, &PLACES, cx, Self::set_show);
         let delivery = section()
-            .child(field_row("quick-show").child(show))
+            .child(if tool == Markdown {
+                form::wide_picker("quick-show", show)
+            } else {
+                field_row("quick-show").child(show)
+            })
             .when(self.quick_output() == QuickOutput::CopyOrUpdate, |r| {
                 r.child(divider())
                     .child(form::toggle_row("quick-copy", self.copy, cx, |v, cx| {
