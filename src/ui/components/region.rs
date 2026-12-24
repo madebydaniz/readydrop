@@ -7,11 +7,20 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 type Rect = [u32; 4];
 type Point = [u32; 2];
 
+pub(crate) type RegionId = (usize, usize);
+pub(crate) enum Edit {
+    Select(RegionId),
+    Set(Option<RegionId>, Rect),
+}
 #[derive(Clone, Copy)]
-struct Gesture {
-    start: Point,
-    created: Option<usize>,
-    moving: Option<(usize, Rect)>,
+enum Gesture {
+    Draw(Point, Option<RegionId>),
+    Move(Point, RegionId, Rect),
+    Resize(RegionId, Rect, usize),
+}
+
+fn corners([l, t, r, b]: Rect) -> [Point; 4] {
+    [[l, t], [r, t], [l, b], [r, b]]
 }
 
 fn location(position: [f32; 2], extent: [f32; 2], size: Point) -> Point {
@@ -20,21 +29,74 @@ fn location(position: [f32; 2], extent: [f32; 2], size: Point) -> Point {
     })
 }
 impl Gesture {
-    fn bounds(&self, end: Point, size: Point) -> Option<Rect> {
-        let [x, y] = self.start;
-        let [a, b] = end;
-        if let Some((_, [l, t, r, d])) = self.moving {
-            let u = l
-                .saturating_add_signed(a as i32 - x as i32)
-                .min(size[0] - (r - l));
-            let v = t
-                .saturating_add_signed(b as i32 - y as i32)
-                .min(size[1] - (d - t));
-            Some([u, v, u + r - l, v + d - t])
-        } else if x != a && y != b {
-            Some([x.min(a), y.min(b), x.max(a), y.max(b)])
-        } else {
-            None
+    fn begin(
+        start: Point,
+        scale: f32,
+        selected: Option<RegionId>,
+        regions: &[(Rect, RegionId)],
+    ) -> Self {
+        let [x, y] = start;
+        if let Some(id) = selected
+            && let Some(&(rect, _)) = regions.iter().find(|(_, key)| *key == id)
+        {
+            let [l, t, r, b] = rect;
+            let within = |a: u32, b: u32, extent: u32| {
+                (a.abs_diff(b) as f32 * scale) <= 6.
+                    && (a.abs_diff(b) as f32) < extent as f32 * 0.45
+            };
+            if let Some(corner) = corners(rect)
+                .iter()
+                .position(|&[a, bottom]| within(x, a, r - l) && within(y, bottom, b - t))
+            {
+                return Self::Resize(id, rect, corner);
+            }
+            if l <= x && x < r && t <= y && y < b {
+                return Self::Move(start, id, rect);
+            }
+        }
+        for &(rect @ [l, t, r, b], id) in regions.iter().rev() {
+            if l <= x && x < r && t <= y && y < b {
+                return Self::Move(start, id, rect);
+            }
+        }
+        Self::Draw(start, None)
+    }
+
+    fn id(self) -> Option<RegionId> {
+        match self {
+            Self::Draw(_, id) => id,
+            Self::Move(_, id, _) | Self::Resize(id, _, _) => Some(id),
+        }
+    }
+
+    fn bounds(&self, [a, b]: Point, size: Point) -> Option<Rect> {
+        match *self {
+            Self::Move([x, y], _, [l, t, r, d]) => {
+                let u = l
+                    .saturating_add_signed(a as i32 - x as i32)
+                    .min(size[0] - (r - l));
+                let v = t
+                    .saturating_add_signed(b as i32 - y as i32)
+                    .min(size[1] - (d - t));
+                Some([u, v, u + r - l, v + d - t])
+            }
+            Self::Resize(_, mut rect, corner) => {
+                if corner & 1 == 0 {
+                    rect[0] = a.min(rect[2] - 1)
+                } else {
+                    rect[2] = a.clamp(rect[0] + 1, size[0])
+                }
+                if corner & 2 == 0 {
+                    rect[1] = b.min(rect[3] - 1)
+                } else {
+                    rect[3] = b.clamp(rect[1] + 1, size[1])
+                }
+                Some(rect)
+            }
+            Self::Draw([x, y], _) if x != a && y != b => {
+                Some([x.min(a), y.min(b), x.max(a), y.max(b)])
+            }
+            Self::Draw(..) => None,
         }
     }
 }
@@ -84,11 +146,11 @@ impl Regions {
         self.full_resolution = true;
     }
 
-    pub fn view<F: Fn(Option<usize>, Rect, &mut App) -> Option<usize> + 'static>(
+    pub fn view<F: Fn(Edit, &mut gpui::Window, &mut App) -> Option<RegionId> + 'static>(
         &self,
-        regions: Vec<(Rect, Option<usize>)>,
+        regions: Vec<(Rect, RegionId)>,
         after: bool,
-        selected: Option<Rect>,
+        selected: Option<RegionId>,
         owner: gpui::EntityId,
         change: F,
     ) -> impl IntoElement + use<F> {
@@ -141,7 +203,7 @@ impl Regions {
                     .size_full(),
             );
         for ([x, y, r, d], index) in &regions {
-            let active = selected == Some([*x, *y, *r, *d]);
+            let active = selected == Some(*index);
             let overlay = div()
                 .absolute()
                 .left(px(*x as f32 * scale))
@@ -154,58 +216,53 @@ impl Regions {
                 overlay
                     .border_1()
                     .when(active, |s| s.border_2())
-                    .border_color(rgb(if active {
-                        0x368aff
-                    } else if index.is_some() {
-                        0x30dcff
-                    } else {
-                        0xffb32c
-                    }))
+                    .border_color(rgb(if active { 0x368aff } else { 0xffb32c }))
                     .bg(rgba(0xffb32c26))
             });
         }
-        if !after && let Some([x, y, r, d]) = selected {
-            area = area.child(
-                div()
-                    .absolute()
-                    .left(px(x as f32 * scale))
-                    .top(px(y as f32 * scale))
-                    .w(px((r - x) as f32 * scale))
-                    .h(px((d - y) as f32 * scale))
-                    .border_2()
-                    .border_color(rgb(0x368aff)),
-            );
+        if !after && let Some((rect, _)) = regions.iter().find(|(_, id)| Some(*id) == selected) {
+            for [x, y] in corners(*rect) {
+                area = area.child(
+                    div()
+                        .absolute()
+                        .left(px(x as f32 * scale - 3.5))
+                        .top(px(y as f32 * scale - 3.5))
+                        .size(px(7.))
+                        .rounded(px(1.5))
+                        .bg(rgb(0xffffff))
+                        .border_1()
+                        .border_color(rgb(0x1571da)),
+                );
+            }
         }
+        let change = Rc::new(change);
+        let select = change.clone();
+        let finish = drag.clone();
         let area = area
-            .on_mouse_down(MouseButton::Left, move |e, _, cx| {
+            .on_mouse_down(MouseButton::Left, move |e, w, cx| {
+                if after {
+                    return;
+                }
                 cx.stop_propagation();
-                let [x, y] = point(e.position);
-                let moving = regions.iter().rev().find_map(|&([l, t, r, b], i)| {
-                    i.filter(|_| x >= l && x < r && y >= t && y < b)
-                        .map(|id| (id, [l, t, r, b]))
-                });
-                start.set((!after).then_some(Gesture {
-                    start: [x, y],
-                    moving,
-                    created: None,
-                }));
+                let gesture = Gesture::begin(point(e.position), scale, selected, &regions);
+                if let Some(id) = gesture.id() {
+                    select(Edit::Select(id), w, cx);
+                }
+                start.set(Some(gesture));
             })
-            .on_mouse_move(move |e: &MouseMoveEvent, _, cx| {
+            .on_mouse_up(MouseButton::Left, move |_, _, _| finish.set(None))
+            .on_mouse_move(move |e: &MouseMoveEvent, w, cx| {
                 if !e.dragging() || after {
                     drag.set(None);
                     return;
                 }
-                if let Some(mut gesture) = drag.get()
+                if let Some(gesture) = drag.get()
                     && let Some(rect) = gesture.bounds(draw(e.position), size)
                 {
                     cx.stop_propagation();
-                    let index = change(gesture.moving.map(|v| v.0).or(gesture.created), rect, cx);
-                    if gesture.moving.is_none()
-                        && let Some(id) = index
-                    {
-                        // While drawing, keep both endpoints free and update the same region.
-                        gesture.created = Some(id);
-                        drag.set(Some(gesture));
+                    let id = change(Edit::Set(gesture.id(), rect), w, cx);
+                    if let Gesture::Draw(origin, _) = gesture {
+                        drag.set(Some(Gesture::Draw(origin, id)));
                     }
                 }
             });
@@ -251,18 +308,33 @@ mod tests {
     fn region_drag_is_in_source_pixels_at_all_zoom_levels() {
         for z in [1., 2., 4.] {
             let point = |x, y| location([x * z, y * z], [320. * z, 160. * z], [1280, 640]);
-            let mut g = Gesture {
-                start: point(80., 40.),
-                moving: None,
-                created: None,
-            };
+            let mut g = Gesture::Draw(point(80., 40.), None);
             let rect = g.bounds(point(120., 70.), [1280, 640]).unwrap();
             assert_eq!(rect, [320, 160, 480, 280]);
-            g.moving = Some((1, rect));
+            g = Gesture::Move(point(80., 40.), (1, 0), rect);
             assert_eq!(
                 g.bounds(point(400., -4.), [1280, 640]),
                 Some([1120, 0, 1280, 120])
             );
+        }
+    }
+
+    #[test]
+    fn resize_each_corner_clamps_and_keeps_the_opposite_corner() {
+        let id = (2, 1);
+        let rect = [40, 50, 100, 140];
+        for scale in [0.25, 1., 2., 4.] {
+            for (i, p) in corners(rect).into_iter().enumerate() {
+                let g = Gesture::begin(p, scale, Some(id), &[(rect, id)]);
+                assert!(matches!(g, Gesture::Resize(..)));
+                let fixed = corners(rect)[3 - i];
+                for end in [[0, 0], [79, 84], [255, 255], fixed] {
+                    let result = g.bounds(end, [240, 243]).unwrap();
+                    assert_eq!(corners(result)[3 - i], fixed);
+                    let [l, t, r, b] = result;
+                    assert!(l < r && t < b && r <= 240 && b <= 243);
+                }
+            }
         }
     }
 }

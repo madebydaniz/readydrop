@@ -250,3 +250,74 @@ fn redaction_full_resolution_only_for_the_active_zoomed_image(cx: &mut gpui::Tes
         assert!(!img.needs_detail());
     })
 }
+#[gpui::test]
+fn edit_individual_ocr_boxes_and_manual_regions(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseButton, point};
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("card.png");
+    image::RgbaImage::new(280, 160).save(&path).unwrap();
+    cx.update(|cx| install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[path]);
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "bulk-clear");
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |v, _| v.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    form::click(w, "@100%");
+    panel.update(w, |p, cx| {
+        let doc = p.batch.as_mut().unwrap().files[0].review.as_mut().unwrap();
+        doc.text = "sample label".to_string();
+        doc.hits.push(redact::Finding {
+            category: 0,
+            range: 0..12,
+            boxes: vec![[20, 20, 60, 44], [70, 20, 110, 44]],
+            selected: true,
+        });
+        doc.reviewed = true;
+        cx.notify();
+    });
+    w.run_until_parked();
+    let drag = |w: &mut gpui::VisualTestContext, from: (f32, f32), to: (f32, f32)| {
+        let bounds = w.debug_bounds("region-editor").unwrap();
+        let at = |(x, y)| bounds.origin + point(px(x), px(y));
+        w.simulate_mouse_down(at(from), MouseButton::Left, Default::default());
+        w.simulate_mouse_move(at(to), MouseButton::Left, Default::default());
+        w.simulate_mouse_up(at(to), MouseButton::Left, Default::default());
+        w.run_until_parked();
+    };
+    drag(w, (85., 30.), (85., 30.));
+    assert!(panel.read_with(w, |v, _| v.document().unwrap().reviewed));
+    drag(w, (110., 44.), (135., 58.));
+    drag(w, (90., 40.), (99., 46.));
+    panel.read_with(w, |p, _| {
+        let doc = p.document().unwrap();
+        assert!(!doc.reviewed);
+        assert_eq!(doc.hits[0].boxes, [[20, 20, 60, 44], [79, 26, 144, 64]]);
+    });
+    w.simulate_keystrokes("backspace");
+    w.run_until_parked();
+    panel.read_with(w, |p, _| {
+        assert_eq!(p.document().unwrap().hits[0].boxes, [[20, 20, 60, 44]])
+    });
+    form::click(w, "match-0");
+    form::click(w, "red-delete");
+    drag(w, (80., 80.), (140., 120.));
+    drag(w, (80., 80.), (52., 70.));
+    form::click(w, "video-after");
+    w.simulate_keystrokes("backspace");
+    w.run_until_parked();
+    panel.read_with(w, |p, _| {
+        let doc = p.document().unwrap();
+        assert_eq!(doc.hits.len(), 1);
+        assert_eq!(doc.hits[0].category, MANUAL);
+        assert_eq!(doc.hits[0].boxes, [[52, 70, 140, 120]]);
+    });
+}

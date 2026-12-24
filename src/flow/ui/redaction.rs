@@ -14,6 +14,7 @@ use host::Hosted;
 #[derive(Default)]
 struct Location {
     active: Option<usize>,
+    part: usize,
     after: bool,
     position: Position,
     scroll: gpui::UniformListScrollHandle,
@@ -470,7 +471,24 @@ impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = form::dark(w);
         let hosted = w.window_handle().downcast::<Hosted>().is_some();
-        let base = form::inline(&self.focus, dark).on_key_down(cx.listener(Self::key));
+        let base = form::inline(&self.focus, dark).on_key_down(cx.listener(
+            move |v, e: &gpui::KeyDownEvent, w, cx| {
+                if hosted
+                    && v.page == Page::Review
+                    && !v.after
+                    && v.field.is_none()
+                    && v.task.is_none()
+                    && v.image.is_some()
+                    && matches!(e.keystroke.key.as_str(), "delete" | "backspace")
+                    && let Some(id) = v.locations[v.active].active
+                {
+                    v.remove_box(id, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                v.key(e, w, cx)
+            },
+        ));
         if !hosted && (self.host.is_some() || self.page != Page::Setup) {
             return base
                 .justify_center()

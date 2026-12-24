@@ -2,6 +2,7 @@ use super::*;
 use crate::i18n::counted;
 use crate::ui::components::{
     finding::FindingRow,
+    region::{Edit, RegionId},
     text_preview::{isolate, line_starts},
 };
 
@@ -97,7 +98,7 @@ impl Panel {
         }
         if reveal
             && let Some(pic) = &self.image
-            && let Some(rect) = hit.and_then(|h| h.boxes.first())
+            && let Some(rect) = hit.and_then(|h| h.boxes.get(place.part))
         {
             pic.position.reveal(*rect);
         }
@@ -117,6 +118,7 @@ impl Panel {
         self.compact_list = false;
         let m = &mut self.model;
         m.locations[m.active].active = Some(id);
+        m.locations[m.active].part = 0;
         self.mark(refresh, true, cx);
     }
 
@@ -229,18 +231,11 @@ impl Panel {
                 k => CATEGORIES[k],
             }),
         };
-        let delete = manual.then(|| {
-            secondary(("red-delete", id), "red-delete").on_click(cx.listener(move |v, _, _, cx| {
-                let m = &mut v.model;
-                m.locations[m.active].active = None;
-                v.change(
-                    |d| {
-                        d.hits.remove(id);
-                        true
-                    },
-                    cx,
-                )
-            }))
+        let delete = (!self.after
+            && (manual || (row.current && h.selected && !h.boxes.is_empty())))
+        .then(|| {
+            secondary(("red-delete", id), "red-delete")
+                .on_click(cx.listener(move |v, _, _, cx| v.remove_box(id, cx)))
         });
         row.render(
             dark,
@@ -332,6 +327,68 @@ impl Panel {
             })
     }
 
+    pub(super) fn remove_box(&mut self, id: usize, cx: &mut Context<Self>) {
+        let i = self.active;
+        let part = if self.locations[i].active == Some(id) {
+            self.locations[i].part
+        } else {
+            0
+        };
+        if !self
+            .document()
+            .is_some_and(|doc| doc.hits.get(id).is_some_and(|h| h.boxes.len() > part))
+        {
+            return;
+        }
+        self.locations[i].active = None;
+        self.change(
+            |d| {
+                d.hits[id].boxes.remove(part);
+                if d.hits[id].boxes.is_empty() {
+                    d.hits.remove(id);
+                }
+                true
+            },
+            cx,
+        )
+    }
+
+    fn edit_box(&mut self, edit: Edit, w: &mut Window, cx: &mut Context<Self>) -> Option<RegionId> {
+        let i = self.active;
+        let doc = self.batch.as_mut()?.files[i].review.as_mut()?;
+        let (id, part) = match edit {
+            Edit::Select(key) => key,
+            Edit::Set(Some(key @ (id, part)), rect) => {
+                let b = doc.hits.get_mut(id)?.boxes.get_mut(part)?;
+                if *b != rect {
+                    *b = rect;
+                    doc.reviewed = false;
+                }
+                key
+            }
+            Edit::Set(None, rect) => {
+                if let Err(e) = doc.manual(rect) {
+                    self.note = Some(e);
+                    cx.notify();
+                    return None;
+                }
+                doc.reviewed = false;
+                (doc.hits.len() - 1, 0)
+            }
+        };
+        self.field = None;
+        w.focus(&self.focus, cx);
+        self.note = None;
+        let pos = &mut self.locations[i];
+        if pos.active != Some(id) {
+            pos.scroll.scroll_to_item(id, gpui::ScrollStrategy::Center);
+        }
+        pos.active = Some(id);
+        pos.part = part;
+        cx.notify();
+        Some((id, part))
+    }
+
     fn region(&self, img: &Regions, doc: &Review, cx: &Context<Self>) -> impl IntoElement + use<> {
         let i = self.active;
         let weak = cx.weak_entity();
@@ -343,47 +400,23 @@ impl Panel {
             .flat_map(|(id, h)| {
                 h.boxes
                     .iter()
-                    .map(move |&r| (r, (h.category == MANUAL).then_some(id)))
+                    .enumerate()
+                    .map(move |(part, &r)| (r, (id, part)))
             })
             .collect();
-        let active = self.locations[i]
-            .active
-            .and_then(|n| doc.hits.get(n))
-            .and_then(|h| h.boxes.first())
-            .copied();
+        let pos = &self.locations[i];
+        let active = pos.active.map(|id| (id, pos.part));
         img.view(
             regions,
             self.after,
             active,
             cx.entity_id(),
-            move |id, b, cx| {
+            move |edit, w, cx| {
                 weak.update(cx, |v, cx| {
                     if v.active != i || v.task.is_some() || v.page != Page::Review || v.after {
                         return None;
                     }
-                    let doc = v.batch.as_mut()?.files[i].review.as_mut()?;
-                    let index = if let Some(id) = id {
-                        let h = doc.hits.get_mut(id)?;
-                        if h.category != MANUAL {
-                            return None;
-                        }
-                        if h.boxes[0] == b {
-                            return Some(id);
-                        }
-                        h.boxes[0] = b;
-                        id
-                    } else {
-                        if let Err(e) = doc.manual(b) {
-                            v.note = Some(e);
-                            cx.notify();
-                            return None;
-                        }
-                        doc.hits.len() - 1
-                    };
-                    doc.reviewed = false;
-                    v.locations[i].active = Some(index);
-                    cx.notify();
-                    Some(index)
+                    v.edit_box(edit, w, cx)
                 })
                 .ok()
                 .flatten()
