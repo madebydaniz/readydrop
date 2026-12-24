@@ -1,6 +1,6 @@
 # Internal installers
 
-Use a full, clean checkout of the intended revision. Build tools require Python 3.11+, Cargo with the pinned Rust toolchain, Node, curl and tar. The installed app needs none of those installed by the user. Package version comes from Cargo. Build number is the full revision count. Use a fresh output directory and a space-free helper build path.
+Use a full, clean checkout of the intended revision. Build tools require Python 3.11+, Cargo with the pinned Rust toolchain, Node, curl and tar. The installed app needs none of those installed by the user. Package version comes from Cargo. Build numbers are allocated in `release.json`. See the [publisher guide](../../docs/development/index.md) for native update clients, feeds and key custody. Use a fresh output directory and a space-free helper build path.
 
 ## macOS arm64
 
