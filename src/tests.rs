@@ -86,7 +86,11 @@ fn accepts_separate_drops_and_reviews_the_batch(cx: &mut TestAppContext) {
     cx.simulate_click(point(px(298.), px(26.)), Default::default());
     cx.simulate_click(point(px(295.), px(67.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.shelf.sort == Sort::Added));
-    cx.simulate_click(point(px(78.), px(70.)), Default::default());
+    #[cfg(debug_assertions)]
+    let first = cx.debug_bounds("shelf-item-0").unwrap().center();
+    #[cfg(not(debug_assertions))]
+    let first = point(px(78.), px(111.));
+    cx.simulate_click(first, Default::default());
     cx.simulate_click(point(px(340.), px(27.)), Default::default());
     assert!(view.read_with(cx, |view, _| view.grid));
     assert_eq!(
@@ -156,12 +160,7 @@ fn expanded_selection_replaces_or_toggles_in_list_and_grid(cx: &mut TestAppConte
             w.run_until_parked();
             owner.read_with(w, |view, _| {
                 assert_eq!(view.shelf.selection_count(), selected.len());
-                let batch = if selected.is_empty() {
-                    &[0, 1, 2][..]
-                } else {
-                    selected
-                };
-                let expected = batch
+                let expected = selected
                     .iter()
                     .map(|&i| (paths[i].clone(), false))
                     .collect::<Vec<_>>();
@@ -189,6 +188,7 @@ fn expanded_selection_replaces_or_toggles_in_list_and_grid(cx: &mut TestAppConte
         click(1, cmd, &[1, 2]);
         click(0, plain, &[0]);
         click(0, shift, &[]);
+        click(2, plain, &[2]);
     }
 }
 
@@ -210,7 +210,8 @@ fn expanded_sort_button_only_offers_sorting(cx: &mut TestAppContext) {
         cx.notify();
     });
     w.run_until_parked();
-    w.simulate_click(point(px(78.), px(70.)), Default::default());
+    let first = w.debug_bounds("shelf-item-0").unwrap().center();
+    w.simulate_click(first, Default::default());
     let sort_button = w.debug_bounds("sort-by").unwrap().center();
     for (grid, current, next) in [
         (false, Sort::Added, Sort::Name),

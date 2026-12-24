@@ -276,6 +276,44 @@ mod tests {
     }
 
     #[test]
+    fn bulk_controls_name_their_scope_and_count_in_each_locale() {
+        let mut args = FluentArgs::new();
+        args.set("count", 2);
+        args.set("total", 100);
+        for (locale, all, clear, filtered, count) in [
+            (
+                "en",
+                "Select all",
+                "Deselect all",
+                "Select results",
+                "2 of 100",
+            ),
+            (
+                "de",
+                "Alle auswählen",
+                "Alle abwählen",
+                "Treffer auswählen",
+                "2 von 100",
+            ),
+            (
+                "fa",
+                "انتخاب همه",
+                "لغو انتخاب همه",
+                "انتخاب نتایج",
+                "2 از 100",
+            ),
+        ] {
+            let strings = Language::new(locale);
+            assert_eq!(strings.translate("bulk-select", None), all);
+            assert_eq!(strings.translate("bulk-clear", None), clear);
+            assert_eq!(strings.translate("bulk-results", None), filtered);
+            let value = strings.translate("bulk-count", Some(&args));
+            assert_eq!(value.contains('\u{2068}'), is_rtl(locale));
+            assert_eq!(value.replace(['\u{2068}', '\u{2069}'], ""), count);
+        }
+    }
+
+    #[test]
     fn handles_plural_categories_beyond_singular_and_plural() {
         let polish = bundle(resolve(["pl"]));
         for (n, expected) in [
