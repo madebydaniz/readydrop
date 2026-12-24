@@ -107,6 +107,24 @@ impl Source {
 }
 
 impl Item {
+    pub(crate) fn redactable(&self) -> bool {
+        !self.directory
+            && !self.content.textual()
+            && (crate::flow::redact::markdown_file(&self.path)
+                || self.media.and_then(|m| m.kind) == Some(crate::flow::MediaKind::Image)
+                || (self.media.is_none()
+                    && self
+                        .path
+                        .extension()
+                        .and_then(|v| v.to_str())
+                        .is_some_and(|s| {
+                            matches!(
+                                s.to_ascii_lowercase().as_str(),
+                                "png" | "jpg" | "jpeg" | "webp"
+                            )
+                        })))
+    }
+
     pub fn source(&self) -> Source {
         Source {
             content: self.content,

@@ -16,6 +16,7 @@ pub(super) use controls::input_controls;
 pub(crate) mod preferences;
 pub(super) mod present;
 pub(super) mod quick;
+pub(crate) mod redaction;
 mod render;
 use quick::Show;
 
@@ -27,7 +28,9 @@ enum Mode {
 
 impl gpui::Global for Store {}
 pub(crate) fn install(cx: &mut App, path: PathBuf) {
-    cx.set_global(Store::open(path));
+    let store = Store::open(path);
+    redact::recover(&store.results());
+    cx.set_global(store);
 }
 
 pub(crate) fn install_models(cx: &mut App, dir: &Path, fresh: bool, locale: &str) {

@@ -11,7 +11,21 @@ pub(super) fn stage(
     permissions: Option<Permissions>,
     error: &'static str,
 ) -> Result<(NamedTempFile, Stamp)> {
-    let mut tmp = NamedTempFile::new_in(dir).map_err(|_| error)?;
+    write_staged(
+        NamedTempFile::new_in(dir).map_err(|_| error)?,
+        data,
+        kind,
+        permissions,
+        error,
+    )
+}
+pub(in crate::flow) fn write_staged(
+    mut tmp: NamedTempFile,
+    data: Vec<u8>,
+    kind: Kind,
+    permissions: Option<Permissions>,
+    error: &'static str,
+) -> Result<(NamedTempFile, Stamp)> {
     tmp.write_all(&data).map_err(|_| error)?;
     let hash: [u8; 32] = Sha256::digest(&data).into();
     drop(data);

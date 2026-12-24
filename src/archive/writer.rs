@@ -24,6 +24,12 @@ pub struct Partial {
     id: Identity,
 }
 impl Partial {
+    pub(crate) fn track(file: &NamedTempFile) -> io::Result<Self> {
+        Ok(Self {
+            path: file.path().into(),
+            id: Identity::of(file.as_file())?,
+        })
+    }
     fn owned(&self) -> bool {
         self.path
             .file_name()
@@ -51,10 +57,7 @@ impl Staging {
             .prefix(".readydrop-")
             .suffix(".part")
             .tempfile_in(output.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-        let partial = Partial {
-            path: temp.path().into(),
-            id: Identity::of(temp.as_file())?,
-        };
+        let partial = Partial::track(&temp)?;
         temp.disable_cleanup(true);
         Ok(Self {
             temp: Some(temp),

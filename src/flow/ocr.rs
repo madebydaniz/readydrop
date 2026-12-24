@@ -234,6 +234,14 @@ impl Document {
         }
         Ok(first)
     }
+    pub(super) fn image_words(&mut self, p: &Progress) -> Result<Option<Placement>> {
+        let page = self.process(0, true, true, p)?;
+        match page.status {
+            Status::Blank | Status::Empty => Ok(None),
+            Status::Ocr => page.placement.map(Some).ok_or("ocr-layout"),
+            Status::Native => Err(INVALID),
+        }
+    }
     pub(super) fn for_markdown(
         data: &[u8],
         kind: Kind,

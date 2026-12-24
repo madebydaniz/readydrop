@@ -11,7 +11,7 @@ use image::{
 use std::io::Cursor;
 
 pub(super) struct Picture {
-    pixels: DynamicImage,
+    pub(super) pixels: DynamicImage,
     format: Format,
     exif: Option<Vec<u8>>,
     pub profile: Option<Vec<u8>>,
@@ -151,6 +151,16 @@ fn resized_exif(data: Vec<u8>, w: u32, h: u32) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
+pub(super) fn clean_png(pixels: image::RgbaImage) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    write(
+        PngEncoder::new(&mut bytes),
+        None,
+        None,
+        &DynamicImage::ImageRgba8(pixels),
+    )?;
+    Ok(bytes)
+}
 fn write(
     mut enc: impl ImageEncoder,
     profile: Option<Vec<u8>>,

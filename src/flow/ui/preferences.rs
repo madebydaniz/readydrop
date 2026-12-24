@@ -17,6 +17,7 @@ pub(crate) enum Group {
     Documents,
     Video,
     Ocr,
+    Privacy,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Entry {
@@ -114,7 +115,7 @@ impl Fields<Entry> for Tools {
     }
     fn focus_order(&self, _: &App) -> Vec<Entry> {
         match self.group {
-            Group::Ocr => vec![Entry::Search],
+            Group::Ocr | Group::Privacy => vec![Entry::Search],
             Group::Pdf | Group::Images if matches!(self.tool, Images | Combine | Resize) => {
                 vec![Entry::Amount]
             }
@@ -132,6 +133,23 @@ impl Fields<Entry> for Tools {
         false
     }
     fn on_edit(&mut self, cx: &mut Context<Self>) {
+        if self.group == Group::Privacy {
+            let marker = self.filter.to_string();
+            let mut next = cx.global::<Store>().library.privacy.clone();
+            next.marker = marker;
+            self.note = if !next.valid() {
+                Some("red-invalid")
+            } else if cx
+                .global_mut::<Store>()
+                .update(|lib| lib.privacy = next)
+                .is_err()
+            {
+                Some("flow-store-error")
+            } else {
+                None
+            };
+            return;
+        }
         if self.field == Some(Entry::Amount) {
             let mut o = self.current(cx);
             let value = number(&self.amount).parse().unwrap_or(u32::MAX);
@@ -174,7 +192,11 @@ impl Tools {
                 group,
                 tool,
                 amount: Editor::default(),
-                filter: Editor::default(),
+                filter: if group == Group::Privacy {
+                    cx.global::<Store>().library.privacy.marker.clone().into()
+                } else {
+                    Editor::default()
+                },
                 pending: None,
                 note: None,
                 runtime: None,
@@ -432,6 +454,37 @@ impl Tools {
 impl Render for Tools {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match self.group {
+            Group::Privacy => {
+                let prefs = &cx.global::<Store>().library.privacy;
+                form::stack()
+                    .child(form::hint(tr("red-review-note")))
+                    .child(label(tr("red-categories")))
+                    .child(form::checklist(
+                        "red-defaults",
+                        redact::CATEGORIES,
+                        prefs.enabled,
+                        cx,
+                        |v, next, cx| {
+                            if cx
+                                .global_mut::<Store>()
+                                .update(|lib| lib.privacy.enabled = next)
+                                .is_err()
+                            {
+                                v.note = Some("flow-store-error")
+                            }
+                            cx.notify()
+                        },
+                    ))
+                    .child(section().child(
+                        field_row("red-marker").child(div().w(px(160.)).child(self.input(
+                            "red-marker",
+                            Entry::Search,
+                            cx,
+                        ))),
+                    ))
+                    .child(form::hint(tr("red-policy")))
+                    .child(form::hint(tr("red-models")))
+            }
             Group::Video => self.video_page(cx),
             Group::Ocr => self.languages_page(cx),
             Group::Documents => {

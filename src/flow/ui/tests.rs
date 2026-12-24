@@ -467,9 +467,6 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
         .into_iter()
         .flat_map(|group| group.items)
     {
-        let ShelfAction::Flow(tool) = action else {
-            panic!("unexpected tool action")
-        };
         let (owner, w) = cx.add_window_view(ShelfWindow::new);
         w.update(|window, cx| {
             owner.update(cx, |view, cx| {
@@ -479,6 +476,13 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
         });
         w.run_until_parked();
         w.update(|_, cx| {
+            if matches!(action, ShelfAction::Redact) {
+                redaction::check_inputs(owner.read(cx), cx, 2);
+                return;
+            }
+            let ShelfAction::Flow(tool) = action else {
+                panic!("unexpected tool action")
+            };
             let panel = owner.read(cx).panel::<Panel>();
             let panel = panel.read(cx);
             if let Some(tool) = tool {

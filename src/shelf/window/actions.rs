@@ -9,6 +9,7 @@ pub(crate) enum ShelfAction {
     GetInfo,
     Trash,
     RenameFiles,
+    Redact,
     Flow(Option<Tool>),
     Video(crate::flow::video::Tool),
     Archive,
@@ -40,12 +41,14 @@ pub(crate) struct Media {
     image: bool,
     pdf: bool,
     office: bool,
+    redact: bool,
 }
 
 impl Media {
     pub(crate) fn filter(self, groups: &mut Vec<ActionGroup>) {
         groups.retain_mut(|group| {
             group.items.retain(|(action, _)| match action {
+                ShelfAction::Redact => self.redact,
                 ShelfAction::Flow(Some(tool)) => {
                     self.office && *tool == Tool::Markdown
                         || self.image && tool.accepts_media(MediaKind::Image)
@@ -65,6 +68,7 @@ impl ShelfWindow {
             .batch_items()
             .filter(|i| !i.directory && !i.content.textual())
         {
+            media.redact |= item.redactable();
             media.office |= crate::flow::markdown::office(&item.path);
             match item.media.and_then(|m| m.kind) {
                 Some(MediaKind::Image) => media.image = true,
@@ -115,6 +119,7 @@ impl ShelfAction {
                 title: "md-documents",
                 items: vec![(Self::Flow(Some(Tool::Markdown)), Tool::Markdown.label())],
             });
+            general.insert(0, (Self::Redact, "red-title"));
             general.insert(0, (Self::Flow(None), "flow-library"));
         }
         if nested_text || nonempty {
@@ -146,6 +151,7 @@ impl ShelfAction {
 
     pub(crate) fn icon_path(self) -> &'static str {
         match self {
+            Self::Redact => "M12 2l8 3v6q0 7-8 11Q4 18 4 11V5zM8 11h8m-8 2h8",
             Self::Video(t) => {
                 use crate::flow::video::Tool::*;
                 match t {
@@ -330,6 +336,7 @@ impl ShelfWindow {
                 }
             }
             ShelfAction::Video(t) => crate::flow::video::ui::open(self, Some(t), window, cx),
+            ShelfAction::Redact => crate::flow::ui::redaction::open(self, window, cx),
             ShelfAction::Flow(tool) => crate::flow::ui::open(self, tool, window, cx),
             ShelfAction::Sort(sort) => {
                 self.overrides.sort = true;

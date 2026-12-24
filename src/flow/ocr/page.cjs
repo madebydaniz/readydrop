@@ -43,7 +43,9 @@ async function recognize(data, w, h, view) {
   const text = read();
   if (!text) return documentMode ? documentResult('empty') : finish('empty');
   const compare = langs.split('+').includes('fas') && +width && data.length <= 2_000_000;
-  if (+width && !compare) return finish('ocr', text);
+  // Image layers use the dimensions of the winning OCR pass, including retries.
+  if (+width && output === 'layer') view = {matrix: [w, 0, 0, h, 0, 0]};
+  if (+width && !compare && output !== 'layer') return finish('ocr', text);
   let lines = layout(api, text);
   const quality = compare ? {confidence: api.MeanTextConf(), coverage: coverage(lines, data, w)} : undefined;
   if (compare && langs !== 'fas' && lines.some(ambiguous)) {

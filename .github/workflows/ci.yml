@@ -86,11 +86,17 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: xvfb-run -a bash tests/markdown-x11.sh
+      - name: Verify Smart Redaction keyboard input and review gate on X11
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: xvfb-run -a bash tests/redaction-x11.sh
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Linux'
         with:
           name: markdown-window
-          path: ${{ runner.temp }}/markdown*.png
+          path: |
+            ${{ runner.temp }}/markdown*.png
+            ${{ runner.temp }}/redaction.png
           retention-days: 3
       - name: Validate Windows AI package identity
         if: runner.os == 'Windows'

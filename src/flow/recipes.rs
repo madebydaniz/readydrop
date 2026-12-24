@@ -187,6 +187,8 @@ impl Defaults {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Library {
     #[serde(default)]
+    pub privacy: redact::Preferences,
+    #[serde(default)]
     pub last_pdf_dir: Option<PathBuf>,
     #[serde(default)]
     pub languages: Option<ocr::models::Languages>,

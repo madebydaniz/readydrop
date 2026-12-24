@@ -1,0 +1,315 @@
+use super::*;
+use std::fs;
+
+fn batch(dir: &Path, names: &[&str], enabled: Flags) -> Batch {
+    let results = dir.join("Results");
+    Batch::new(
+        names
+            .iter()
+            .map(|name| Source {
+                path: dir.join(name),
+                content: Default::default(),
+                directory: false,
+                reference: Default::default(),
+            })
+            .collect(),
+        Preferences {
+            enabled,
+            ..Default::default()
+        },
+        Default::default(),
+        String::new(),
+        results.clone(),
+        Delivery::Results(results),
+    )
+}
+fn evidence(input: &Path, out: &Path) {
+    if let Some(dir) = std::env::var_os("RD_REVIEW") {
+        for path in [input, out] {
+            fs::copy(path, Path::new(&dir).join(path.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn positive_and_negative_cases_preserve_source_ranges() {
+    for (id, source, value, negative) in [
+        (
+            0,
+            "<demo+1@example.org>",
+            "demo+1@example.org",
+            "a@localhost",
+        ),
+        (
+            1,
+            "شماره +۹۸ ۹۱۲ ۱۲۳ ۴۵۶۷",
+            "+۹۸ ۹۱۲ ۱۲۳ ۴۵۶۷",
+            "2025-11-22",
+        ),
+        (
+            2,
+            "کارت ۴۱۱۱ ۱۱۱۱ ۱۱۱۱ ۱۱۱۱",
+            "۴۱۱۱ ۱۱۱۱ ۱۱۱۱ ۱۱۱۱",
+            "4111111111111112",
+        ),
+        (
+            3,
+            "DE89 3704 0044 0532 0130 00 end",
+            "DE89 3704 0044 0532 0130 00",
+            "DE89370400440532013001",
+        ),
+        (4, "Peer 192.0.2.1", "192.0.2.1", "999.999.999.1"),
+        (4, "[2001:db8::1]", "2001:db8::1", "1234:xyz::7x"),
+        (5, "Bearer abcdef0123456", "abcdef0123456", "Bearer short"),
+        (
+            5,
+            "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            "a_random_identifier",
+        ),
+        (6, "رمز عبور: 'متن ۳'", "متن ۳", "password policy"),
+        (6, "Passwort=test", "test", "Passwort: "),
+    ] {
+        let mut flags = [false; 7];
+        flags[id] = true;
+        let p = Progress::default();
+        let hits = detect::find(source, flags, &p).unwrap();
+        assert_eq!(hits.len(), 1, "category {id}");
+        assert_eq!(&source[hits[0].1.clone()], value);
+        assert!(
+            detect::find(negative, flags, &p).unwrap().is_empty(),
+            "category {id}"
+        );
+    }
+}
+#[test]
+fn markdown_source_review_output_and_exact_search() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("notes.md");
+    let source = "---\r\nemail: qa@example.org\r\n---\r\n# Project\n- می‌روم ۱۲\n|qa@example.org|\n```\npassword: FAKE_VALUE\n```\n[qa@example.org](https://example.org/qa@example.org)\n![qa@example.org](asset.png)\n<!-- qa@example.org -->\nمی‌روم ۱۲\n";
+    fs::write(&path, source).unwrap();
+    let mut b = batch(root.path(), &["notes.md"], [true; 7]);
+    let p = Progress::default();
+    b.scan(&p, Ok(None));
+    assert!(!b.can_apply());
+    let doc = b.files[0].review.as_mut().unwrap();
+    assert_eq!(doc.selected(), 7);
+    assert_eq!(doc.search("می‌روم ۱۲").unwrap(), 2);
+    assert_eq!(doc.search("می‌روم ۱۲").unwrap(), 2);
+    assert_eq!(doc.selected(), 9);
+    for hit in &mut doc.hits {
+        hit.selected = false;
+    }
+    assert_eq!(doc.after("[REDACTED]"), source);
+    for hit in &mut doc.hits {
+        hit.selected = true;
+    }
+    doc.hits.last_mut().unwrap().selected = false;
+    doc.reviewed = true;
+    b.apply(&p);
+    let out = &b.files[0].output.as_ref().unwrap().0;
+    let s = fs::read_to_string(out).unwrap();
+    assert!(s.starts_with("---\r\nemail: \"[REDACTED]\"\r\n---\r\n# Project"));
+    assert!(s.contains("password: [REDACTED]") && s.contains("<!-- [REDACTED] -->"));
+    assert!(!s.contains("qa@example.org") && !s.contains("FAKE_VALUE"));
+    assert!(s.contains("https://example.org/%5BREDACTED%5D") && s.contains("](asset.png)"));
+    assert_eq!(s.matches("می‌روم ۱۲").count(), 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    evidence(&path, out);
+}
+#[test]
+fn transparent_image_and_ocr_coordinate_mapping() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("alpha.png");
+    let color = image::Rgba([92u8, 120, 88, 10]);
+    image::RgbaImage::from_pixel(100, 50, color)
+        .save(&path)
+        .unwrap();
+    let mut b = batch(root.path(), &["alpha.png"], [false; 7]);
+    let p = Progress::default();
+    b.scan(&p, Ok(None));
+    let doc = b.files[0].review.as_mut().unwrap();
+    doc.manual([20, 5, 50, 45]).unwrap();
+    doc.reviewed = true;
+    b.apply(&p);
+    let out = &b.files[0].output.as_ref().unwrap().0;
+    let image = image::open(out).unwrap().into_rgba8();
+    for (x, y, c) in image.enumerate_pixels() {
+        assert_eq!(
+            *c,
+            if (20..50).contains(&x) && (5..45).contains(&y) {
+                image::Rgba([0, 0, 0, 255])
+            } else {
+                color
+            }
+        );
+    }
+    evidence(&path, out);
+    let mut text = String::new();
+    let words = transcribe(
+        ocr::Placement {
+            matrix: [200., 0., 0., 100., 0., 0.],
+            rows: vec![vec![ocr::Word {
+                word: "code".into(),
+                x: 44,
+                y: 14,
+                w: 52,
+                h: 72,
+                native: false,
+            }]],
+        },
+        [100, 50],
+        &mut text,
+    )
+    .unwrap();
+    assert_eq!(words[0], (0..4, [20, 5, 50, 45]));
+}
+#[test]
+fn oriented_jpeg_removes_private_chunks_and_keeps_source() {
+    use image::ImageEncoder;
+    let root = tempfile::tempdir().unwrap();
+    let mut bytes = vec![];
+    let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut bytes);
+    let mut exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0".to_vec();
+    exif.extend(b"THUMBNAIL_PRIVATE");
+    enc.set_exif_metadata(exif).unwrap();
+    enc.write_image(
+        &vec![176; 60 * 40 * 3],
+        60,
+        40,
+        image::ExtendedColorType::Rgb8,
+    )
+    .unwrap();
+    let path = root.path().join("rotated.jpg");
+    fs::write(&path, &bytes).unwrap();
+    let mut b = batch(root.path(), &["rotated.jpg"], [false; 7]);
+    let p = Progress::default();
+    b.scan(&p, Ok(None));
+    let doc = b.files[0].review.as_mut().unwrap();
+    assert_eq!(doc.picture.as_ref().unwrap().size, [40, 60]);
+    doc.manual([0, 40, 40, 60]).unwrap();
+    doc.reviewed = true;
+    b.apply(&p);
+    let out = &b.files[0].output.as_ref().unwrap().0;
+    let pixels = image::open(out).unwrap().into_rgba8();
+    assert_eq!(pixels.dimensions(), (40, 60));
+    assert_eq!(pixels.get_pixel(30, 50).0, [0, 0, 0, 255]);
+    assert!(pixels.get_pixel(30, 30).0[0] > 100);
+    let png = fs::read(out).unwrap();
+    for tag in ["eXIf", "iTXt", "tEXt", "THUMBNAIL_PRIVATE", "iCCP"] {
+        assert!(!png.windows(tag.len()).any(|s| s == tag.as_bytes()))
+    }
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    evidence(&path, out);
+}
+#[test]
+fn cancel_change_partial_publication_rescan_and_retry() {
+    let root = tempfile::tempdir().unwrap();
+    let names = ["one.md", "two.md"];
+    for name in names {
+        fs::write(root.path().join(name), "password: demo").unwrap()
+    }
+    let mut b = batch(root.path(), &names, [true; 7]);
+    let p = Progress::default();
+    b.scan(&p, Ok(None));
+    for e in &mut b.files {
+        e.review.as_mut().unwrap().reviewed = true
+    }
+    p.cancel.store(true, Relaxed);
+    b.apply(&p);
+    assert!(!b.results.exists());
+    p.cancel.store(false, Relaxed);
+    fs::create_dir(&b.results).unwrap();
+    fs::write(b.results.join("one - Redacted.md"), "prior").unwrap();
+    fs::write(root.path().join("two.md"), "password: changed").unwrap();
+    b.apply(&p);
+    let first = b.files[0].output.clone().unwrap();
+    assert_eq!(b.files[1].error, Some(CHANGED));
+    assert!(b.files[1].review.is_none());
+    assert_eq!(
+        fs::read_to_string(b.results.join("one - Redacted.md")).unwrap(),
+        "prior"
+    );
+    b.scan(&p, Ok(None));
+    assert!(!b.can_apply());
+    b.files[1].review.as_mut().unwrap().reviewed = true;
+    b.apply(&p);
+    b.apply(&p);
+    assert!(b.files[1].output.is_some());
+    assert_eq!(b.files[0].output, Some(first));
+    assert_eq!(fs::read_dir(&b.results).unwrap().count(), 3);
+}
+#[test]
+fn local_ocr_real_image_to_review_to_png() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("receipt.png");
+    fs::copy("tests/ocr/en.png", &path).unwrap();
+    let mut b = batch(root.path(), &["receipt.png"], [true; 7]);
+    b.query = "4827".into();
+    let p = Progress::default();
+    b.scan(&p, Ok(None));
+    assert_eq!(b.files[0].error, None);
+    let doc = b.files[0].review.as_mut().unwrap();
+    let rect = doc
+        .hits
+        .iter()
+        .find(|h| h.category == CUSTOM)
+        .unwrap()
+        .boxes[0];
+    doc.reviewed = true;
+    b.apply(&p);
+    let out = &b.files[0].output.as_ref().unwrap().0;
+    let pixels = image::open(out).unwrap().into_rgba8();
+    for y in rect[1]..rect[3] {
+        for x in rect[0]..rect[2] {
+            assert_eq!(pixels.get_pixel(x, y).0, [0, 0, 0, 255])
+        }
+    }
+    evidence(&path, out);
+}
+#[test]
+fn webp_manual_only_folder_failure_then_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("manual.webp");
+    fs::copy("tests/ocr/alpha.webp", &input).unwrap();
+    let bytes = fs::read(&input).unwrap();
+    let mut batch = batch(dir.path(), &["manual.webp"], [false; 7]);
+    let folder = dir.path().join("chosen");
+    batch.destination = Delivery::Folder(folder.clone());
+    let p = Progress::default();
+    batch.scan(&p, Err("ocr-language-missing"));
+    let doc = batch.files[0].review.as_mut().unwrap();
+    assert!(doc.hits.is_empty());
+    doc.manual([0, 0, 1, 1]).unwrap();
+    doc.reviewed = true;
+    batch.apply(&p);
+    assert_eq!(batch.files[0].error, Some("flow-write"));
+    fs::create_dir(&folder).unwrap();
+    batch.apply(&p);
+    batch.apply(&p);
+    let output = folder.join("manual - Redacted.png");
+    assert_eq!(
+        image::open(&output).unwrap().to_rgba8().get_pixel(0, 0).0,
+        [0, 0, 0, 255]
+    );
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
+    assert_eq!(fs::read(&input).unwrap(), bytes);
+    evidence(&input, &output);
+}
+
+#[test]
+fn malformed_utf8_and_invalid_markers_do_not_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("bad.md"), [0xff, 0xbe]).unwrap();
+    let mut b = batch(dir.path(), &["bad.md"], [true; 7]);
+    b.scan(&Progress::default(), Ok(None));
+    assert_eq!(b.files[0].error, Some(INVALID));
+    assert!(!b.can_apply());
+    for marker in ["", "  ", "<!--", "a\nb", "[click](url)"] {
+        b.preferences.marker = marker.into();
+        assert!(!b.preferences.valid());
+    }
+}

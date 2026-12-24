@@ -9,7 +9,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 mod delivery;
-pub(super) use delivery::publish_new;
+pub(super) use delivery::{publish_new, write_staged};
 
 const WRITE: &str = "flow-write";
 pub(super) const STOP: &str = "flow-stopped";
@@ -26,6 +26,20 @@ pub(super) struct Progress {
     pub cancel: AtomicBool,
 }
 impl Progress {
+    pub(super) fn acquire(&self, ocr: bool) -> Result<std::sync::MutexGuard<'static, ()>> {
+        let gate = if ocr { &OCR } else { &CODEC };
+        loop {
+            self.check()?;
+            use std::sync::TryLockError;
+            match gate.try_lock() {
+                Ok(guard) => return Ok(guard),
+                Err(TryLockError::Poisoned(err)) => return Ok(err.into_inner()),
+                Err(TryLockError::WouldBlock) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+            }
+        }
+    }
     pub(super) fn check(&self) -> Result<()> {
         if self.cancel.load(Relaxed) {
             Err(STOP)
@@ -199,24 +213,9 @@ impl Job {
                     p.file.store(i + 1, Relaxed);
                     p.pages.store(0, Relaxed);
                 }
-                let gate = if step.tool.uses_ocr() || step.tool == Markdown {
-                    &OCR
-                } else {
-                    &CODEC
-                };
-                let _guard = loop {
-                    use std::sync::TryLockError;
-                    match gate.try_lock() {
-                        Ok(guard) => break guard,
-                        Err(TryLockError::Poisoned(err)) => break err.into_inner(),
-                        Err(TryLockError::WouldBlock) if p.check().is_err() => {
-                            run.report.cancelled = true;
-                            break 'steps;
-                        }
-                        Err(TryLockError::WouldBlock) => {
-                            std::thread::sleep(std::time::Duration::from_millis(20));
-                        }
-                    }
+                let Ok(_guard) = p.acquire(step.tool.uses_ocr() || step.tool == Markdown) else {
+                    run.report.cancelled = true;
+                    break 'steps;
                 };
                 if p.check().is_err() {
                     run.report.cancelled = true;

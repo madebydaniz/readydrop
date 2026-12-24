@@ -4,6 +4,7 @@ mod metadata;
 pub(crate) mod ocr;
 mod plan;
 mod recipes;
+pub(crate) mod redact;
 pub(crate) mod ui;
 pub(crate) mod video;
 pub(crate) use recipes::Defaults;

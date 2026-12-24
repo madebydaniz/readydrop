@@ -445,15 +445,23 @@ pub(crate) fn metadata_checklist<T: 'static>(
     cx: &Context<T>,
     set: fn(&mut T, [bool; 8], &mut Context<T>),
 ) -> Div {
+    checklist("metadata-bulk", TAG_LABELS, values, cx, set)
+}
+pub(crate) fn checklist<T: 'static, const N: usize>(
+    id: &'static str,
+    keys: [&'static str; N],
+    values: [bool; N],
+    cx: &Context<T>,
+    set: fn(&mut T, [bool; N], &mut Context<T>),
+) -> Div {
     let count = values.iter().filter(|v| **v).count();
     let mut group = section()
-        .child(Selection::new(count, values.len()).controls(
-            "metadata-bulk",
-            cx,
-            move |v, all, cx| set(v, [all; 8], cx),
-        ))
+        .child(
+            Selection::new(count, values.len())
+                .controls(id, cx, move |v, all, cx| set(v, [all; N], cx)),
+        )
         .child(divider());
-    for (i, key) in TAG_LABELS.into_iter().enumerate() {
+    for (i, key) in keys.into_iter().enumerate() {
         if i > 0 {
             group = group.child(divider())
         }
