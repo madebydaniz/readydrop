@@ -101,42 +101,43 @@ fn transcribe(
     Ok(spans)
 }
 
-// The OCR process reads its own grayscale input. Build the fit image while it runs.
+// Send the same fit frame to the viewer while the OCR process reads its grayscale input.
 fn image_preview(
     pixels: image::DynamicImage,
     mut ocr: Option<ocr::Document>,
     p: &Progress,
-) -> Result<(image::RgbaImage, Option<ocr::Placement>)> {
+    show: impl FnOnce(image::RgbaImage) -> Result<()>,
+) -> Result<(usize, Option<ocr::Placement>)> {
     let large = pixels.width().max(pixels.height()) > 1024;
-    let thumbnail = || pixels.thumbnail(1024, 1024).into_rgba8();
+    let render = move || {
+        let frame = if large {
+            pixels.thumbnail(1024, 1024).into_rgba8()
+        } else {
+            pixels.into_rgba8()
+        };
+        let bytes = frame.len();
+        p.check()?;
+        show(frame)?;
+        Ok::<_, &'static str>(bytes)
+    };
     if large && let Some(doc) = &mut ocr {
         return std::thread::scope(|scope| {
-            let frame = std::thread::Builder::new().spawn_scoped(scope, thumbnail);
-            let words = doc.image_words(p)?;
-            let image = match frame {
-                Ok(task) => task.join().map_err(|_| INVALID)?,
-                Err(_) => thumbnail(),
-            };
-            Ok((image, words))
+            let recognition = std::thread::Builder::new()
+                .spawn_scoped(scope, || doc.image_words(p))
+                .map_err(|_| ocr::FAILED)?;
+            let bytes = render()?;
+            Ok((bytes, recognition.join().map_err(|_| ocr::FAILED)??))
         });
     }
-    let frame = if large {
-        thumbnail()
-    } else {
-        pixels.into_rgba8()
-    };
     Ok((
-        frame,
-        match ocr {
-            Some(mut doc) => doc.image_words(p)?,
-            None => None,
-        },
+        render()?,
+        ocr.map(|mut doc| doc.image_words(p)).transpose()?.flatten(),
     ))
 }
 
-pub(super) struct Scanned {
-    pub review: Review,
-    pub preview: Option<image::RgbaImage>,
+pub(super) enum ScanEvent<F> {
+    Preview(F),
+    Complete(Result<Review>),
 }
 
 impl Review {
@@ -145,11 +146,11 @@ impl Review {
         settings: Option<ocr::Settings>,
         models: Option<&Path>,
         p: &Progress,
-    ) -> Result<Scanned> {
+        preview: impl FnOnce(image::RgbaImage, [u32; 2]) -> Result<()>,
+    ) -> Result<Self> {
         let path = &source.path;
         let (stamp, data) = Stamp::read(path, source.reference.identity().as_ref())?;
         let mut text = String::new();
-        let mut frame = None;
         let picture = if Format::sniff(&data).is_some() {
             let picture = pixels::decode(&data)?;
             let size = [picture.pixels.width(), picture.pixels.height()];
@@ -157,9 +158,8 @@ impl Review {
                 .map(|settings| ocr::Document::from_picture(&picture, settings, models))
                 .transpose()?;
             p.check()?;
-            let (preview, placement) = image_preview(picture.pixels, prepared, p)?;
-            let preview_bytes = preview.len();
-            frame = Some(preview);
+            let (preview_bytes, placement) =
+                image_preview(picture.pixels, prepared, p, |frame| preview(frame, size))?;
             let words = match placement {
                 Some(place) => transcribe(place, size, &mut text)?,
                 None => vec![],
@@ -182,15 +182,12 @@ impl Review {
             }
             None
         };
-        Ok(Scanned {
-            preview: frame,
-            review: Self {
-                stamp,
-                text,
-                picture,
-                hits: vec![],
-                reviewed: false,
-            },
+        Ok(Self {
+            stamp,
+            text,
+            picture,
+            hits: vec![],
+            reviewed: false,
         })
     }
     fn suggest(&mut self, category: usize, range: Range<usize>) -> Result<()> {
@@ -341,7 +338,7 @@ impl Scan {
         mut self,
         p: &Progress,
         models: Result<Option<&Path>>,
-        mut ready: impl FnMut(usize, Result<Scanned>),
+        mut ready: impl FnMut(usize, ScanEvent<(image::RgbaImage, [u32; 2])>),
     ) {
         let read = self.enabled.contains(&true) || !self.query.trim().is_empty();
         for (n, (i, source)) in self.pending.into_iter().enumerate() {
@@ -352,13 +349,19 @@ impl Scan {
             let result = (|| {
                 let md = markdown_file(&source.path);
                 let _lock = p.acquire(read && !md)?;
-                let mut scanned = Review::extract(
+                let mut doc = Review::extract(
                     &source,
                     read.then_some(self.settings),
                     if read && !md { models? } else { None },
                     p,
+                    |image, size| {
+                        if image.len() > self.budget {
+                            return Err(LIMIT);
+                        }
+                        ready(i, ScanEvent::Preview((image, size)));
+                        Ok(())
+                    },
                 )?;
-                let doc = &mut scanned.review;
                 let used = doc.memory();
                 if used > self.budget {
                     return Err(LIMIT);
@@ -370,13 +373,13 @@ impl Scan {
                 doc.hits.sort_by_key(|h| h.category);
                 p.check()?;
                 self.budget -= used;
-                Ok(scanned)
+                Ok(doc)
             })();
             if p.check().is_err() {
                 break;
             }
             p.done.store(self.completed + n + 1, Relaxed);
-            ready(i, result);
+            ready(i, ScanEvent::Complete(result));
         }
     }
 }

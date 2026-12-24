@@ -644,6 +644,29 @@ impl Panel {
                         .child(self.findings(doc, dark, cx)),
                 )
             }
+        } else if scanning
+            && f.error.is_none()
+            && f.output.is_none()
+            && let Some(frame) = &self.locations[i].frame
+        {
+            main = main
+                .child(
+                    card()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .child(frame.still()),
+                )
+                .when(!compact, |r| {
+                    r.child(
+                        card()
+                            .w(px(334.))
+                            .h_full()
+                            .items_center()
+                            .justify_center()
+                            .child(form::loading("red-scanning")),
+                    )
+                });
         } else {
             main = main.child(card().flex_1().child(hint(tr(f.error.unwrap_or(state)))))
         }

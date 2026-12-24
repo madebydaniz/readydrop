@@ -122,6 +122,17 @@ pub(crate) struct RegionPreview {
     full_resolution: bool,
 }
 impl RegionPreview {
+    pub fn still(&self) -> impl IntoElement + use<> {
+        div()
+            .debug_selector(|| "region-pending".into())
+            .size_full()
+            .child(
+                img(ImageSource::Render(self.frame.clone()))
+                    .size_full()
+                    .object_fit(gpui::ObjectFit::Contain),
+            )
+    }
+
     pub fn new(preview: image::RgbaImage, size: Point) -> Self {
         Self {
             full_resolution: preview.dimensions() == (size[0], size[1]),

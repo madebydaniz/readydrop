@@ -357,7 +357,7 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
             batch
                 .scanner(None)
                 .run(&Progress::default(), Ok(None), |_, item| {
-                    pages.push(item.map(preview_frame))
+                    pages.push(preview_frame(item))
                 });
             v.batch = Some(batch);
             v.locations.resize_with(2, Location::default);
@@ -368,6 +368,15 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     w.run_until_parked();
     let host = panel.read_with(w, |v, _| v.host.unwrap());
     let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    assert!(w.debug_bounds("region-pending").is_some());
+    assert!(w.debug_bounds("region-editor").is_none());
+    w.update(|w, cx| {
+        panel.update(cx, |v, cx| {
+            v.scanned(0, pages.remove(0), w, cx);
+            v.scanned(1, pages.remove(0), w, cx);
+        })
+    });
     w.run_until_parked();
     form::click(w, "@100%");
     let origin = w.debug_bounds("region-editor").unwrap().origin;
@@ -387,6 +396,10 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
         Default::default(),
     );
     w.run_until_parked();
+    form::click(w, "red-next");
+    assert!(w.debug_bounds("region-pending").is_some());
+    assert!(w.debug_bounds("region-editor").is_none());
+    form::click(w, "red-prev");
     w.update(|w, cx| {
         panel.update(cx, |v, cx| {
             assert!(v.task.is_some());

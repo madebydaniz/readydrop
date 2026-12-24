@@ -6,7 +6,7 @@ use crate::{
     ui::components::{button::secondary, region::Regions, text_preview::TextPreview},
 };
 use form::{divider, hint, section};
-use redact::{Batch, CATEGORIES, CUSTOM, MANUAL, Review};
+use redact::{Batch, CATEGORIES, CUSTOM, MANUAL, Review, ScanEvent};
 use std::collections::HashSet;
 mod host;
 mod review;
@@ -163,12 +163,11 @@ impl Fields<Field> for Panel {
     }
 }
 
-fn preview_frame(file: redact::Scanned) -> (Review, Option<RegionPreview>) {
-    let frame = file
-        .preview
-        .zip(file.review.picture.as_ref())
-        .map(|(image, pic)| RegionPreview::new(image, pic.size));
-    (file.review, frame)
+fn preview_frame(event: ScanEvent<(image::RgbaImage, [u32; 2])>) -> ScanEvent<RegionPreview> {
+    match event {
+        ScanEvent::Preview((image, size)) => ScanEvent::Preview(RegionPreview::new(image, size)),
+        ScanEvent::Complete(result) => ScanEvent::Complete(result),
+    }
 }
 
 impl Panel {
@@ -366,7 +365,7 @@ impl Panel {
                 .map(|lease| lease.as_ref().map(|l| l.directory()))
                 .map_err(|s| *s);
             scan.run(&progress, models, |i, result| {
-                let item = result.map(preview_frame);
+                let item = preview_frame(result);
                 if send.try_send((i, item)).is_err() {
                     progress.cancel.store(true, Relaxed);
                 }
@@ -389,6 +388,14 @@ impl Panel {
                     v.begin_review(0, w, cx);
                 }
                 if v.progress.cancel.load(Relaxed) {
+                    let model = &mut v.model;
+                    if let Some(batch) = &model.batch {
+                        for (place, e) in model.locations.iter_mut().zip(&batch.files) {
+                            if e.review.is_none() {
+                                place.frame = None
+                            }
+                        }
+                    }
                     v.note = Some("flow-stopped");
                 }
                 if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
@@ -408,19 +415,34 @@ impl Panel {
     fn scanned(
         &mut self,
         i: usize,
-        item: Result<(Review, Option<RegionPreview>)>,
+        item: ScanEvent<RegionPreview>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(batch) = self.batch.as_mut() else {
             return;
         };
-        let mut place = Location::default();
-        batch.files[i].scanned(item.map(|(review, frame)| {
-            place.frame = frame;
-            review
-        }));
-        self.locations[i] = place;
+        match item {
+            ScanEvent::Preview(frame) => {
+                self.locations[i] = Location {
+                    frame: Some(frame),
+                    ..Default::default()
+                };
+                if self.page == Page::Setup {
+                    self.begin_review(i, w, cx)
+                } else if self.active == i {
+                    cx.notify()
+                }
+                return;
+            }
+            ScanEvent::Complete(result) => {
+                let reset = !result.as_ref().is_ok_and(|r| r.picture.is_some());
+                batch.files[i].scanned(result);
+                if reset {
+                    self.locations[i] = Location::default();
+                }
+            }
+        }
         if self.page == Page::Setup {
             self.begin_review(i, w, cx);
         } else if self.active == i {

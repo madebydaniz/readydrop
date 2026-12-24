@@ -7,7 +7,9 @@ impl Batch {
     }
     fn resume(&mut self, p: &Progress, models: Result<Option<&Path>>, only: Option<usize>) {
         self.scanner(only).run(p, models, |i, result| {
-            self.files[i].scanned(result.map(|file| file.review))
+            if let ScanEvent::Complete(file) = result {
+                self.files[i].scanned(file)
+            }
         })
     }
 }
@@ -341,7 +343,10 @@ fn cancelled_scan_keeps_decisions_and_only_scans_pending_inputs() {
     let p = Progress::default();
     b.scanner(None).run(&p, Ok(None), |i, item| {
         assert_eq!(i, 0);
-        let mut first = item.unwrap().review;
+        let ScanEvent::Complete(item) = item else {
+            panic!("unexpected preview for text")
+        };
+        let mut first = item.unwrap();
         first.reviewed = true;
         b.files[i].scanned(Ok(first));
         assert!(!b.can_apply(), "remaining inputs still need a scan");
