@@ -79,6 +79,16 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 2
         run: bash tests/x11.sh
+      - name: Verify Markdown Quick Apply and capture the isolated X11 window
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: xvfb-run -a bash tests/markdown-x11.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: markdown-window
+          path: ${{ runner.temp }}/markdown.png
+          retention-days: 3
       - name: Validate Windows AI package identity
         if: runner.os == 'Windows'
         shell: pwsh
