@@ -1,6 +1,6 @@
 # Updates and app data
 
-[Choose your installer](../index.md) · [Convert documents to Markdown](markdown.md)
+[Choose your installer](../index.md) · [Convert documents to Markdown](markdown.md) · [Smart Redaction](smart-redaction.md)
 
 ## First upgrade
 
