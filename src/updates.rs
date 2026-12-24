@@ -252,7 +252,7 @@ fn tick(cx: &mut App) {
 }
 pub(crate) fn install(cx: &mut App) {
     let (tx, rx) = mpsc::channel();
-    let driver = release().and_then(|r| native::Driver::new(r, tx.clone()));
+    let driver = native::Driver::new(release(), tx.clone());
     let stage = driver
         .as_ref()
         .map_or(Stage::Unavailable, native::Driver::initial);
@@ -268,6 +268,11 @@ pub(crate) fn install(cx: &mut App) {
         restarting: false,
     });
     if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
+        && std::env::args_os().any(|arg| arg == "--qa-settings")
+    {
+        cx.defer(crate::settings::preferences::open);
+    }
+    if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
         && std::env::args_os().any(|arg| arg == "--qa-update")
     {
         cx.spawn(async move |cx| {
@@ -276,6 +281,14 @@ pub(crate) fn install(cx: &mut App) {
         })
         .detach();
     }
+    #[cfg(windows)]
+    cx.on_app_quit(|cx| {
+        if let Some(driver) = &cx.global::<Client>().driver {
+            driver.close()
+        }
+        async {}
+    })
+    .detach();
     if stage == Stage::Unavailable {
         return;
     }
@@ -315,5 +328,35 @@ mod tests {
         assert!(!gate.reserve(false));
         gate.installing = false;
         assert!(gate.enter().is_some());
+    }
+
+    #[gpui::test]
+    fn install_waits_for_workers_and_fails_closed_if_snapshot_cannot_be_saved(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("history.json");
+        cx.update(|cx| {
+            recovery::install(cx, file.clone());
+            install(cx);
+            let held = work(cx).unwrap();
+            handle(Event::State(Stage::Waiting), cx);
+            tick(cx);
+            assert_eq!(cx.global::<Client>().stage, Stage::Waiting);
+            assert!(!installing(cx));
+            drop(held);
+            std::fs::create_dir(&file).unwrap();
+            tick(cx);
+            assert_eq!(cx.global::<Client>().stage, Stage::Failed);
+            assert!(work(cx).is_some());
+            std::fs::remove_dir(&file).unwrap();
+            handle(Event::State(Stage::Waiting), cx);
+            tick(cx);
+            assert_eq!(cx.global::<Client>().stage, Stage::Installing);
+            assert!(file.is_file());
+            assert!(work(cx).is_none());
+            handle(Event::State(Stage::Failed), cx);
+            assert!(work(cx).is_some());
+        });
     }
 }

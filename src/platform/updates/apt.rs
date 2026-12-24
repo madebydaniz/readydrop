@@ -45,8 +45,8 @@ fn candidate() -> Option<String> {
     )
 }
 impl Driver {
-    pub(crate) fn new(_: &Release, tx: Sender<Event>) -> Option<Self> {
-        Some(Self(tx))
+    pub(crate) fn new(release: Option<&Release>, tx: Sender<Event>) -> Option<Self> {
+        release.map(|_| Self(tx))
     }
     pub(crate) fn initial(&self) -> Stage {
         Stage::Idle

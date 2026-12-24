@@ -35,11 +35,12 @@ mod desktop {
     // Both libraries retain callbacks (and Sparkle registers ObjC classes).
     // Only load the named library from the application, once per process.
     impl Driver {
-        pub(crate) fn new(release: &Release, tx: Sender<Event>) -> Option<Self> {
+        pub(crate) fn new(release: Option<&Release>, tx: Sender<Event>) -> Option<Self> {
             #[cfg(windows)]
             if win::packaged() {
                 return Some(Self { library: None });
             }
+            let release = release?;
             let root = crate::platform::resources::root()?;
             #[cfg(target_os = "macos")]
             let file = root.parent()?.join("Frameworks/ReadyDropUpdates.dylib");
@@ -64,6 +65,12 @@ mod desktop {
             #[cfg(windows)]
             win::start(lib, release)?;
             Some(Self { library: Some(lib) })
+        }
+        #[cfg(windows)]
+        pub(crate) fn close(&self) {
+            if let Some(lib) = self.library {
+                win::cleanup(lib);
+            }
         }
         pub(crate) fn initial(&self) -> Stage {
             #[cfg(windows)]
@@ -114,6 +121,14 @@ mod desktop {
             sync::{Mutex, mpsc::SyncSender},
         };
         static PERMIT: Mutex<Option<SyncSender<bool>>> = Mutex::new(None);
+        static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        pub(super) fn cleanup(lib: &Library) {
+            CLOSING.store(true, std::sync::atomic::Ordering::Release);
+            resume(false);
+            if let Ok(close) = unsafe { lib.get::<extern "C" fn()>(b"win_sparkle_cleanup") } {
+                close();
+            }
+        }
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GetCurrentPackageFullName(size: *mut u32, name: *mut u16) -> i32;
@@ -127,7 +142,7 @@ mod desktop {
             let Ok(mut pending) = PERMIT.lock() else {
                 return 0;
             };
-            if pending.is_some() {
+            if pending.is_some() || CLOSING.load(std::sync::atomic::Ordering::Acquire) {
                 return 0;
             }
             *pending = Some(tx);
@@ -195,6 +210,7 @@ mod desktop {
             api!("set_did_find_update_callback", Callback)(found);
             api!("set_did_not_find_update_callback", Callback)(current);
             api!("set_update_cancelled_callback", Callback)(cancel);
+            api!("set_update_skipped_callback", Callback)(cancel);
             api!("set_update_postponed_callback", Callback)(cancel);
             api!("set_update_dismissed_callback", Callback)(cancel);
             api!("init", extern "C" fn())();
