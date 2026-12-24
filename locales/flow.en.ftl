@@ -346,3 +346,7 @@ md-empty = No usable text. Check the document and OCR settings.
 md-formula = Missing cached values. Formulas shown as text.
 md-format = Some number formats were exported as raw values.
 md-overlap = PDF text conflicts with OCR. Choose Always run OCR and review the result.
+bulk-select = Select all
+bulk-clear = Deselect all
+bulk-results = Select results
+bulk-count = { $count } of { $total }

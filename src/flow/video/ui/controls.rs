@@ -277,8 +277,8 @@ impl Panel {
                     v.change().reduce ^= true;
                     cx.notify()
                 })),
-            Strip => form::metadata_checklist(s.metadata.0, cx, |v, i, _| {
-                v.change().metadata.0[i] ^= true
+            Strip => form::metadata_checklist(s.metadata.0, cx, |v, values, _| {
+                v.change().metadata.0 = values
             }),
             Watermark => self.watermark(cx),
             Crop => {

@@ -242,7 +242,7 @@ impl Panel {
             return panel;
         };
         let view = entity.read(cx);
-        let selected = view.shelf.selection_count() > 0;
+        let selected = view.shelf.has_selection();
         panel.sources = view
             .shelf
             .items

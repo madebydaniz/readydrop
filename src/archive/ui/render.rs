@@ -349,7 +349,19 @@ impl Panel {
             content = content.child(small(e).text_color(rgb(0xd94a3b)));
         }
         content.when(!rules.rules.is_empty(), |s| {
-            s.child(
+            let count = rules.rules.iter().filter(|r| r.enabled).count();
+            s.child(form::Selection::new(count, rules.rules.len()).controls(
+                "bulk-rules",
+                cx,
+                |v, all, cx| {
+                    let mut list = v.options(cx).exclusions;
+                    for item in &mut list.rules {
+                        item.enabled = all;
+                    }
+                    v.set_rules(list, cx);
+                },
+            ))
+            .child(
                 row().flex_wrap().children(
                     rules
                         .rules

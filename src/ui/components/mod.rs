@@ -6,6 +6,7 @@ pub(crate) mod input;
 mod paragraph;
 pub(crate) mod picker;
 pub(crate) mod preferences;
+pub(crate) mod selection;
 pub(crate) mod slider;
 pub(crate) mod text_preview;
 pub(crate) mod theme;

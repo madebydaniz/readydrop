@@ -33,6 +33,21 @@ echo "Markdown Quick Action ${WIDTH}x${HEIGHT}"
 ffmpeg -loglevel error -f x11grab -window_id "$id" -i "$DISPLAY" -frames:v 1 -threads 1 -y "$RUNNER_TEMP/markdown.png"
 [[ $WIDTH == 408 ]]
 grep -x "Markdown scan height $HEIGHT" "$dir/app.log"
+# Choose Inputs, clear the original batch and pick two rows. Restore the
+# full selection before the existing four-output comparison.
+click_in_panel() {
+    xdotool mousemove --window "$id" "$1" "$2"
+    sleep 0.15
+    xdotool click 1
+    sleep 0.3
+}
+click_in_panel 156 39
+click_in_panel 141 114
+click_in_panel 54 164
+click_in_panel 54 220
+ffmpeg -loglevel error -f x11grab -window_id "$id" -i "$DISPLAY" -frames:v 1 -threads 1 -y "$RUNNER_TEMP/markdown-selection.png"
+click_in_panel 55 114
+click_in_panel 358 31
 xdotool mousemove --window "$id" 356 31
 sleep 0.2
 xdotool click 1

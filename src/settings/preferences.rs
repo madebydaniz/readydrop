@@ -700,6 +700,29 @@ impl Preferences {
         div()
             .p(px(16.))
             .child(div().mb(px(10.)).child(tr("ignore-help")))
+            .when_some(rows, |v, apps| {
+                let entries: Vec<_> = apps
+                    .iter()
+                    .map(|a| (a.id.clone(), a.name.clone()))
+                    .collect();
+                let n = entries
+                    .iter()
+                    .filter(|(k, _)| selected.contains_key(k))
+                    .count();
+                v.child(
+                    form::Selection::new(n, entries.len())
+                        .with_hidden(!selected.is_empty())
+                        .controls("bulk-apps", cx, move |_, all, cx| {
+                            Activation::edit(cx, |prefs| {
+                                if all {
+                                    prefs.ignored.extend(entries.iter().cloned())
+                                } else {
+                                    prefs.ignored.clear()
+                                }
+                            })
+                        }),
+                )
+            })
             .child(list)
     }
 
@@ -790,6 +813,23 @@ impl Preferences {
             .p(px(16.))
             .child(div().font_weight(FontWeight::BOLD).child(tr("shortcuts")))
             .child(div().mt(px(6.)).mb(px(14.)).child(tr("shortcut-help")))
+            .child(
+                form::Selection::new(
+                    bindings.0.iter().filter(|b| b.enabled).count(),
+                    bindings.0.len(),
+                )
+                .controls("bulk-shortcuts", cx, move |v, all, cx| {
+                    let mut error = false;
+                    for (i, mut binding) in bindings.0.into_iter().enumerate() {
+                        binding.enabled = all;
+                        error |= !shortcuts::change(i, binding, cx);
+                    }
+                    v.sheet = Some(Sheet::Shortcuts {
+                        recording: None,
+                        error,
+                    });
+                }),
+            )
             .child(
                 div()
                     .border_1()

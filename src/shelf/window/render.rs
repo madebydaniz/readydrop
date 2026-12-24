@@ -595,6 +595,7 @@ impl ShelfWindow {
                         item.selected = i == index;
                     }
                 }
+                this.shelf.cleared = this.shelf.selection_count() == 0;
                 cx.notify();
             }));
         if !item.available() {
@@ -610,6 +611,12 @@ impl ShelfWindow {
 
     fn expanded(&self, colors: Palette, cx: &Context<Self>) -> Div {
         let selected = self.shelf.selection_count();
+        let eligible = self.shelf.items.iter().filter(|i| i.available());
+        let total = eligible.clone().count();
+        let checked = eligible.filter(|i| i.selected).count();
+        let selection = crate::ui::components::form::Selection::new(checked, total)
+            .with_hidden(selected > 0)
+            .controls("bulk-shelf", cx, |v, all, _| v.shelf.set_selection(all));
         let count = self.shelf.items.len();
         let batch = Batch::for_drag(&self.shelf);
         let available = batch.len();
@@ -689,7 +696,7 @@ impl ShelfWindow {
                         )
                     }),
             )
-            .when(!self.shelf.items.is_empty(), |bar| {
+            .when(!self.shelf.items.is_empty() && !self.shelf.cleared, |bar| {
                 bar.child(
                     control("flow-library", ShelfAction::Flow(None).icon_path()).on_click(
                         cx.listener(|s, _, w, cx| s.perform(ShelfAction::Flow(None), w, cx)),
@@ -742,7 +749,9 @@ impl ShelfWindow {
                 15.,
                 export_text,
             ))
-            .child(if available == 0 {
+            .child(if self.shelf.cleared {
+                tr("flow-empty")
+            } else if available == 0 {
                 tr("missing")
             } else if selected == 0 && available < count {
                 format!("{} ({available})", tr("drag-files"))
@@ -791,6 +800,7 @@ impl ShelfWindow {
             .gap_2()
             .p(px(10.))
             .child(header)
+            .child(selection)
             .child(entries)
             .child(footer)
     }

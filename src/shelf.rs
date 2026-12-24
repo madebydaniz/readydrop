@@ -183,6 +183,7 @@ pub struct Shelf {
     pub items: Vec<Item>,
     pub sort: Sort,
     next_id: usize,
+    cleared: bool,
     store: Option<crate::content::Store>,
 }
 
@@ -225,6 +226,7 @@ impl Shelf {
             self.next_id += 1;
         }
         if !added.is_empty() {
+            self.cleared = false;
             self.items.extend(added);
             if self.sort != Sort::Added {
                 self.sort_by(self.sort);
@@ -384,6 +386,17 @@ impl Shelf {
             .try_fold(0_u64, |sum, item| sum.checked_add(item.bytes?))
     }
 
+    pub(crate) fn has_selection(&self) -> bool {
+        self.cleared || self.items.iter().any(|i| i.selected)
+    }
+
+    fn set_selection(&mut self, all: bool) {
+        for item in &mut self.items {
+            item.selected = all && item.available();
+        }
+        self.cleared = !all;
+    }
+
     pub fn selection_count(&self) -> usize {
         self.items.iter().filter(|item| item.selected).count()
     }
@@ -412,7 +425,7 @@ impl Shelf {
     }
 
     pub fn batch_items(&self) -> impl Iterator<Item = &Item> {
-        let all = !self.items.iter().any(|item| item.selected);
+        let all = !self.has_selection();
         self.items
             .iter()
             .filter(move |item| item.available() && (all || item.selected))

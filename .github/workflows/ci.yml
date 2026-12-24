@@ -90,7 +90,7 @@ jobs:
         if: always() && runner.os == 'Linux'
         with:
           name: markdown-window
-          path: ${{ runner.temp }}/markdown.png
+          path: ${{ runner.temp }}/markdown*.png
           retention-days: 3
       - name: Validate Windows AI package identity
         if: runner.os == 'Windows'

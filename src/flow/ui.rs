@@ -12,6 +12,7 @@ use job::{Job, Progress, Report};
 use recipes::Store;
 use std::sync::{Arc, atomic::Ordering::Relaxed};
 mod controls;
+pub(super) use controls::input_controls;
 pub(crate) mod preferences;
 pub(super) mod present;
 pub(super) mod quick;
@@ -135,7 +136,7 @@ pub(crate) fn open(
     window: &Window,
     cx: &mut Context<ShelfWindow>,
 ) {
-    let selected = view.shelf.selection_count() > 0;
+    let selected = view.shelf.has_selection();
     let sources: Vec<_> = view
         .shelf
         .items

@@ -1,6 +1,7 @@
 pub(crate) use super::button::{
     Button, ButtonSize, ButtonState, ButtonStyle, Control, action, button, submit,
 };
+pub(crate) use super::selection::Selection;
 pub(crate) use super::theme::dark;
 use super::theme::{self, Palette};
 use super::{button::control, paragraph};
@@ -389,8 +390,11 @@ pub(crate) fn check(checked: bool) -> Div {
 
 pub(crate) fn check_row(id: impl Into<gpui::ElementId>, title: String, on: bool) -> Control {
     Control::check_row(
-        row()
-            .id(id)
+        control(id)
+            .flex()
+            .items_center()
+            .gap(px(ROW_GAP))
+            .when(rtl(), |s| s.flex_row_reverse())
             .role(gpui::Role::CheckBox)
             .aria_toggled(if on {
                 gpui::Toggled::True
@@ -439,15 +443,24 @@ pub(crate) const TAG_LABELS: [&str; 8] = [
 pub(crate) fn metadata_checklist<T: 'static>(
     values: [bool; 8],
     cx: &Context<T>,
-    toggle: fn(&mut T, usize, &mut Context<T>),
+    set: fn(&mut T, [bool; 8], &mut Context<T>),
 ) -> Div {
-    let mut group = section();
+    let count = values.iter().filter(|v| **v).count();
+    let mut group = section()
+        .child(Selection::new(count, values.len()).controls(
+            "metadata-bulk",
+            cx,
+            move |v, all, cx| set(v, [all; 8], cx),
+        ))
+        .child(divider());
     for (i, key) in TAG_LABELS.into_iter().enumerate() {
         if i > 0 {
             group = group.child(divider())
         }
         let check = checkbox(key, values[i]).on_click(cx.listener(move |v, _, _, cx| {
-            toggle(v, i, cx);
+            let mut next = values;
+            next[i] ^= true;
+            set(v, next, cx);
             cx.notify()
         }));
         group = group.child(row().min_h(px(33.)).child(check));

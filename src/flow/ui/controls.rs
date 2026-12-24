@@ -2,6 +2,21 @@ use super::*;
 use gpui::Stateful;
 use std::collections::HashMap;
 
+pub(in crate::flow) fn input_controls<T: 'static>(
+    id: usize,
+    inputs: &[Input],
+    group: InputGroup,
+    cx: &Context<T>,
+    update: fn(&mut T, &InputGroup, bool),
+) -> form::ControlGroup {
+    let count = group.keys.iter().filter(|k| inputs.contains(k)).count();
+    form::Selection::new(count, group.keys.len())
+        .with_hidden(inputs.iter().any(|k| k.producer() == group.producer))
+        .controls(("bulk-input", id), cx, move |v, all, _| {
+            update(v, &group, all)
+        })
+}
+
 fn choice(
     cx: &Context<Panel>,
     key: &'static str,
@@ -324,29 +339,51 @@ impl Model {
     pub(super) fn input_list(&self, cx: &Context<Panel>) -> Div {
         let s = self.step();
         let mut prev = card().child(row().child(heading(tr("flow-prior"))));
-        let mut originals = card().child(row().child(heading(tr("flow-originals"))));
-        let mut index = 0;
-        for i in self
-            .plan
-            .choices(self.active)
-            .into_iter()
-            .filter(|i| i.key.producer().is_some())
-        {
-            let ok = s.tool.accepts(i.kind);
-            let d = if ok {
-                detail(i.kind)
-            } else {
-                tr("flow-incompatible")
-            };
-            prev = prev.child(self.option_row(
+        let choices = self.plan.choices(self.active);
+        let controls = |index, source| {
+            let compatible = choices
+                .iter()
+                .filter(|i| s.tool.accepts(i.kind))
+                .map(|i| i.key);
+            input_controls(
                 index,
-                i.key,
-                i.name,
-                format!("{}   ·   {}", self.origin(i.key), d),
-                ok,
+                &s.inputs,
+                InputGroup::new(source, compatible),
                 cx,
-            ));
-            index += 1;
+                |v, group, all| v.step_mut().select_inputs(group, all),
+            )
+        };
+        let mut originals = card()
+            .child(row().child(heading(tr("flow-originals"))))
+            .child(controls(0, None));
+        let mut index = 0;
+        for (stage, step) in self.plan.steps[..self.active].iter().enumerate() {
+            let src = Some(step.id);
+            prev = prev
+                .child(small(format!(
+                    "{} {} · {}",
+                    tr("flow-step"),
+                    stage + 1,
+                    tr(step.tool.label())
+                )))
+                .child(controls(stage + 1, src));
+            for i in choices.iter().filter(|i| i.key.producer() == src) {
+                let ok = s.tool.accepts(i.kind);
+                let d = if ok {
+                    detail(i.kind)
+                } else {
+                    tr("flow-incompatible")
+                };
+                prev = prev.child(self.option_row(
+                    index,
+                    i.key,
+                    i.name.clone(),
+                    format!("{}   ·   {}", self.origin(i.key), d),
+                    ok,
+                    cx,
+                ));
+                index += 1;
+            }
         }
         if index == 0 {
             prev = prev.child(small(tr("flow-none")))
@@ -394,11 +431,11 @@ impl Model {
             .flex()
             .flex_col()
             .gap(px(10.))
+            .when(!self.is_quick(), |v| v.child(prev))
+            .child(originals)
             .when(self.is_quick() && s.tool.combined(), |v| {
                 v.child(self.order(cx))
             })
-            .when(!self.is_quick(), |v| v.child(prev))
-            .child(originals)
     }
 }
 impl Panel {

@@ -3,6 +3,8 @@ use crate::ShelfAction;
 use std::fs;
 
 #[cfg(debug_assertions)]
+mod bulk;
+#[cfg(debug_assertions)]
 mod clipboard;
 
 #[gpui::test]
@@ -1014,7 +1016,7 @@ fn language_manager_quick_loading_matches_measured_content(cx: &mut gpui::TestAp
         &[pdf],
         Searchable,
         None,
-        form::INLINE_CHROME + 4. + 25. + 99. + 10. + 44.,
+        form::INLINE_CHROME + 4. + 25. + crate::ui::components::selection::HEIGHT + 99. + 10. + 44.,
     );
 }
 

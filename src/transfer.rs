@@ -35,7 +35,7 @@ pub struct Batch(std::rc::Rc<Vec<crate::shelf::Source>>);
 
 impl Batch {
     pub fn for_drag(shelf: &crate::shelf::Shelf) -> Self {
-        let selection = shelf.selection_count() > 0;
+        let selection = shelf.has_selection();
         Self::new(
             shelf
                 .items

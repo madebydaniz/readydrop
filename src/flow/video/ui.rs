@@ -140,14 +140,7 @@ impl Model {
             })
     }
     fn toggle_input(&mut self, key: Input) {
-        let available = self.plan.choices(self.active, self.step().tool);
-        let inputs = &mut self.change().inputs;
-        inputs.retain(|v| available.iter().any(|r| r.key == *v));
-        if let Some(i) = inputs.iter().position(|k| *k == key) {
-            inputs.remove(i);
-        } else {
-            inputs.push(key);
-        }
+        Input::toggle(&mut self.change().inputs, key);
     }
     fn active_fields(&self) -> Vec<Field> {
         use Field::*;
@@ -204,7 +197,7 @@ pub(crate) fn open(
     let Some(work_guard) = crate::updates::work(cx) else {
         return;
     };
-    let selected = view.shelf.selection_count() > 0;
+    let selected = view.shelf.has_selection();
     let files: Vec<_> = view
         .shelf
         .items
@@ -767,4 +760,44 @@ fn workflow_picker_changes_only_the_active_node(cx: &mut gpui::TestAppContext) {
             assert_eq!(p.step().inputs.len(), 2);
         })
     })
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn bulk_video_picker_preserves_other_sources(cx: &mut gpui::TestAppContext) {
+    let Some(rt) = super::tests::rt() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let a = super::tests::fixture(rt, dir.path());
+    let b = dir.path().join("B.mp4");
+    fs::copy(&a, &b).unwrap();
+    cx.update(|cx| super::super::ui::install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[a, b]);
+            open(v, Some(Tool::Resize), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "quick-change");
+    form::click(w, "bulk-clear");
+    panel.read_with(w, |p, _| assert!(p.step().inputs.is_empty() && !p.valid()));
+    form::click(w, "bulk-select");
+    panel.update(w, |p, cx| {
+        assert_eq!(p.step().inputs.len(), 2);
+        let first = p.step().clone();
+        p.quick = false;
+        p.add(Tool::Mute, cx);
+        let outputs = p.step().inputs.clone();
+        let shelf = crate::flow::InputGroup::new(
+            None,
+            p.plan.choices(1, Tool::Mute).into_iter().map(|i| i.key),
+        );
+        shelf.apply(&mut p.change().inputs, true);
+        assert_eq!(p.step().inputs.len(), 4);
+        shelf.apply(&mut p.change().inputs, false);
+        assert_eq!(p.step().inputs, outputs);
+        assert_eq!(p.plan.steps[0], first);
+    });
 }

@@ -192,13 +192,14 @@ impl Panel {
                 }
                 rows(present.into_iter().filter(|v| *v).count().max(1))
             }
-            Strip => 3. + 34. * TAG_LABELS.len() as f32,
+            Strip => 4. + crate::ui::components::selection::HEIGHT + 34. * TAG_LABELS.len() as f32,
             Combine if formats().next().is_none() => rows(1),
             Images | Combine => rows(2) + more,
             Merge => rows(1),
             Optimize => 32.,
             Extract | Searchable => {
                 4. + 25.
+                    + crate::ui::components::selection::HEIGHT
                     + (Self::language_rows(options.ocr.languages, cx).count() as f32) * 33.
                     + if tool == Extract { more } else { 0. }
             }
@@ -251,8 +252,8 @@ impl Panel {
                 .any(|f| f.alpha && self.step().inputs.contains(&f.key))
     }
     pub(super) fn checklist(&self, cx: &Context<Self>) -> Div {
-        form::metadata_checklist(self.step().options.metadata.0, cx, |v, i, _| {
-            v.options_mut().metadata.0[i] ^= true
+        form::metadata_checklist(self.step().options.metadata.0, cx, |v, values, _| {
+            v.options_mut().metadata.0 = values
         })
     }
 
@@ -283,6 +284,11 @@ impl Panel {
     }
 
     pub(super) fn toggle_language(&mut self, i: usize, cx: &mut Context<Self>) {
+        let mut next = self.step().options.ocr.languages;
+        next.toggle(ocr::models::CATALOG[i].id);
+        self.set_languages(next, cx)
+    }
+    fn set_languages(&mut self, languages: ocr::models::Languages, cx: &mut Context<Self>) {
         let settings = if self.step().tool == Markdown {
             let id = self.step().id;
             self.document_edits.entry(id).or_default().language = true;
@@ -290,8 +296,7 @@ impl Panel {
         } else {
             &mut self.options_mut().ocr
         };
-        settings.languages.toggle(ocr::models::CATALOG[i].id);
-        let languages = settings.languages;
+        settings.languages = languages;
         self.note = None;
         if !languages.empty()
             && cx.try_global::<Store>().is_some()
@@ -310,12 +315,10 @@ impl Panel {
         cx: &App,
     ) -> impl Iterator<Item = (usize, &'static ocr::models::Model)> {
         use ocr::models::*;
-        CATALOG.iter().enumerate().filter(move |(i, m)| {
-            languages.contains(m.id)
-                || cx
-                    .try_global::<Manager>()
-                    .map_or(*i < 3, |mgr| mgr.status(m.id) == Status::Installed)
-        })
+        CATALOG
+            .iter()
+            .enumerate()
+            .filter(move |(i, m)| languages.contains(m.id) || preferences::installed(*i, cx))
     }
     pub(super) fn manage(cx: &Context<Self>) -> impl IntoElement + use<> {
         action("model-manage", false, cx, |_, _, cx| {
@@ -330,12 +333,15 @@ impl Panel {
                 .child(form::hint(tr("ocr-languages")))
                 .child(Self::manage(cx)),
         );
+        list = list.child(preferences::language_controls(
+            selected,
+            "",
+            cx,
+            Self::set_languages,
+        ));
         for (i, m) in Self::language_rows(selected, cx) {
             let mut title = preferences::display(m);
-            if cx
-                .try_global::<ocr::models::Manager>()
-                .is_some_and(|mgr| mgr.status(m.id) != ocr::models::Status::Installed)
-            {
+            if !preferences::installed(i, cx) {
                 title.push_str(&format!(" · {}", tr("model-missing")));
             }
             list = list.child(
@@ -685,15 +691,22 @@ impl Panel {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            let mut list = section().child(form::small(ltr(name)));
+            let selected = self.step().sheets.get(&key);
+            let checked = |sheet: &markdown::Sheet| {
+                selected.map_or(self.step().options.markdown.all || sheet.visible, |v| {
+                    v.contains(&sheet.name)
+                })
+            };
+            let count = f.sheets.iter().filter(|s| checked(s)).count();
+            let mut list = section().child(form::small(ltr(name))).child(
+                form::Selection::new(count, f.sheets.len())
+                    .with_hidden(selected.is_some_and(|v| !v.is_empty()))
+                    .controls(("bulk-workbook", index), cx, move |v, all, _| {
+                        v.select_sheets(key, all)
+                    }),
+            );
             for (j, sheet) in f.sheets.iter().enumerate() {
-                let selected = self
-                    .step()
-                    .sheets
-                    .get(&key)
-                    .map_or(self.step().options.markdown.all || sheet.visible, |v| {
-                        v.contains(&sheet.name)
-                    });
+                let selected = checked(sheet);
                 let title = if sheet.visible {
                     sheet.name.clone()
                 } else {
@@ -712,6 +725,18 @@ impl Panel {
             body = body.child(list)
         }
         body
+    }
+    pub(super) fn select_sheets(&mut self, key: Input, all: bool) {
+        let Some(f) = self.plan.files.iter().find(|f| f.key == key) else {
+            return;
+        };
+        let names = f
+            .sheets
+            .iter()
+            .filter(|_| all)
+            .map(|s| s.name.clone())
+            .collect();
+        self.step_mut().sheets.insert(key, names);
     }
     pub(super) fn toggle_sheet(&mut self, key: Input, j: usize) {
         let Some(f) = self.plan.files.iter().find(|f| f.key == key) else {

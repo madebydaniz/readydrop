@@ -128,6 +128,20 @@ impl Input {
         Ok(())
     }
 
+    pub fn toggle(inputs: &mut Vec<Self>, key: Self) -> Option<Self> {
+        if inputs.contains(&key) {
+            inputs.retain(|k| *k != key);
+        } else if let Some(slot) = inputs
+            .iter_mut()
+            .find(|k| matches!(k, Self::Slot(source, _) if *source == key.producer()))
+        {
+            return Some(std::mem::replace(slot, key));
+        } else {
+            inputs.push(key);
+        }
+        None
+    }
+
     pub fn producer(self) -> Option<Uuid> {
         match self {
             Self::Output { step, .. } => Some(step),
@@ -136,6 +150,40 @@ impl Input {
         }
     }
 }
+pub(super) struct InputGroup {
+    pub producer: Option<Uuid>,
+    pub keys: Vec<Input>,
+}
+
+impl InputGroup {
+    pub fn new(producer: Option<Uuid>, choices: impl Iterator<Item = Input>) -> Self {
+        let mut seen = HashSet::new();
+        let keys = choices
+            .filter(|k| {
+                k.producer() == producer && !matches!(k, Input::Slot(..)) && seen.insert(*k)
+            })
+            .collect();
+        Self { producer, keys }
+    }
+    pub fn apply(&self, inputs: &mut Vec<Input>, all: bool) {
+        // Preserve the interleaving and order of all other groups.
+        let keys = if all { self.keys.as_slice() } else { &[] };
+        let mut next = keys.iter().copied();
+        inputs.retain_mut(|k| {
+            if k.producer() != self.producer {
+                return true;
+            }
+            if let Some(replacement) = next.next() {
+                *k = replacement;
+                true
+            } else {
+                false
+            }
+        });
+        inputs.extend(next);
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Original {
     pub managed: bool,
@@ -227,20 +275,22 @@ impl Step {
         self.validate_options()
     }
     pub fn toggle_input(&mut self, key: Input) {
-        if self.inputs.contains(&key) {
-            self.inputs.retain(|k| *k != key);
-        } else if let Some(slot) = self
-            .inputs
-            .iter_mut()
-            .find(|k| matches!(k, Input::Slot(source, _) if *source == key.producer()))
+        if let Some(slot) = Input::toggle(&mut self.inputs, key)
+            && let Some(sheets) = self.sheets.remove(&slot)
         {
-            if let Some(sheets) = self.sheets.remove(slot) {
-                self.sheets.insert(key, sheets);
-            }
-            *slot = key;
-        } else {
-            self.inputs.push(key);
+            self.sheets.insert(key, sheets);
         }
+    }
+
+    pub fn select_inputs(&mut self, group: &InputGroup, all: bool) {
+        if all && self.inputs.iter().any(|k| matches!(k, Input::Slot(..))) {
+            for &key in &group.keys {
+                if !self.inputs.contains(&key) {
+                    self.toggle_input(key);
+                }
+            }
+        }
+        group.apply(&mut self.inputs, all);
     }
 
     pub(super) fn validate_options(&self) -> Result<()> {

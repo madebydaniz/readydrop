@@ -7,7 +7,7 @@ use crate::{
         slider::percent_slider,
     },
 };
-use ocr::models::{CATALOG, Manager, Model as Language, Status};
+use ocr::models::{CATALOG, Languages, Manager, Model as Language, Status};
 use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -36,6 +36,7 @@ pub(crate) struct Draft {
     tool: Tool,
     amount: Editor,
     filter: Editor,
+    pending: Option<(Tool, Options)>,
     video_tool: video::Tool,
     runtime: Option<std::result::Result<&'static video::Runtime, String>>,
     note: Option<&'static str>,
@@ -51,6 +52,53 @@ pub(super) fn display(m: &Language) -> String {
         _ => m.name.into(),
     }
 }
+fn matches_language(model: &Language, query: &str) -> bool {
+    query.is_empty()
+        || format!(
+            "{} {} {} {}",
+            display(model),
+            model.id,
+            model.locale,
+            model.name
+        )
+        .to_lowercase()
+        .contains(query)
+}
+
+pub(super) fn installed(i: usize, cx: &App) -> bool {
+    cx.try_global::<Manager>()
+        .map_or(i < 3, |m| m.status(CATALOG[i].id) == Status::Installed)
+}
+
+pub(super) fn language_controls<T: 'static>(
+    selected: Languages,
+    query: &str,
+    cx: &Context<T>,
+    set: fn(&mut T, Languages, &mut Context<T>),
+) -> form::ControlGroup {
+    let mut counted = 0;
+    let mut total = 0;
+    let mut next = Languages::default();
+    let mut has_unselected = false;
+    for (i, m) in CATALOG.iter().enumerate() {
+        if installed(i, cx) {
+            total += 1;
+            let on = selected.contains(m.id);
+            counted += usize::from(on);
+            if on || matches_language(m, query) {
+                next.toggle(m.id);
+                has_unselected |= !on;
+            }
+        }
+    }
+    form::Selection::new(counted, total)
+        .filtered((!query.is_empty()).then_some(has_unselected))
+        .with_hidden(!selected.empty())
+        .controls("bulk-languages", cx, move |v, all, cx| {
+            set(v, if all { next } else { Languages::default() }, cx)
+        })
+}
+
 impl Fields<Entry> for Tools {
     fn editor(&self, k: Entry) -> &Editor {
         match k {
@@ -127,6 +175,7 @@ impl Tools {
                 tool,
                 amount: Editor::default(),
                 filter: Editor::default(),
+                pending: None,
                 note: None,
                 runtime: None,
                 video_tool: video::Tool::Convert,
@@ -153,17 +202,26 @@ impl Tools {
         }
     }
     fn current(&self, cx: &App) -> Options {
-        effective_defaults(&Defaults::default(), cx).get(self.tool)
+        self.pending
+            .filter(|(tool, _)| *tool == self.tool)
+            .map_or_else(
+                || effective_defaults(&Defaults::default(), cx).get(self.tool),
+                |(_, o)| o,
+            )
     }
     fn save(&mut self, next: Option<Options>, cx: &mut Context<Self>) {
         let tool = self.tool;
         if let Some(o) = next
             && let Err(reason) = Step::new(tool, o).validate_options()
         {
+            if matches!(reason, "ocr-language" | "quick-select-tags") {
+                self.pending = Some((tool, o));
+            }
             self.note = Some(reason);
             cx.notify();
             return;
         }
+        self.pending = None;
         let language_change =
             next.is_none_or(|o| o.ocr.languages != self.current(cx).ocr.languages);
         self.note = cx
@@ -250,9 +308,11 @@ impl Tools {
                 page = page.child(group).child(form::small(tr("pref-pdf-note")));
             }
             Strip => {
-                page = page.child(form::metadata_checklist(o.metadata.0, cx, |v, i, cx| {
-                    v.change(cx, |o| o.metadata.0[i] ^= true)
-                }))
+                page = page.child(form::metadata_checklist(
+                    o.metadata.0,
+                    cx,
+                    |v, values, cx| v.change(cx, |o| o.metadata.0 = values),
+                ))
             }
             _ => {
                 if self.tool == Resize {
@@ -481,11 +541,17 @@ impl Tools {
         let manager = cx.global::<Manager>();
         let o = self.current(cx);
         let selected = o.ocr.languages;
-        let mut installed = section();
         let mut available = section();
         let query = self.filter.trim().to_lowercase();
+        let mut installed =
+            section().child(language_controls(selected, &query, cx, |v, next, cx| {
+                v.change(cx, |o| o.ocr.languages = next)
+            }));
         let mut count = 0;
         for (i, model) in CATALOG.iter().enumerate() {
+            if !matches_language(model, &query) {
+                continue;
+            }
             let name = display(model);
             let id = model.id;
             let state = manager.status(id);
@@ -513,11 +579,7 @@ impl Tools {
                     },
                 ));
             }
-            if state == Status::Installed
-                || !format!("{name} {id} {} {}", model.locale, model.name)
-                    .to_lowercase()
-                    .contains(&query)
-            {
+            if state == Status::Installed {
                 continue;
             }
             count += 1;
@@ -580,6 +642,13 @@ impl Tools {
             .when(manager.installed().next().is_none(), |r| {
                 r.child(form::validation(tr("model-none")))
             })
+            .child(
+                field_row("model-search").child(div().w(px(200.)).child(self.input(
+                    "model-search",
+                    Entry::Search,
+                    cx,
+                ))),
+            )
             .child(label(tr("model-defaults")))
             .child(installed)
             .child(
@@ -589,13 +658,6 @@ impl Tools {
             )
             .child(form::small(tr("model-note")))
             .child(label(tr("model-available")))
-            .child(
-                field_row("model-search").child(div().w(px(200.)).child(self.input(
-                    "model-search",
-                    Entry::Search,
-                    cx,
-                ))),
-            )
             .when(count > 0, |r| r.child(available))
             .when(count == 0, |r| r.child(small(tr("model-no-matches"))))
     }
@@ -837,5 +899,107 @@ mod tests {
             second.read_with(cx, |v, cx| v.defaults(cx).get(Searchable).ocr.languages),
             de
         );
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    fn bulk_language_filter_and_temporary_settings(cx: &mut gpui::TestAppContext) {
+        if std::env::var_os("RD_OCR_TEST").is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("flows.json");
+        cx.update(|cx| {
+            install(cx, file.clone());
+            install_models(cx, dir.path(), true, "en-US");
+        });
+        let (settings, w) = cx.add_window_view(|_, cx| Tools::settings(Group::Ocr, cx));
+        w.run_until_parked();
+        let active = |w: &mut gpui::VisualTestContext| {
+            settings.read_with(w, |v, cx| v.current(cx).ocr.languages)
+        };
+        let installed = |w: &mut gpui::VisualTestContext| {
+            w.update(|_, cx| {
+                cx.global::<Manager>()
+                    .installed()
+                    .map(|m| m.id)
+                    .collect::<Vec<_>>()
+            })
+        };
+        let initial = installed(w);
+        assert_eq!(initial.len(), 3);
+        form::click(w, "bulk-select");
+        let all = active(w);
+        assert_eq!(all.ids().collect::<Vec<_>>(), initial);
+        settings.update(w, |v, cx| {
+            v.filter = "deu".to_string().into();
+            cx.notify()
+        });
+        w.run_until_parked();
+        form::click(w, "bulk-clear");
+        settings.update(w, |v, cx| {
+            v.sync(cx);
+            cx.notify()
+        });
+        w.run_until_parked();
+        assert!(active(w).empty());
+        assert_eq!(
+            Store::open(file.clone())
+                .library
+                .defaults
+                .get(Extract)
+                .ocr
+                .languages,
+            all
+        );
+        form::click(w, "bulk-results");
+        assert_eq!(active(w), Languages::preferred("de"));
+        assert_eq!(
+            Store::open(file)
+                .library
+                .defaults
+                .get(Extract)
+                .ocr
+                .languages,
+            active(w)
+        );
+        settings.update(w, |v, cx| {
+            v.filter = "fas".to_string().into();
+            cx.notify()
+        });
+        w.run_until_parked();
+        form::click(w, "bulk-results");
+        assert_eq!(active(w).ids().count(), 2);
+        assert!(active(w).contains("fas") && active(w).contains("deu"));
+        form::click(w, "bulk-clear");
+        assert!(active(w).empty());
+        assert_eq!(installed(w), initial);
+    }
+
+    #[gpui::test]
+    fn bulk_empty_metadata_remains_a_draft(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("flows.json");
+        cx.update(|cx| install(cx, file.clone()));
+        let settings = cx.new(|cx| Tools::settings(Group::Images, cx));
+        settings.update(cx, |v, cx| {
+            v.tool = Strip;
+            v.change(cx, |o| o.metadata.0 = [false; 8]);
+            v.sync(cx);
+            assert!(v.current(cx).metadata.empty());
+            assert!(
+                !cx.global::<Store>()
+                    .library
+                    .defaults
+                    .get(Strip)
+                    .metadata
+                    .empty()
+            );
+            v.change(cx, |o| o.metadata.0[1] = true);
+            assert_eq!(
+                v.current(cx).metadata.0,
+                [false, true, false, false, false, false, false, false]
+            );
+        });
     }
 }

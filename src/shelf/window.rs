@@ -334,9 +334,8 @@ impl ShelfWindow {
     pub(crate) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.popup = None;
         self.expanded = !self.expanded;
-        for item in &mut self.shelf.items {
-            item.selected = false;
-        }
+        self.shelf.set_selection(false);
+        self.shelf.cleared = false;
         self.resize_panel(panel_size(self.expanded), window, cx);
     }
 
@@ -369,6 +368,7 @@ impl ShelfWindow {
         cx: &mut Context<Self>,
     ) {
         self.shelf.add(paths);
+        self.shelf.cleared = false;
         for item in &mut self.shelf.items {
             item.selected = selected.contains(&item.path);
             if item.selected && paths.contains(&item.path) {

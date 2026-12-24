@@ -247,19 +247,27 @@ impl Panel {
         let mut body = card();
         let step = self.step();
         let mut group = None;
-        for (n, item) in self
-            .plan
-            .choices(self.active, step.tool)
-            .into_iter()
-            .enumerate()
-        {
-            if !self.quick && group != Some(item.stage) {
+        let choices = self.plan.choices(self.active, step.tool);
+        for (n, item) in choices.iter().enumerate() {
+            if group != Some(item.stage) {
                 group = Some(item.stage);
                 let heading = match item.stage {
                     Some(i) => format!("{} · {}", i + 1, tr(self.plan.steps[i].tool.label())),
                     None => tr("flow-originals"),
                 };
-                body = body.child(small(heading));
+                let keys = crate::flow::InputGroup::new(
+                    item.key.producer(),
+                    choices.iter().map(|c| c.key),
+                );
+                body = body
+                    .child(small(heading))
+                    .child(crate::flow::ui::input_controls(
+                        n,
+                        &step.inputs,
+                        keys,
+                        cx,
+                        |v, keys, all| keys.apply(&mut v.change().inputs, all),
+                    ));
             }
             let key = item.key;
             let file = &self.plan.files[item.file].source.path;

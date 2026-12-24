@@ -157,6 +157,13 @@ pub fn tr(key: &str) -> String {
     translate(key, None)
 }
 
+pub(crate) fn selection_count(selected: usize, total: usize) -> String {
+    let mut args = FluentArgs::new();
+    args.set("count", selected);
+    args.set("total", total);
+    translate("bulk-count", Some(&args))
+}
+
 pub fn counted(key: &str, count: usize) -> String {
     let mut args = FluentArgs::new();
     args.set("count", count);
@@ -253,6 +260,7 @@ mod tests {
             )) {
                 let mut args = FluentArgs::new();
                 args.set("count", 3);
+                args.set("total", 100);
                 let value = strings.translate(key, Some(&args));
                 assert_ne!(value, key);
                 if key == "rename-example" {
