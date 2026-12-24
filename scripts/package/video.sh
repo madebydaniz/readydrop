@@ -32,7 +32,7 @@ case "$(uname -s)" in
       x264=(--host=x86_64-w64-mingw32 --cross-prefix="$CROSS")
       vpx=(--target=x86_64-win64-gcc)
       extra+=(--enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$CROSS"
-              --pkg-config=pkg-config --extra-ldflags=-static --extra-libs=-lwinpthread)
+              --pkg-config=pkg-config --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs=-lwinpthread)
     fi
     ;;
   *) echo "Unsupported build host" >&2; exit 1 ;;
@@ -79,6 +79,10 @@ if [[ ! -e prefix/lib/libaom.a ]]; then
   build aom aom-build -DENABLE_DOCS=OFF -DENABLE_TESTS=OFF -DENABLE_EXAMPLES=OFF -DENABLE_TOOLS=OFF
   cmake --install aom-build
 fi
+if [[ -n $suffix ]]; then
+  # The implicit C++ libraries in x265.pc can force the shared GCC runtime.
+  sed -i 's/-lgcc_s\b/-lgcc_eh/g' "$prefix/lib/pkgconfig/x265.pc"
+fi
 mkdir -p engine
 cd engine
 ../src/ffmpeg/configure --prefix=/readydrop --disable-autodetect --enable-static --disable-shared \
@@ -86,4 +90,9 @@ cd engine
   --enable-libx264 --enable-libx265 --enable-libvpx --enable-libaom --enable-libopus --enable-zlib \
   --pkg-config-flags=--static --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" "${extra[@]}"
 make -j"$jobs" ffmpeg"$suffix" ffprobe"$suffix"
+if [[ -n $suffix ]]; then
+  "${CROSS}objdump" -p ffmpeg.exe ffprobe.exe | grep 'DLL Name' > dependencies.txt
+  cat dependencies.txt
+  if grep -Ei 'DLL Name: (lib|zlib|msys)' dependencies.txt; then exit 1; fi
+fi
 cp ffmpeg"$suffix" ffprobe"$suffix" "$root/video-runtime/"
