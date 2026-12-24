@@ -47,7 +47,7 @@ def sign(path, node=False):
         run('signtool', 'verify', '/pa', path)
 
 
-def mac(work, app, dest, name, version, build, revision):
+def mac(work, app, dest, name, version, build, revision, release):
     contents = app / 'Contents'
     icons = work / 'ReadyDrop.iconset'
     icons.mkdir()
@@ -59,7 +59,14 @@ def mac(work, app, dest, name, version, build, revision):
     info = dict(CFBundleIdentifier=IDENTITY, CFBundleExecutable='readydrop', CFBundleName='ReadyDrop',
                 CFBundleDisplayName='ReadyDrop', CFBundlePackageType='APPL', CFBundleIconFile='ReadyDrop.icns',
                 CFBundleShortVersionString=version, CFBundleVersion=str(build), ReadyDropCommit=revision,
-                LSUIElement=True, NSHighResolutionCapable=True, LSMinimumSystemVersion='14.0')
+                LSUIElement=True, NSHighResolutionCapable=True, LSMinimumSystemVersion=release['minimum'],
+                ReadyDropChannel=release['channel'], ReadyDropTarget=release['target'],
+                SUFeedURL=release['feed'], SUPublicEDKey=release['key'],
+                SUEnableAutomaticChecks=False, SUAutomaticallyUpdate=False, SUAllowsAutomaticUpdates=False,
+                SUVerifyUpdateBeforeExtraction=True)
+    if release['lab']:
+        info['CFBundleIdentifier'] += '.lab'
+        info['NSAppTransportSecurity'] = {'NSAllowsLocalNetworking': True}
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     sign(app)
     run('codesign', '--verify', '--deep', '--strict', app)
@@ -77,15 +84,17 @@ def mac(work, app, dest, name, version, build, revision):
     return dmg
 
 
-def windows(work, root, dest, name, version, build):
+def windows(work, root, dest, name, version, build, release):
     identity = ET.parse('Package.appxmanifest').find('{*}Identity').attrib['Name']
+    if release['lab']:
+        identity += '.lab'
     compiler = shutil.which('iscc') or str(Path(os.environ['ProgramFiles(x86)']) / 'Inno Setup 6/ISCC.exe')
     flags = []
     if CERT:
         flags = ['/DSigned=1', f'/Srd=signtool sign /sha1 {CERT} /fd SHA256 /tr '
                  + os.environ['RD_TIMESTAMP_URL'] + ' /td SHA256 $f']
     run(compiler, '/Qp', '/DIdentity=' + identity, '/DVersion=' + version, f'/DBuild={build}',
-        '/DName=' + name, f'/DDest={dest}', f'/DLayout={root}', f'/DIcon={work}/icon.ico',
+        '/DName=' + name, '/DChannel=' + release['channel'], '/DMinimum=' + release['minimum'], f'/DDest={dest}', f'/DLayout={root}', f'/DIcon={work}/icon.ico',
         *flags, HERE / 'installer.iss')
     exe = dest / (name + '.exe')
     if CERT:
@@ -93,7 +102,7 @@ def windows(work, root, dest, name, version, build):
     return exe
 
 
-def linux(layout, dest, name, version, build):
+def linux(layout, dest, name, version, build, release):
     share = layout / 'usr/share'
     desktop = share / 'applications' / (IDENTITY + '.desktop')
     icon = share / 'icons/hicolor/1024x1024/apps/readydrop.png'
@@ -107,6 +116,9 @@ def linux(layout, dest, name, version, build):
     control.write_text(f"""Package: readydrop
 Version: {version}-{build}
 Architecture: amd64
+X-ReadyDrop-Channel: {release["channel"]}
+X-ReadyDrop-Target: {release["target"]}
+X-ReadyDrop-Minimum: {release["minimum"]}
 Maintainer: madebydaniz <noreply@github.com>
 Depends: libc6 (>= 2.39), libstdc++6, libgcc-s1, libgtk-3-0t64, libdbus-1-3, libfontconfig1, libfreetype6, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxcb-xkb1, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libvulkan1, libsecret-1-0, ca-certificates, xdg-utils
 Recommends: mesa-vulkan-drivers, fonts-dejavu-core

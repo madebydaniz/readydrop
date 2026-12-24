@@ -74,7 +74,7 @@ def dependencies(path):
     return [s.strip().split(' (0x')[0] for s in libs.splitlines()]
 
 
-def write(root, exe, helpers, dest, revision, version, build):
+def write(root, exe, helpers, dest, revision, version, build, release):
     package = root / 'video-runtime'
     ocr = root / 'ocr-runtime'
     deps = json.loads((HERE / 'sources.json').read_text())
@@ -120,9 +120,13 @@ def write(root, exe, helpers, dest, revision, version, build):
         'PDFium WASM and Emscripten glue  PDFIUM-NOTICES.md',
         *sorted({row['url'] for row in upstream}), '',
         'Target Cargo dependency inventory. Available crate license files are in crate-licenses.zip.',
-        *rust_notices(root)]
+        *rust_notices(root), '', 'Updates via ' + release['backend']]
+    if WIN:
+        text.append('See WinSparkle-COPYING.txt, WinSparkle-COPYING.expat.txt and WinSparkle-AUTHORS.txt')
+    elif sys.platform == 'darwin':
+        text.append('See Sparkle-LICENSE.txt')
     (root / 'THIRD_PARTY_NOTICES.txt').write_text('\n'.join(text) + '\n', encoding='utf-8')
-    manifest = dict(version=version, build=build, revision=revision, os=sys.platform,
+    manifest = dict(update=release, version=version, build=build, revision=revision, os=sys.platform,
                     arch=platform.machine(), dependencies=inventory, ffmpeg=version_info,
                     sources=deps, source_sha256=digest(source), ocr=upstream,
                     files={p.relative_to(root).as_posix(): digest(p) for p in sorted(root.rglob('*'))

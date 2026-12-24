@@ -11,6 +11,7 @@ import tomllib
 import layout
 from layout import MAC, WIN, run
 import notices
+import updates
 from notices import SUFFIX, digest, output
 
 
@@ -19,6 +20,7 @@ def main():
     parser.add_argument('helpers', type=Path, help='directory containing video-runtime and sources')
     parser.add_argument('destination', type=Path, help='new package build directory')
     parser.add_argument('--qa', action='store_true', help='also build the separate verification tests')
+    updates.options(parser)
     args = parser.parse_args()
     target = {'darwin': 'macos-arm64', 'linux': 'linux-x64', 'win32': 'windows-x64'}[sys.platform]
     if platform.machine().lower() not in (['arm64'] if MAC else ['amd64', 'x86_64']):
@@ -26,10 +28,9 @@ def main():
     revision = output('git', 'rev-parse', 'HEAD')
     if output('git', 'status', '--porcelain', '--untracked-files=no'):
         raise SystemExit('Tracked changes would not match the candidate revision')
-    if output('git', 'rev-parse', '--is-shallow-repository') != 'false':
-        raise SystemExit('Fetch the complete history for a stable build number')
-    build = int(output('git', 'rev-list', '--count', 'HEAD'))
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
+    release = updates.configure(args, version, target)
+    build = release['build']
     os.environ['RD_BUILD'] = revision[:7]
     os.environ['CARGO_TARGET_DIR'] = str(Path('target').resolve())
     work = args.destination.resolve()
@@ -65,13 +66,14 @@ def main():
         layout.sign(root / (binary + SUFFIX), node=binary.endswith('/node'))
     if WIN:
         layout.sign(exe)
-    notices.write(root, exe, args.helpers, dest, revision, version, build)
+    updates.embed(work, root, release, args.sdk)
+    notices.write(root, exe, args.helpers, dest, revision, version, build, release)
     if MAC:
-        artifact = layout.mac(work, app, dest, name, version, build, revision)
+        artifact = layout.mac(work, app, dest, name, version, build, revision, release)
     elif WIN:
-        artifact = layout.windows(work, root, dest, name, version, build)
+        artifact = layout.windows(work, root, dest, name, version, build, release)
     else:
-        artifact = layout.linux(folder, dest, name, version, build)
+        artifact = layout.linux(folder, dest, name, version, build, release)
     (dest / 'SHA256SUMS').write_text(''.join(f'{digest(f)}  {f.name}\n' for f in sorted(dest.iterdir())),
                                     encoding='ascii', newline='\n')
     print(artifact.name, artifact.stat().st_size, digest(artifact))

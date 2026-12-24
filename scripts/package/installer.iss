@@ -1,14 +1,16 @@
 [Setup]
 AppId={#Identity}
 AppName=ReadyDrop
-AppVersion={#Version}
+AppVersion={#Version} ({#Build})
+AppVerName=ReadyDrop {#Version} ({#Build}) {#Channel} windows-x64
+RestartApplications=no
 AppPublisher=madebydaniz
 VersionInfoVersion={#Version}.{#Build}
 DefaultDirName={localappdata}\Programs\ReadyDrop
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.19041
+MinVersion={#Minimum}
 UninstallDisplayIcon={app}\readydrop.exe
 DisableProgramGroupPage=yes
 Compression=lzma2
@@ -26,3 +28,6 @@ Source: "{#Layout}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cre
 
 [Icons]
 Name: "{autoprograms}\ReadyDrop"; Filename: "{app}\readydrop.exe"
+
+[Run]
+Filename: "{app}\readydrop.exe"; Description: "{cm:LaunchProgram,ReadyDrop}"; Flags: postinstall nowait skipifsilent
