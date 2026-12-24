@@ -119,6 +119,16 @@ jobs:
           cmd /c """$vc"" >nul && set" | ForEach-Object {
             if ($_ -match '^(PATH|INCLUDE|LIB|LIBPATH)=(.*)$') { $_ >> $env:GITHUB_ENV }
           }
+      - name: Verify the internal delivery recipient before packaging
+        shell: bash
+        env:
+          RECIPIENT: ${{ vars.RD_CANDIDATE_RECIPIENT }}
+        run: |
+          set -eo pipefail
+          test -n "$RECIPIENT"
+          export GOBIN="$RUNNER_TEMP"
+          go install filippo.io/age/cmd/age@v1.4.0
+          printf 'ReadyDrop' | "$RUNNER_TEMP/age" -r "$RECIPIENT" > /dev/null
       - name: Build native installer and separate package checks
         run: python -B scripts/package/build.py target/helpers target/candidate --qa
       - name: Encrypt internal delivery
@@ -128,8 +138,6 @@ jobs:
         run: |
           set -eo pipefail
           test -n "$RECIPIENT"
-          export GOBIN="$RUNNER_TEMP"
-          go install filippo.io/age/cmd/age@v1.2.1
           tar -cf - -C target/candidate/delivery . | "$RUNNER_TEMP/age" -r "$RECIPIENT" -o candidate.tar.age
       - uses: actions/upload-artifact@v4
         with:
