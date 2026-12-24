@@ -243,7 +243,10 @@ fn seed_model_recognizes_image_and_creates_searchable_pdf() {
     assert!(manager.engine && !manager.error);
     eprintln!(
         "OCR executable: {}",
-        runtime().unwrap().join(binary()).display()
+        dunce::canonicalize(runtime().unwrap())
+            .unwrap()
+            .join(binary())
+            .display()
     );
     let run = |job: Job| {
         let snapshot = manager

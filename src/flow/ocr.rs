@@ -152,6 +152,9 @@ impl Document {
         kind: Kind,
         settings: Settings,
     ) -> Result<Self> {
+        // Node resolves CJS imports through junctions before checking read permissions.
+        let root = dunce::canonicalize(root).map_err(|_| RUNTIME)?;
+        let models = dunce::canonicalize(models).map_err(|_| "ocr-language-missing")?;
         let languages: Vec<_> = settings.languages.ids().collect();
         if !root.join(binary()).is_file() {
             return Err(RUNTIME);

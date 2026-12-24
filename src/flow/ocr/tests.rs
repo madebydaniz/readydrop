@@ -37,6 +37,32 @@ fn quick(dir: &Path, names: &[&str]) -> Job {
         destination: Destination::Quick(Delivery::Results(dir.into())),
     }
 }
+#[cfg(unix)]
+#[test]
+fn worker_resolves_runtime_and_model_directories_before_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path();
+    let plan = plan(base, &["en.png"]);
+    let root = base.join("Ready Drop ü");
+    let models = base.join("User OCR");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&models).unwrap();
+    fs::write(root.join(binary()), []).unwrap();
+    fs::write(models.join("eng.traineddata"), []).unwrap();
+    std::os::unix::fs::symlink(&root, base.join("runtime-link")).unwrap();
+    std::os::unix::fs::symlink(&models, base.join("models-link")).unwrap();
+    let doc = Document::at(
+        base.join("runtime-link"),
+        base.join("models-link"),
+        &fs::read(base.join("en.png")).unwrap(),
+        plan.files[0].info.as_ref().unwrap().1,
+        Settings::default(),
+    )
+    .unwrap();
+    assert_eq!(doc.root, root.canonicalize().unwrap());
+    assert_eq!(doc.models, models.canonicalize().unwrap());
+}
+
 fn run(job: &Job) -> job::Report {
     let report = job.run(&Progress::default(), &[]);
     assert!(report.errors.is_empty(), "{:?}", report.errors);

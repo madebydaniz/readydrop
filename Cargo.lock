@@ -5381,6 +5381,7 @@ dependencies = [
  "crc32fast",
  "dirs",
  "drag",
+ "dunce",
  "encoding_rs",
  "flate2",
  "fluent-bundle",
