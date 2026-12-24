@@ -1,6 +1,6 @@
 use super::*;
 use crate::platform::preview;
-use crate::ui::components::region::Position;
+use crate::ui::components::region::{Position, RegionPreview};
 use crate::{
     shelf::Source,
     ui::components::{button::secondary, region::Regions, text_preview::TextPreview},
@@ -17,6 +17,7 @@ struct Location {
     part: usize,
     after: bool,
     position: Position,
+    frame: Option<RegionPreview>,
     scroll: gpui::UniformListScrollHandle,
     lines: Vec<usize>,
     text: Option<gpui::Entity<TextPreview>>,
@@ -151,13 +152,21 @@ impl Fields<Field> for Panel {
         }
     }
     fn editing_disabled(&self) -> bool {
-        self.task.is_some()
+        (self.task.is_some() && (self.applying || self.page == Page::Setup))
             || self.page == Page::Done
             || (self.page == Page::Review && self.search_hidden)
     }
     fn on_edit(&mut self, _: &mut Context<Self>) {
         self.note = None
     }
+}
+
+fn preview_frame(file: redact::Scanned) -> (Review, Option<RegionPreview>) {
+    let frame = file
+        .preview
+        .zip(file.review.picture.as_ref())
+        .map(|(image, pic)| RegionPreview::new(image, pic.size));
+    (file.review, frame)
 }
 
 impl Panel {
@@ -240,10 +249,14 @@ impl Panel {
                 dest,
             ));
         }
+        if !apply {
+            self.scan(guard, w, cx);
+            return;
+        }
         let Some(mut batch) = self.batch.take() else {
             return;
         };
-        if apply && !batch.can_apply() {
+        if !batch.can_apply() {
             self.batch = Some(batch);
             return;
         }
@@ -252,112 +265,69 @@ impl Panel {
             .iter()
             .filter_map(|e| e.output.as_ref().map(|(p, _)| p.clone()))
             .collect();
-        let models = if !apply
-            && (batch.preferences.enabled.contains(&true) || !batch.query.trim().is_empty())
-        {
-            cx.try_global::<ocr::models::Manager>()
-                .map(|m| m.acquire([batch.settings.languages]))
-                .transpose()
-        } else {
-            Ok(None)
-        };
-        let only = self.rescan.take();
         self.leave();
         self.reset();
-        self.applying = apply;
+        self.applying = true;
         let progress = Arc::new(Progress::default());
         self.progress = progress.clone();
         let work = cx.background_spawn(async move {
-            if apply {
-                batch.apply(&progress)
-            } else {
-                let models = models
-                    .as_ref()
-                    .map(|lease| lease.as_ref().map(|l| l.directory()))
-                    .map_err(|s| *s);
-                if only.is_some() {
-                    batch.resume(&progress, models, only)
-                } else {
-                    batch.scan(&progress, models)
-                }
-            }
+            batch.apply(&progress);
             (batch, guard)
         });
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
             let (batch, _guard) = work.await;
-            let _ = this.update_in(cx, |v, w, cx| {
+            let _ = this.update_in(cx, |v, _, cx| {
                 v.task = None;
                 let cancelled = v.progress.cancel.load(Relaxed);
-                if apply {
-                    let files = batch
-                        .files
-                        .iter()
-                        .filter_map(|e| {
-                            let (path, bytes) = e.output.as_ref()?;
-                            if prior.contains(path) {
-                                return None;
-                            }
-                            Some(present::Publication {
-                                source: Some((
-                                    e.source.path.clone(),
-                                    e.review.as_ref()?.stamp.identity.clone(),
-                                )),
-                                path: path.clone(),
-                                bytes: *bytes,
-                            })
+                v.applying = false;
+                let files = batch
+                    .files
+                    .iter()
+                    .filter_map(|e| {
+                        let (path, bytes) = e.output.as_ref()?;
+                        if prior.contains(path) {
+                            return None;
+                        }
+                        Some(present::Publication {
+                            source: Some((
+                                e.source.path.clone(),
+                                e.review.as_ref()?.stamp.identity.clone(),
+                            )),
+                            path: path.clone(),
+                            bytes: *bytes,
                         })
-                        .collect();
-                    let results = present::Results {
-                        files,
-                        prior: prior.into_iter().collect(),
-                        new_shelf: Some(v.new_shelf),
-                        in_place: false,
-                    };
-                    let show = v.show;
-                    let _ = v
-                        .owner
-                        .update(cx, |view, w, cx| results.publish(show, view, w, cx));
-                }
+                    })
+                    .collect();
+                let results = present::Results {
+                    files,
+                    prior: prior.into_iter().collect(),
+                    new_shelf: Some(v.new_shelf),
+                    in_place: false,
+                };
+                let show = v.show;
+                let _ = v
+                    .owner
+                    .update(cx, |view, w, cx| results.publish(show, view, w, cx));
                 let pending = batch
                     .files
                     .iter()
                     .any(|e| e.output.is_none() && (e.error.is_some() || e.review.is_none()));
-                v.page = if apply && !cancelled && !pending {
+                v.page = if !cancelled && !pending {
                     Page::Done
                 } else {
                     Page::Review
                 };
-                let active = only
-                    .or_else(|| {
-                        batch.files.iter().position(|f| {
-                            f.output.is_none()
-                                && (f.error.is_some()
-                                    || f.review.as_ref().is_some_and(|d| !d.reviewed))
-                        })
+                let active = batch
+                    .files
+                    .iter()
+                    .position(|f| {
+                        f.output.is_none()
+                            && (f.error.is_some() || f.review.as_ref().is_some_and(|d| !d.reviewed))
                     })
                     .unwrap_or(v.active);
-                v.locations
-                    .resize_with(batch.files.len(), Location::default);
                 v.batch = Some(batch);
-                if !apply {
-                    v.query = Editor::default()
-                }
                 if v.page == Page::Review {
-                    if let Some(i) = only {
-                        v.locations[i] = Location::default();
-                    }
                     v.load(active, cx);
-                    if v.host.is_none() {
-                        v.open_review(w, cx)
-                    }
-                    if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
-                        && std::env::args_os().any(|a| a == "--qa-redaction")
-                    {
-                        eprintln!(
-                            "Redaction scan {} suggestions",
-                            v.document().map_or(0, |d| d.hits.len())
-                        );
-                    }
                 }
                 if cancelled {
                     v.note = Some("flow-stopped")
@@ -367,6 +337,103 @@ impl Panel {
         }));
         cx.notify()
     }
+    fn scan(&mut self, guard: Arc<crate::updates::Work>, w: &mut Window, cx: &mut Context<Self>) {
+        let only = self.rescan.take();
+        let Some(batch) = self.batch.as_ref() else {
+            return;
+        };
+        let models = if batch.preferences.enabled.contains(&true) || !batch.query.trim().is_empty()
+        {
+            cx.try_global::<ocr::models::Manager>()
+                .map(|m| m.acquire([batch.settings.languages]))
+                .transpose()
+        } else {
+            Ok(None)
+        };
+        let count = batch.files.len();
+        let scan = batch.scanner(only);
+        let progress = Arc::new(Progress::default());
+        self.progress = progress.clone();
+        self.note = None;
+        self.locations.resize_with(count, Location::default);
+        // Scanned data moves into the editor once. The scan budget covers queued frames too.
+        let (send, receive) = async_channel::unbounded();
+        let work = cx.background_spawn(async move {
+            let models = models
+                .as_ref()
+                .map(|lease| lease.as_ref().map(|l| l.directory()))
+                .map_err(|s| *s);
+            scan.run(&progress, models, |i, result| {
+                let item = result.map(preview_frame);
+                if send.try_send((i, item)).is_err() {
+                    progress.cancel.store(true, Relaxed);
+                }
+            });
+            guard
+        });
+        self.task = Some(cx.spawn_in(w, async move |this, cx| {
+            while let Ok((i, item)) = receive.recv().await {
+                if this
+                    .update_in(cx, |v, w, cx| v.scanned(i, item, w, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _guard = work.await;
+            let _ = this.update_in(cx, |v, w, cx| {
+                v.task = None;
+                if v.page == Page::Setup {
+                    v.begin_review(0, w, cx);
+                }
+                if v.progress.cancel.load(Relaxed) {
+                    v.note = Some("flow-stopped");
+                }
+                if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
+                    && std::env::args_os().any(|a| a == "--qa-redaction")
+                {
+                    eprintln!(
+                        "Redaction scan {} suggestions",
+                        v.document().map_or(0, |d| d.hits.len())
+                    );
+                }
+                cx.notify()
+            });
+        }));
+        cx.notify()
+    }
+
+    fn scanned(
+        &mut self,
+        i: usize,
+        item: Result<(Review, Option<RegionPreview>)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(batch) = self.batch.as_mut() else {
+            return;
+        };
+        let mut place = Location::default();
+        batch.files[i].scanned(item.map(|(review, frame)| {
+            place.frame = frame;
+            review
+        }));
+        self.locations[i] = place;
+        if self.page == Page::Setup {
+            self.begin_review(i, w, cx);
+        } else if self.active == i {
+            self.load(i, cx);
+        }
+        cx.notify()
+    }
+
+    fn begin_review(&mut self, i: usize, w: &Window, cx: &mut Context<Self>) {
+        self.page = Page::Review;
+        self.query = Editor::default();
+        self.load(i, cx);
+        self.open_review(w, cx);
+    }
+
     fn document(&self) -> Option<&Review> {
         self.batch.as_ref()?.files[self.active].review.as_ref()
     }
@@ -477,7 +544,7 @@ impl Render for Panel {
                     && v.page == Page::Review
                     && !v.after
                     && v.field.is_none()
-                    && v.task.is_none()
+                    && !v.applying
                     && v.image.is_some()
                     && matches!(e.keystroke.key.as_str(), "delete" | "backspace")
                     && let Some(id) = v.locations[v.active].active
@@ -506,7 +573,7 @@ impl Render for Panel {
                 }))
                 .into_any_element();
         }
-        if self.task.is_some() {
+        if self.task.is_some() && (self.page != Page::Review || self.applying) {
             w.request_animation_frame();
             return base
                 .justify_center()

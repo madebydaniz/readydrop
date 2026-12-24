@@ -113,6 +113,22 @@ impl Position {
         self.reveal.set(Some(r))
     }
 }
+#[derive(Clone)]
+pub(crate) struct RegionPreview {
+    frame: Arc<RenderImage>,
+    size: Point,
+    full_resolution: bool,
+}
+impl RegionPreview {
+    pub fn new(preview: image::RgbaImage, size: Point) -> Self {
+        Self {
+            full_resolution: preview.dimensions() == (size[0], size[1]),
+            frame: Regions::frame(preview),
+            size,
+        }
+    }
+}
+
 pub(crate) struct Regions {
     image: Arc<RenderImage>,
     full_resolution: bool,
@@ -128,11 +144,11 @@ impl Regions {
         Arc::new(RenderImage::new([image::Frame::new(pixels)]))
     }
 
-    pub fn new(preview: &image::RgbaImage, size: Point) -> Self {
+    pub fn new(preview: &RegionPreview) -> Self {
         Self {
-            image: Self::frame(preview.clone()),
-            full_resolution: preview.dimensions() == (size[0], size[1]),
-            size,
+            image: preview.frame.clone(),
+            full_resolution: preview.full_resolution,
+            size: preview.size,
             drag: Rc::default(),
             position: Position::default(),
         }
@@ -304,6 +320,19 @@ impl Regions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn redaction_reuses_fit_frame_but_releases_zoom_detail_on_navigation() {
+        let fit = RegionPreview::new(image::RgbaImage::new(8, 8), [16, 16]);
+        let mut view = Regions::new(&fit);
+        assert!(Arc::ptr_eq(&view.image, &fit.frame));
+        let full = Regions::frame(image::RgbaImage::new(16, 16));
+        let weak = Arc::downgrade(&full);
+        view.set_detail(full);
+        drop(view);
+        assert!(weak.upgrade().is_none());
+        assert!(Arc::ptr_eq(&Regions::new(&fit).image, &fit.frame));
+    }
+
     #[test]
     fn region_drag_is_in_source_pixels_at_all_zoom_levels() {
         for z in [1., 2., 4.] {

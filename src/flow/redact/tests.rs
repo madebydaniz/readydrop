@@ -1,6 +1,17 @@
 use super::*;
 use std::fs;
 
+impl Batch {
+    fn scan(&mut self, p: &Progress, models: Result<Option<&Path>>) {
+        self.resume(p, models, None)
+    }
+    fn resume(&mut self, p: &Progress, models: Result<Option<&Path>>, only: Option<usize>) {
+        self.scanner(only).run(p, models, |i, result| {
+            self.files[i].scanned(result.map(|file| file.review))
+        })
+    }
+}
+
 fn batch(dir: &Path, names: &[&str], enabled: Flags) -> Batch {
     let results = dir.join("Results");
     Batch::new(
@@ -328,11 +339,16 @@ fn cancelled_scan_keeps_decisions_and_only_scans_pending_inputs() {
         fs::write(&e.source.path, "qa@example.org").unwrap();
     }
     let p = Progress::default();
-    b.resume(&p, Ok(None), Some(0));
-    let first = b.files[0].review.as_mut().unwrap();
-    first.hits[0].selected = false;
-    first.reviewed = true;
-    p.cancel.store(true, Relaxed);
+    b.scanner(None).run(&p, Ok(None), |i, item| {
+        assert_eq!(i, 0);
+        let mut first = item.unwrap().review;
+        first.reviewed = true;
+        b.files[i].scanned(Ok(first));
+        assert!(!b.can_apply(), "remaining inputs still need a scan");
+        b.files[i].review.as_mut().unwrap().hits[0].selected = false;
+        p.cancel.store(true, Relaxed);
+    });
+    assert_eq!(p.done.load(Relaxed), 1);
     b.scan(&p, Ok(None));
     assert!(b.files[1].review.is_none());
     p.cancel.store(false, Relaxed);

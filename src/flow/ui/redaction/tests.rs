@@ -321,3 +321,89 @@ fn edit_individual_ocr_boxes_and_manual_regions(cx: &mut gpui::TestAppContext) {
         assert_eq!(doc.hits[0].boxes, [[52, 70, 140, 120]]);
     });
 }
+
+#[gpui::test]
+fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["a.png", "b.png"].map(|name| dir.path().join(name));
+    for path in &files {
+        image::RgbaImage::new(300, 200).save(path).unwrap();
+    }
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&files);
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    // Hold the second event until the first page has been edited.
+    let mut pages = vec![];
+    w.update(|w, cx| {
+        panel.update(cx, |v, cx| {
+            let batch = Batch::new(
+                v.sources.clone(),
+                redact::Preferences {
+                    enabled: [false; 7],
+                    ..Default::default()
+                },
+                Default::default(),
+                String::new(),
+                dir.path().to_owned(),
+                job::Delivery::Results(dir.path().to_owned()),
+            );
+            batch
+                .scanner(None)
+                .run(&Progress::default(), Ok(None), |_, item| {
+                    pages.push(item.map(preview_frame))
+                });
+            v.batch = Some(batch);
+            v.locations.resize_with(2, Location::default);
+            v.task = Some(cx.spawn(async |_, _| std::future::pending().await));
+            v.scanned(0, pages.remove(0), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let host = panel.read_with(w, |v, _| v.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    form::click(w, "@100%");
+    let origin = w.debug_bounds("region-editor").unwrap().origin;
+    w.simulate_mouse_down(
+        origin + gpui::point(px(10.), px(10.)),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    w.simulate_mouse_move(
+        origin + gpui::point(px(90.), px(50.)),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    w.simulate_mouse_up(
+        origin + gpui::point(px(90.), px(50.)),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    w.run_until_parked();
+    w.update(|w, cx| {
+        panel.update(cx, |v, cx| {
+            assert!(v.task.is_some());
+            assert_eq!(v.document().unwrap().selected(), 1);
+            assert!(v.batch.as_ref().unwrap().files[1].review.is_none());
+            v.scanned(1, pages.remove(0), w, cx);
+            v.task = None;
+            assert_eq!(v.active, 0);
+            assert_eq!(v.image.as_ref().unwrap().position.zoom, 1);
+            assert!(!v.batch.as_ref().unwrap().can_apply());
+        })
+    });
+    form::click(w, "red-next");
+    panel.read_with(w, |v, _| assert_eq!(v.document().unwrap().selected(), 0));
+    form::click(w, "red-prev");
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.document().unwrap().selected(), 1);
+        assert_eq!(v.image.as_ref().unwrap().position.zoom, 1);
+    });
+}

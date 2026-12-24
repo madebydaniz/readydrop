@@ -46,7 +46,7 @@ impl Panel {
                         size = w.viewport_size();
                         host.0.update(cx, |panel, cx| {
                             if panel.page == Page::Review
-                                && panel.task.is_none()
+                                && !panel.applying
                                 && let Some(place) = panel.locations.get(panel.active)
                                 && let Some(id) = place.active
                             {

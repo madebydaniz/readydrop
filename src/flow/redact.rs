@@ -47,7 +47,7 @@ pub(super) struct Finding {
 
 pub(super) struct Picture {
     pub size: [u32; 2],
-    pub preview: image::RgbaImage,
+    preview_bytes: usize,
     words: Vec<(Range<usize>, Rect)>,
 }
 pub(super) struct Review {
@@ -101,41 +101,72 @@ fn transcribe(
     Ok(spans)
 }
 
+// The OCR process reads its own grayscale input. Build the fit image while it runs.
+fn image_preview(
+    pixels: image::DynamicImage,
+    mut ocr: Option<ocr::Document>,
+    p: &Progress,
+) -> Result<(image::RgbaImage, Option<ocr::Placement>)> {
+    let large = pixels.width().max(pixels.height()) > 1024;
+    let thumbnail = || pixels.thumbnail(1024, 1024).into_rgba8();
+    if large && let Some(doc) = &mut ocr {
+        return std::thread::scope(|scope| {
+            let frame = std::thread::Builder::new().spawn_scoped(scope, thumbnail);
+            let words = doc.image_words(p)?;
+            let image = match frame {
+                Ok(task) => task.join().map_err(|_| INVALID)?,
+                Err(_) => thumbnail(),
+            };
+            Ok((image, words))
+        });
+    }
+    let frame = if large {
+        thumbnail()
+    } else {
+        pixels.into_rgba8()
+    };
+    Ok((
+        frame,
+        match ocr {
+            Some(mut doc) => doc.image_words(p)?,
+            None => None,
+        },
+    ))
+}
+
+pub(super) struct Scanned {
+    pub review: Review,
+    pub preview: Option<image::RgbaImage>,
+}
+
 impl Review {
     fn extract(
         source: &Source,
         settings: Option<ocr::Settings>,
         models: Option<&Path>,
         p: &Progress,
-    ) -> Result<Self> {
+    ) -> Result<Scanned> {
         let path = &source.path;
         let (stamp, data) = Stamp::read(path, source.reference.identity().as_ref())?;
         let mut text = String::new();
-        let picture = if let Some(format) = Format::sniff(&data) {
-            let pixels = pixels::decode(&data)?.pixels;
-            let size = [pixels.width(), pixels.height()];
-            let preview = if size[0].max(size[1]) > 1024 {
-                let thumbnail = pixels.thumbnail(1024, 1024).into_rgba8();
-                drop(pixels);
-                thumbnail
-            } else {
-                pixels.into_rgba8()
+        let mut frame = None;
+        let picture = if Format::sniff(&data).is_some() {
+            let picture = pixels::decode(&data)?;
+            let size = [picture.pixels.width(), picture.pixels.height()];
+            let prepared = settings
+                .map(|settings| ocr::Document::from_picture(&picture, settings, models))
+                .transpose()?;
+            p.check()?;
+            let (preview, placement) = image_preview(picture.pixels, prepared, p)?;
+            let preview_bytes = preview.len();
+            frame = Some(preview);
+            let words = match placement {
+                Some(place) => transcribe(place, size, &mut text)?,
+                None => vec![],
             };
-            let mut words = vec![];
-            if let Some(settings) = settings {
-                let mut doc = ocr::Document::open(
-                    &data,
-                    Kind::Image(format, size[0], size[1]),
-                    settings,
-                    models,
-                )?;
-                if let Some(place) = doc.image_words(p)? {
-                    words = transcribe(place, size, &mut text)?
-                }
-            }
             Some(Picture {
                 size,
-                preview,
+                preview_bytes,
                 words,
             })
         } else {
@@ -151,12 +182,15 @@ impl Review {
             }
             None
         };
-        Ok(Self {
-            stamp,
-            text,
-            picture,
-            hits: vec![],
-            reviewed: false,
+        Ok(Scanned {
+            preview: frame,
+            review: Self {
+                stamp,
+                text,
+                picture,
+                hits: vec![],
+                reviewed: false,
+            },
         })
     }
     fn suggest(&mut self, category: usize, range: Range<usize>) -> Result<()> {
@@ -266,6 +300,87 @@ pub(super) struct Batch {
     pub results: PathBuf,
     pub destination: Delivery,
 }
+
+impl Review {
+    fn memory(&self) -> usize {
+        self.text.len()
+            + self
+                .picture
+                .as_ref()
+                .map_or(0, |pic| pic.preview_bytes + pic.words.len() * 32)
+    }
+}
+
+impl Entry {
+    pub fn scanned(&mut self, result: Result<Review>) {
+        match result {
+            Ok(doc) => {
+                self.review = Some(doc);
+                self.error = None;
+            }
+            Err(err) => {
+                self.error = Some(err);
+                self.review = None;
+            }
+        }
+    }
+}
+
+// Snapshot only pending inputs. Completed reviews stay with the editor during scanning.
+pub(super) struct Scan {
+    pending: Vec<(usize, Source)>,
+    enabled: Flags,
+    settings: ocr::Settings,
+    query: String,
+    budget: usize,
+    completed: usize,
+}
+
+impl Scan {
+    pub fn run(
+        mut self,
+        p: &Progress,
+        models: Result<Option<&Path>>,
+        mut ready: impl FnMut(usize, Result<Scanned>),
+    ) {
+        let read = self.enabled.contains(&true) || !self.query.trim().is_empty();
+        for (n, (i, source)) in self.pending.into_iter().enumerate() {
+            if p.check().is_err() {
+                break;
+            }
+            p.file.store(i + 1, Relaxed);
+            let result = (|| {
+                let md = markdown_file(&source.path);
+                let _lock = p.acquire(read && !md)?;
+                let mut scanned = Review::extract(
+                    &source,
+                    read.then_some(self.settings),
+                    if read && !md { models? } else { None },
+                    p,
+                )?;
+                let doc = &mut scanned.review;
+                let used = doc.memory();
+                if used > self.budget {
+                    return Err(LIMIT);
+                }
+                for (id, r) in detect::find(&doc.text, self.enabled, p)? {
+                    doc.suggest(id, r)?
+                }
+                doc.search(&self.query)?;
+                doc.hits.sort_by_key(|h| h.category);
+                p.check()?;
+                self.budget -= used;
+                Ok(scanned)
+            })();
+            if p.check().is_err() {
+                break;
+            }
+            p.done.store(self.completed + n + 1, Relaxed);
+            ready(i, result);
+        }
+    }
+}
+
 impl Batch {
     pub fn new(
         sources: Vec<Source>,
@@ -292,79 +407,38 @@ impl Batch {
             destination,
         }
     }
-    pub fn scan(&mut self, p: &Progress, models: Result<Option<&Path>>) {
-        self.resume(p, models, None)
-    }
-    pub fn resume(&mut self, p: &Progress, models: Result<Option<&Path>>, only: Option<usize>) {
-        let read = self.preferences.enabled.contains(&true) || !self.query.trim().is_empty();
-        let memory = |doc: &Review| {
-            doc.text.len()
-                + doc
-                    .picture
-                    .as_ref()
-                    .map_or(0, |pic| pic.preview.len() + pic.words.len() * 32)
-        };
-        let mut budget = (96usize << 20).saturating_sub(
-            self.files
-                .iter()
-                .filter_map(|e| e.review.as_ref())
-                .map(memory)
-                .sum(),
-        );
-        for (i, e) in self.files.iter_mut().enumerate() {
-            if p.check().is_err() {
-                break;
-            }
-            p.file.store(i + 1, Relaxed);
-            if e.output.is_some()
-                || e.review.is_some()
-                || only.map_or(e.error.is_some(), |n| n != i)
-            {
-                p.done.store(i + 1, Relaxed);
-                continue;
-            }
-            let result = (|| {
-                let md = markdown_file(&e.source.path);
-                let _lock = p.acquire(read && !md)?;
-                let mut doc = Review::extract(
-                    &e.source,
-                    read.then_some(self.settings),
-                    if read && !md { models? } else { None },
-                    p,
-                )?;
-                let used = memory(&doc);
-                if used > budget {
-                    return Err(LIMIT);
-                }
-                for (id, r) in detect::find(&doc.text, self.preferences.enabled, p)? {
-                    doc.suggest(id, r)?
-                }
-                doc.search(&self.query)?;
-                doc.hits.sort_by_key(|h| h.category);
-                p.check()?;
-                budget -= used;
-                Ok(doc)
-            })();
-            match result {
-                Ok(doc) => {
-                    e.review = Some(doc);
-                    e.error = None
-                }
-                Err(_) if p.check().is_err() => break,
-                Err(err) => {
-                    e.error = Some(err);
-                    e.review = None
-                }
-            }
-            p.done.store(i + 1, Relaxed);
+    pub fn scanner(&self, only: Option<usize>) -> Scan {
+        let pending: Vec<_> = self
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| {
+                e.output.is_none()
+                    && e.review.is_none()
+                    && only.map_or(e.error.is_none(), |n| n == *i)
+            })
+            .map(|(i, e)| (i, e.source.clone()))
+            .collect();
+        let used = self
+            .files
+            .iter()
+            .filter_map(|e| e.review.as_ref())
+            .map(Review::memory)
+            .sum();
+        Scan {
+            completed: self.files.len() - pending.len(),
+            pending,
+            enabled: self.preferences.enabled,
+            settings: self.settings,
+            query: self.query.clone(),
+            budget: (96usize << 20).saturating_sub(used),
         }
     }
     pub fn can_apply(&self) -> bool {
         self.preferences.valid()
-            && self
-                .files
-                .iter()
-                .all(|e| e.output.is_some() || e.review.as_ref().is_none_or(|d| d.reviewed))
+            && self.files.iter().all(|e| {
+                e.output.is_some() || e.review.as_ref().map_or(e.error.is_some(), |d| d.reviewed)
+            })
             && self
                 .files
                 .iter()

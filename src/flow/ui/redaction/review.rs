@@ -33,8 +33,8 @@ impl Panel {
             if place.lines.is_empty() {
                 place.lines = line_starts(&doc.text)
             }
-            if let Some(pic) = &doc.picture {
-                let mut image = Regions::new(&pic.preview, pic.size);
+            if let Some(frame) = &place.frame {
+                let mut image = Regions::new(frame);
                 image.position = place.position.clone();
                 m.image = Some(image);
             } else if place.text.is_none() {
@@ -139,7 +139,7 @@ impl Panel {
     }
 
     pub(super) fn search(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.page != Page::Review || self.task.is_some() {
+        if self.page != Page::Review || self.applying {
             return;
         }
         let m = &mut self.model;
@@ -413,7 +413,7 @@ impl Panel {
             cx.entity_id(),
             move |edit, w, cx| {
                 weak.update(cx, |v, cx| {
-                    if v.active != i || v.task.is_some() || v.page != Page::Review || v.after {
+                    if v.active != i || v.applying || v.page != Page::Review || v.after {
                         return None;
                     }
                     v.edit_box(edit, w, cx)
@@ -486,7 +486,10 @@ impl Panel {
         let n = batch.files.len();
         if let Some(next) = (1..n).map(|d| (d + m.active) % n).find(|&j| {
             batch.files[j].output.is_none()
-                && batch.files[j].review.as_ref().is_some_and(|r| !r.reviewed)
+                && (batch.files[j].review.as_ref().is_some_and(|r| !r.reviewed)
+                    || (m.task.is_some()
+                        && batch.files[j].review.is_none()
+                        && batch.files[j].error.is_none()))
         }) {
             self.visit(next, cx)
         }
@@ -501,6 +504,7 @@ impl Panel {
         let files = &batch.files;
         let i = self.active;
         let f = &files[i];
+        let scanning = self.task.is_some();
         let pending = files
             .iter()
             .any(|e| e.output.is_none() && e.error.is_none() && e.review.is_none());
@@ -545,6 +549,8 @@ impl Panel {
             } else {
                 "red-ready"
             }
+        } else if scanning {
+            "red-scanning"
         } else {
             "red-pending"
         };
@@ -600,12 +606,12 @@ impl Panel {
             .when_some(f.error.or(self.note), |r, n| {
                 r.child(label(tr(n)).truncate())
             })
-            .when(pending, |r| {
+            .when(pending && !scanning, |r| {
                 r.child(action("red-rescan", false, cx, |v, w, cx| {
                     v.run(false, w, cx)
                 }))
             })
-            .when(f.error.is_some() && f.review.is_none(), |r| {
+            .when(!scanning && f.error.is_some() && f.review.is_none(), |r| {
                 r.child(action("red-rescan-file", false, cx, move |v, w, cx| {
                     v.rescan = Some(i);
                     v.run(false, w, cx)
@@ -653,7 +659,19 @@ impl Panel {
         let check = f.output.is_none() && f.review.as_ref().is_some_and(|r| !r.reviewed);
         let controls = row()
             .flex_none()
-            .child(action("flow-done", false, cx, Self::back))
+            .child(action(
+                if scanning { "flow-cancel" } else { "flow-done" },
+                false,
+                cx,
+                Self::back,
+            ))
+            .when(scanning, |r| {
+                r.child(small(format!(
+                    "{} / {}",
+                    self.progress.done.load(Relaxed),
+                    files.len()
+                )))
+            })
             .child(div().flex_1())
             .when(check, |r| {
                 r.child(action("red-confirm", false, cx, |v, _, cx| v.confirm(cx)))
@@ -661,7 +679,7 @@ impl Panel {
             .child(form::submit(
                 "red-batch",
                 if retry { "red-retry" } else { "red-batch" },
-                batch.can_apply() && !pending,
+                !scanning && batch.can_apply(),
                 cx,
                 |v, w, cx| v.run(true, w, cx),
             ));

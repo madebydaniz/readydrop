@@ -136,6 +136,11 @@ fn runtime() -> Result<PathBuf> {
 fn binary() -> &'static str {
     if cfg!(windows) { "node.exe" } else { "node" }
 }
+enum PageInput<'a> {
+    Encoded(&'a [u8], Kind),
+    Decoded(&'a pixels::Picture),
+}
+
 impl Document {
     pub fn open(
         data: &[u8],
@@ -143,11 +148,25 @@ impl Document {
         settings: Settings,
         models: Option<&Path>,
     ) -> Result<Self> {
+        let (root, dir) = Self::directories(models)?;
+        Self::at(root, dir, data, kind, settings)
+    }
+
+    pub(super) fn from_picture(
+        picture: &pixels::Picture,
+        settings: Settings,
+        models: Option<&Path>,
+    ) -> Result<Self> {
+        let (root, dir) = Self::directories(models)?;
+        Self::prepare(root, dir, PageInput::Decoded(picture), Some(settings))
+    }
+
+    fn directories(models: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
         let root = runtime()?;
         #[cfg(test)]
         let models = Some(models.unwrap_or(&root));
         let dir = models.ok_or("ocr-language-missing")?.to_owned();
-        Self::at(root, dir, data, kind, settings)
+        Ok((root, dir))
     }
     fn at(
         root: PathBuf,
@@ -156,13 +175,12 @@ impl Document {
         kind: Kind,
         settings: Settings,
     ) -> Result<Self> {
-        Self::prepare(root, models, data, kind, Some(settings))
+        Self::prepare(root, models, PageInput::Encoded(data, kind), Some(settings))
     }
     fn prepare(
         root: PathBuf,
         models: PathBuf,
-        data: &[u8],
-        kind: Kind,
+        source: PageInput<'_>,
         ocr: Option<Settings>,
     ) -> Result<Self> {
         let settings = ocr.unwrap_or_default();
@@ -183,35 +201,42 @@ impl Document {
         }
         let mut input = tempfile::tempfile().map_err(|_| FAILED)?;
         let mut scaled = None;
-        let (w, h) = match kind {
-            Kind::Image(..) => {
-                let picture = pixels::decode(data)?;
-                let gray = image::DynamicImage::ImageRgb8(picture.flatten(false)).into_luma8();
-                let (w, h) = gray.dimensions();
-                // On large printed Persian glyphs the line segmenter can miss whole lines.
-                if settings.languages.contains("fas") && w * h <= 2_000_000 && w.min(h) >= 100 {
-                    scaled = Some(image::imageops::resize(
-                        &gray,
-                        w * 3 / 5,
-                        h * 3 / 5,
-                        image::imageops::FilterType::CatmullRom,
-                    ));
-                }
-                input.write_all(&gray).map_err(|_| FAILED)?;
-                (w, h)
+        let loaded;
+        let (picture, count) = match source {
+            PageInput::Decoded(pic) => (Some(pic), 1),
+            PageInput::Encoded(data, Kind::Image(..)) => {
+                loaded = pixels::decode(data)?;
+                (Some(&loaded), 1)
             }
-            Kind::Pdf(_) | Kind::ReadPdf(_) => {
+            PageInput::Encoded(data, Kind::Pdf(n) | Kind::ReadPdf(n)) => {
                 input.write_all(data).map_err(|_| FAILED)?;
-                (0, 0)
+                (None, n)
             }
-            Kind::Text | Kind::Docx | Kind::Xlsx | Kind::Markdown => return Err(UNSUPPORTED),
+            PageInput::Encoded(_, _) => return Err(UNSUPPORTED),
+        };
+        let (w, h) = if let Some(picture) = picture {
+            let gray = image::DynamicImage::ImageRgb8(picture.flatten(false)).into_luma8();
+            let (w, h) = gray.dimensions();
+            // On large printed Persian glyphs the line segmenter can miss whole lines.
+            if settings.languages.contains("fas") && w * h <= 2_000_000 && w.min(h) >= 100 {
+                scaled = Some(image::imageops::resize(
+                    &gray,
+                    w * 3 / 5,
+                    h * 3 / 5,
+                    image::imageops::FilterType::CatmullRom,
+                ));
+            }
+            input.write_all(&gray).map_err(|_| FAILED)?;
+            (w, h)
+        } else {
+            (0, 0)
         };
         Ok(Self {
             input,
             scaled,
             w,
             h,
-            count: kind.pages(),
+            count,
             root,
             langs: languages.join("+"),
             models,
@@ -252,7 +277,7 @@ impl Document {
             return Self::open(data, kind, o.ocr, models);
         }
         let root = runtime()?;
-        Self::prepare(root.clone(), root, data, kind, None)
+        Self::prepare(root.clone(), root, PageInput::Encoded(data, kind), None)
     }
     pub(super) fn markdown(
         &mut self,
