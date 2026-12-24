@@ -929,8 +929,10 @@ impl Render for ShelfWindow {
             .as_ref()
             .and_then(|motion| motion.previous_opacity(_window));
         let panel = colors.shelf(self.settings.accent());
+        // The translucent rim needs the form color underneath, including at the corners.
         let surface = div()
             .size_full()
+            .bg(rgb(colors.surface))
             .rounded(px(RADIUS))
             .overflow_hidden()
             .border_1()
