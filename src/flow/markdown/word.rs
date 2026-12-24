@@ -158,6 +158,9 @@ impl Styles {
                 }
                 "hyperlink" => {
                     let label = self.inline(r, out, depth + 1)?;
+                    if label.trim().is_empty() {
+                        continue;
+                    }
                     let href = attr(r, "id")
                         .and_then(|id| self.links.get(id).cloned())
                         .or_else(|| attr(r, "anchor").map(|a| format!("#{a}")));

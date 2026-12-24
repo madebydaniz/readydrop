@@ -253,3 +253,82 @@ fn markdown_rotation_languages_and_selected_sheets() {
             && all.find("Internal").unwrap() < all.find("Totals").unwrap()
     );
 }
+
+fn package(parts: &[(&str, &str)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut pkg = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for &(path, body) in parts {
+        pkg.start_file(path, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        pkg.write_all(body.as_bytes()).unwrap();
+    }
+    pkg.finish().unwrap().into_inner()
+}
+
+#[test]
+fn markdown_omits_comments_and_hidden_link_targets() {
+    let doc = package(&[
+        (
+            "word/styles.xml",
+            r#"<styles>
+          <style styleId="secret"><rPr><vanish/></rPr></style>
+          <style styleId="derived"><basedOn val="secret"/></style>
+        </styles>"#,
+        ),
+        (
+            "word/document.xml",
+            r#"<document><body><p>
+          <r><t>Visible</t></r><r><commentReference id="0"/></r>
+          <hyperlink id="link"><r><rPr><rStyle val="derived"/></rPr><t>Private</t></r></hyperlink>
+        </p></body></document>"#,
+        ),
+        (
+            "word/comments.xml",
+            "<comments><comment><t>Private</t></comment></comments>",
+        ),
+        (
+            "word/_rels/document.xml.rels",
+            r#"<Relationships>
+          <Relationship Id="link" TargetMode="External" Target="https://example.org/private"/>
+        </Relationships>"#,
+        ),
+    ]);
+    let (text, _) = convert(
+        &doc,
+        Kind::Docx,
+        Options::default(),
+        None,
+        None,
+        &Progress::default(),
+    )
+    .unwrap();
+    assert_eq!(text, b"Visible\n");
+}
+
+#[test]
+fn markdown_oversize_sheet_never_publishes_partial_workbook() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = package(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook><sheets><sheet name="Budget" id="a"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships><Relationship Id="a" Target="sheet.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/sheet.xml",
+            r#"<worksheet><sheetData>
+            <row r="1"><c r="A1"><v>7</v></c></row>
+            <row r="50001"><c r="A50001"><v>8</v></c></row>
+        </sheetData></worksheet>"#,
+        ),
+    ]);
+    let d = tmp.path();
+    let report = quick(d, vec![source(d, "Sparse.xlsx", &data)]).run(&Progress::default(), &[]);
+    assert_eq!(report.errors[0].2, LIMIT);
+    assert!(report.files.is_empty());
+    assert_eq!(fs::read_dir(d).unwrap().count(), 1);
+    assert_eq!(fs::read(d.join("Sparse.xlsx")).unwrap(), data);
+}
