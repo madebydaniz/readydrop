@@ -107,10 +107,7 @@ impl Preferences {
                     toggle,
                 ))
                 .child(divider());
-            if !matches!(
-                state,
-                Stage::Installing | Stage::Waiting | Stage::Checking | Stage::Downloading
-            ) {
+            if state.can_check() {
                 let label = if state == Stage::Failed {
                     "upd-retry"
                 } else {
@@ -123,7 +120,7 @@ impl Preferences {
             }
             #[cfg(target_os = "linux")]
             if let Some(label) = match state {
-                Stage::Manual => Some("upd-copy"),
+                Stage::Manual | Stage::Failed => Some("upd-copy"),
                 Stage::Available => Some("upd-download"),
                 Stage::Downloaded => Some("upd-apply"),
                 Stage::Restart => Some("upd-restart-now"),

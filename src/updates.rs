@@ -56,6 +56,17 @@ pub(crate) enum Stage {
     Restart,
 }
 impl Stage {
+    pub fn can_check(self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self == Self::Restart {
+            return false;
+        }
+        !matches!(
+            self,
+            Self::Installing | Self::Waiting | Self::Checking | Self::Downloading
+        )
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Idle => "upd-idle",
@@ -145,10 +156,7 @@ fn request(cx: &mut App, automatic: bool) {
         return;
     }
     let c = cx.global_mut::<Client>();
-    if matches!(
-        c.stage,
-        Stage::Installing | Stage::Waiting | Stage::Checking | Stage::Downloading
-    ) {
+    if !c.stage.can_check() {
         return;
     }
     c.next = Instant::now() + Duration::from_secs(86400);
@@ -175,7 +183,7 @@ pub(crate) fn linux_action(cx: &mut App) {
             c.restarting = true;
             c.stage = Stage::Waiting;
         }
-        Stage::Manual => {
+        Stage::Manual | Stage::Failed => {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(native::MANUAL.into()))
         }
         _ => return,

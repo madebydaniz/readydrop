@@ -25,6 +25,16 @@ fn candidate() -> Option<String> {
         return None;
     }
     let text = String::from_utf8(out.stdout).ok()?;
+    policy(&text)
+}
+fn policy(text: &str) -> Option<String> {
+    // An installed DEB alone also has a Candidate entry in the dpkg status file.
+    if !text
+        .lines()
+        .any(|line| line.trim_end().ends_with(" Packages"))
+    {
+        return None;
+    }
     let field = |key: &str| text.lines().find_map(|s| s.trim().strip_prefix(key));
     let installed = field("Installed: ")?;
     let next = field("Candidate: ")?;
@@ -107,4 +117,22 @@ fn transfer(tx: Sender<Event>, version: String, download: bool) {
         };
         let _ = tx.send(Event::State(result));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_deb_needs_a_repository_and_restart_survives_another_check() {
+        let local = "readydrop:\n  Installed: 0.1.0-202\n  Candidate: 0.1.0-202\n  Version table:\n *** 0.1.0-202 100\n        100 /var/lib/dpkg/status\n";
+        let repo = "        500 https://example.org/apt ./ Packages\n";
+        assert_eq!(policy(local), None);
+        let current = format!("{local}{repo}");
+        assert_eq!(policy(&current).as_deref(), Some(""));
+        let newer = current.replace("Candidate: 0.1.0-202", "Candidate: 0.1.0-203");
+        assert_eq!(policy(&newer).as_deref(), Some("0.1.0-203"));
+        assert!(!Stage::Restart.can_check());
+        assert!(Stage::Failed.can_check());
+    }
 }
