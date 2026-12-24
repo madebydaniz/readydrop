@@ -119,6 +119,10 @@ jobs:
           cmd /c """$vc"" >nul && set" | ForEach-Object {
             if ($_ -match '^(PATH|INCLUDE|LIB|LIBPATH)=(.*)$') { $_ >> $env:GITHUB_ENV }
           }
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+          cache: false
       - name: Verify the internal delivery recipient before packaging
         shell: bash
         env:
