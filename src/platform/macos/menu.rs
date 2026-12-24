@@ -101,6 +101,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "flow-library" => "square.stack",
         "about" => "info.circle",
         "app-settings" => "gearshape",
+        "upd-check" => "arrow.triangle.2.circlepath",
         "quit" => "power",
         "pin" => "pin",
         "history" => "doc.on.doc",
@@ -236,11 +237,12 @@ fn status_icon() -> Retained<NSImage> {
     image
 }
 
-const STATUS_LABELS: [&str; 5] = [
+const STATUS_LABELS: [&str; 6] = [
     "new-shelf",
     "clipboard-shelf",
     "about",
     "app-settings",
+    "upd-check",
     "quit",
 ];
 
@@ -249,6 +251,7 @@ pub(crate) enum StatusAction {
     Paste,
     About,
     Preferences,
+    Updates,
     Quit,
     Clear,
     Reopen(usize),
@@ -270,7 +273,8 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
                 1 => StatusAction::Paste,
                 2 => StatusAction::About,
                 3 => StatusAction::Preferences,
-                4 => StatusAction::Quit,
+                4 => StatusAction::Updates,
+                5 => StatusAction::Quit,
                 _ => return,
             };
             cx.update(|cx| dispatch(action, cx));
@@ -294,7 +298,7 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
     menu.itemAtIndex(3)
         .unwrap()
         .setKeyEquivalent(ns_string!(","));
-    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 4);
+    menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 5);
     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 2);
     menu.itemArray()
         .iter()

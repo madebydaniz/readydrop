@@ -240,6 +240,10 @@ fn complete(job: &Job, result: Result<batch::Report>, cx: &mut App) {
     }
     cx.global_mut::<Queue>().finish(&result);
 }
+pub(crate) fn outstanding(cx: &App) -> bool {
+    cx.try_global::<Queue>()
+        .is_some_and(|q| q.busy() || !q.waiting.is_empty())
+}
 pub(crate) fn install(cx: &mut App) {
     let mut queue = Queue::default();
     queue.reconcile(&cx.global::<Store>().library.video);
@@ -247,6 +251,9 @@ pub(crate) fn install(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
+            if cx.update(|cx| crate::updates::installing(cx)) {
+                continue;
+            }
             let config = cx.update(|cx| cx.global::<Store>().library.video.folder.clone());
             if let Some((name, path)) = config {
                 let folder = path.clone();
@@ -262,6 +269,9 @@ pub(crate) fn install(cx: &mut App) {
                     {
                         return;
                     }
+                    if crate::updates::installing(cx) {
+                        return;
+                    }
                     let queue = cx.global_mut::<Queue>();
                     match result {
                         Ok(files) => queue.poll(&name, &path, files),
@@ -270,6 +280,9 @@ pub(crate) fn install(cx: &mut App) {
                 });
             }
             let next = cx.update(|cx| {
+                if crate::updates::installing(cx) {
+                    return None;
+                }
                 let (job, p) = cx.global_mut::<Queue>().begin()?;
                 let recipe = cx
                     .global::<Store>()

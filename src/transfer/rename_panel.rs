@@ -196,15 +196,21 @@ impl Panel {
         let Ok(targets) = state.preview.clone() else {
             return;
         };
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         let close = state.close;
         state.busy = true;
         self.field = None;
         self.cancel_drag();
         self.error = None;
         let sources = self.sources.clone();
-        let task = cx.background_spawn(async move { batch_rename::run(&sources, &targets) });
+        let task = cx.background_spawn(async move {
+            let result = batch_rename::run(&sources, &targets);
+            (result, work_guard)
+        });
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let (result, _work) = task.await;
             let _ = owner.update(cx, |view, w, cx| {
                 result.apply(view, w, cx);
                 if result.errors.is_empty() {

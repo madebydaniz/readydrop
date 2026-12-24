@@ -98,8 +98,13 @@ impl Fields<Entry> for Tools {
 }
 impl Tools {
     pub(crate) fn settings(group: Group, cx: &mut Context<Self>) -> Self {
-        if group == Group::Video {
-            let task = cx.background_spawn(async { video::Runtime::get() });
+        if group == Group::Video
+            && let Some(guard) = crate::updates::work(cx)
+        {
+            let task = cx.background_spawn(async move {
+                let _guard = guard;
+                video::Runtime::get()
+            });
             cx.spawn(async move |weak, cx| {
                 let runtime = task.await;
                 let _ = weak.update(cx, |v, cx| {
@@ -404,8 +409,15 @@ fn refresh_until_idle(m: Manager, id: &'static str, cx: &mut App) {
 impl Tools {
     fn install(&mut self, model: &'static Language, cx: &mut Context<Self>) {
         let manager = cx.global::<Manager>().clone();
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         if let Some(task) = manager.begin(model) {
-            cx.background_spawn(async move { task.run() }).detach();
+            cx.background_spawn(async move {
+                let _guard = work_guard;
+                task.run()
+            })
+            .detach();
             self.note = None;
             refresh_until_idle(manager, model.id, cx);
         }

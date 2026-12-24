@@ -27,6 +27,7 @@ zip = { version = "9.9", default-features = false, features = ["aes-crypto", "de
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "aes256"] }
 zeroize = "1"
 dirs = "6"
+libloading = "0.8.9"
 dunce = "1.0.5"
 fluent-bundle = "0.16"
 base64 = "0.23"

@@ -57,6 +57,89 @@ impl Preferences {
             .child(group(dark).child(setting(ui::SLIDERS, "app-data", None, manage)))
     }
 
+    pub(super) fn updates(&self, dark: bool, cx: &Context<Self>) -> Div {
+        use crate::updates::{self, Client, Stage};
+        let Some(client) = cx.try_global::<Client>() else {
+            return div();
+        };
+        let state = client.stage;
+        let mut rows = group(dark);
+        let mut status = tr(state.label());
+        if !client.candidate.is_empty()
+            && matches!(
+                state,
+                Stage::Available | Stage::Downloading | Stage::Waiting | Stage::Installing
+            )
+        {
+            status.push_str(&format!(" · {}", client.candidate));
+        }
+        let mut controls = row().flex_wrap().gap(px(6.));
+        #[cfg(windows)]
+        if state == Stage::Store {
+            return rows
+                .child(form::label(tr("upd-title")))
+                .child(form::small(status))
+                .child(
+                    pill("store-updates", "upd-store-open").on_click(cx.listener(|_, _, _, cx| {
+                        cx.open_url("ms-windows-store://downloadsandupdates")
+                    })),
+                );
+        }
+        if state != Stage::Unavailable {
+            let enabled = cx.global::<Profile>().options.check_updates;
+            let toggle = form::switch("upd-auto", enabled, form::SwitchStyle::Preference).on_click(
+                cx.listener(move |_, _, _, cx| {
+                    Profile::edit(cx, |p| p.check_updates = !enabled);
+                    updates::auto_changed(cx);
+                }),
+            );
+            rows = rows
+                .child(setting(
+                    ui::SLIDERS,
+                    "upd-auto",
+                    Some("upd-auto-note"),
+                    toggle,
+                ))
+                .child(divider());
+            if !matches!(
+                state,
+                Stage::Installing | Stage::Waiting | Stage::Checking | Stage::Downloading
+            ) {
+                let label = if state == Stage::Failed {
+                    "upd-retry"
+                } else {
+                    "upd-check"
+                };
+                controls = controls.child(
+                    pill("check-update", label)
+                        .on_click(cx.listener(|_, _, _, cx| updates::check(cx))),
+                );
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(label) = match state {
+                Stage::Manual => Some("upd-copy"),
+                Stage::Available => Some("upd-download"),
+                Stage::Downloaded => Some("upd-apply"),
+                Stage::Restart => Some("upd-restart-now"),
+                _ => None,
+            } {
+                controls = controls.child(
+                    pill("package-action", label)
+                        .on_click(cx.listener(|_, _, _, cx| updates::linux_action(cx))),
+                );
+            }
+            if let Some(info) = updates::release() {
+                controls = controls.child(
+                    pill("release-notes", "upd-notes")
+                        .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&info.notes))),
+                );
+            }
+        }
+        form::stack()
+            .child(form::label(tr("upd-title")))
+            .child(rows.child(form::small(status)).child(controls))
+    }
+
     pub(super) fn appearance(&self, dark: bool, cx: &Context<Self>) -> Div {
         let selected = cx
             .try_global::<Profile>()

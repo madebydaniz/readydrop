@@ -55,9 +55,13 @@ impl Transfer {
             Self::Copy => "copy",
             Self::Move => "move",
         };
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         shelf.transferring = true;
         let folder = choose_folder(window, cx, prompt);
         cx.spawn_in(window, async move |this, cx| {
+            let _guard = work_guard;
             let result = match folder.await {
                 Ok(Some(dir)) if this.upgrade().is_some() => {
                     let (requests, questions) = async_channel::bounded(1);

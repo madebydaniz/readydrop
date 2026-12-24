@@ -5,6 +5,7 @@ mod linux;
 pub(crate) mod macos;
 pub(crate) mod resources;
 pub(crate) mod shelf;
+pub(crate) mod updates;
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]

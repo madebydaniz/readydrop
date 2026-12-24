@@ -609,6 +609,9 @@ impl Panel {
         self.plan.as_ref().and_then(|p| p.validate(options).err())
     }
     fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         let options = self.options(cx);
         if !matches!(self.phase, Phase::Idle) || self.invalid(&options, cx).is_some() {
             return;
@@ -681,6 +684,7 @@ impl Panel {
         });
         // Keep staging cleanup alive after the shelf signals cancellation on close.
         cx.spawn(async move |this, cx| {
+            let _guard = work_guard;
             let result = async {
                 let (task, stage, retry) = init.await?;
                 let save = owner

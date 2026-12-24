@@ -498,6 +498,9 @@ impl Panel {
         if !self.valid() || self.picker.is_some() || self.screen == Screen::Run {
             return;
         }
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         let job = self.job();
         let languages = job
             .plan
@@ -538,9 +541,12 @@ impl Panel {
             ocr::Cache::default()
         };
         self.preview = None;
-        let work = cx.background_spawn(async move { job.execute(&p, &prior, cache, models) });
+        let work = cx.background_spawn(async move {
+            let result = job.execute(&p, &prior, cache, models);
+            (result, work_guard)
+        });
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
-            let mut report = work.await;
+            let (mut report, _work) = work.await;
             let _ = this.update_in(cx, |s, w, cx| {
                 if !report.cancelled {
                     s.preview = report.text.preview.take().map(|text| {

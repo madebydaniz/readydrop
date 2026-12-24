@@ -73,11 +73,17 @@ impl Panel {
             return;
         };
         shelf.update(cx, |view, _| view.scan_task = None);
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         self.phase = Sheet::Trashing;
         let sources = self.sources.clone();
-        let task = cx.background_spawn(async move { recycling::run(&sources) });
+        let task = cx.background_spawn(async move {
+            let result = recycling::run(&sources);
+            (result, work_guard)
+        });
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
-            let result = task.await;
+            let (result, _work) = task.await;
             let _ = owner.update(cx, |view, window, cx| {
                 result.apply(&mut view.shelf);
                 if view.shelf.items.is_empty() {

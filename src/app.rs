@@ -149,9 +149,13 @@ pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
 }
 
 pub fn run() -> io::Result<()> {
-    let dir = dirs::data_local_dir()
-        .ok_or_else(|| io::Error::other("no local data directory"))?
-        .join("ReadyDrop");
+    let dir = if let Some(test) = option_env!("RD_UPDATER_TEST_PROFILE") {
+        std::path::PathBuf::from(test)
+    } else {
+        dirs::data_local_dir()
+            .ok_or_else(|| io::Error::other("no local data directory"))?
+            .join("ReadyDrop")
+    };
     let Some(_lock) = lock_instance(&dir)? else {
         return Ok(());
     };
@@ -175,6 +179,7 @@ pub fn run() -> io::Result<()> {
         #[cfg(target_os = "macos")]
         commands::install(cx);
         let _recovered = recovery::recover(cx);
+        crate::updates::install(cx);
         #[cfg(not(target_os = "macos"))]
         {
             if !_recovered {

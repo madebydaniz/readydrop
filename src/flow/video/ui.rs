@@ -201,6 +201,9 @@ pub(crate) fn open(
     window: &Window,
     cx: &mut Context<ShelfWindow>,
 ) {
+    let Some(work_guard) = crate::updates::work(cx) else {
+        return;
+    };
     let selected = view.shelf.selection_count() > 0;
     let files: Vec<_> = view
         .shelf
@@ -226,6 +229,7 @@ pub(crate) fn open(
     ShelfWindow::inline(window, cx, Panel::size, move |w, cx| {
         let sources: Vec<_> = files.iter().map(|c| c.source.clone()).collect();
         let task = cx.background_spawn(async move {
+            let _guard = work_guard;
             for s in sources {
                 s.reference.remember(&s.path)
             }
@@ -513,6 +517,9 @@ impl Panel {
         let (Some(rt), Ok(tasks)) = (self.rt, self.plan.tasks()) else {
             return;
         };
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         let prior = if retry {
             std::mem::take(&mut self.report)
         } else {
@@ -526,9 +533,12 @@ impl Panel {
         self.progress = Progress::default();
         let p = self.progress.clone();
         self.show(Page::Run, cx);
-        let job = cx.background_spawn(async move { batch::run(rt, tasks, &delivery, &p, prior) });
+        let job = cx.background_spawn(async move {
+            let result = batch::run(rt, tasks, &delivery, &p, prior);
+            (result, work_guard)
+        });
         cx.spawn_in(w, async move |this, cx| {
-            let reports = job.await;
+            let (reports, _work) = job.await;
             let _ = this.update_in(cx, |v, w, cx| {
                 if let Some(view) = w.root::<ShelfWindow>().flatten() {
                     let mut results = publications(&reports, v.quick);
@@ -550,6 +560,9 @@ impl Panel {
         if self.pending {
             return;
         }
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         self.progress = Progress {
             sample: true,
             ..Default::default()
@@ -565,6 +578,7 @@ impl Panel {
         cx.notify();
         let ticket = p.cancel.clone();
         let job = cx.background_spawn(async move {
+            let _guard = work_guard;
             inputs
                 .into_iter()
                 .map(|(s, chain)| batch::preview(rt, &s, &chain, &p))

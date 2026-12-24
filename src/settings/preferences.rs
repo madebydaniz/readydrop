@@ -78,6 +78,10 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("zh-TW", "@繁體中文"),
 ];
 mod shared;
+pub(crate) fn check_updates(cx: &mut App) {
+    open_at(Some(Page::General), cx);
+    crate::updates::check(cx);
+}
 pub fn open(cx: &mut App) {
     open_at(None, cx);
 }
@@ -548,7 +552,10 @@ impl Preferences {
                 #[cfg(target_os = "macos")]
                 Page::Activation => self.activation(dark, cx),
                 Page::Interaction => self.interactions(dark, cx),
-                Page::General => self.general(dark, cx).child(self.appearance(dark, cx)),
+                Page::General => self
+                    .general(dark, cx)
+                    .child(self.appearance(dark, cx))
+                    .child(self.updates(dark, cx)),
                 Page::Archives => div().child(self.archives.clone().unwrap()),
                 Page::Storage => unreachable!("storage routes through General"),
                 Page::Pictures | Page::Documents | Page::Ocr | Page::Video => {

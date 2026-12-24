@@ -14,6 +14,8 @@ pub(crate) enum ShelfAction {
     Archive,
     #[cfg(not(target_os = "macos"))]
     AppSettings,
+    #[cfg(not(target_os = "macos"))]
+    Updates,
     Review,
     Paste,
     #[cfg(not(target_os = "macos"))]
@@ -175,6 +177,8 @@ impl ShelfAction {
             Self::Archive => "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
             #[cfg(not(target_os = "macos"))]
             Self::AppSettings => SLIDERS,
+            #[cfg(not(target_os = "macos"))]
+            Self::Updates => HISTORY,
             Self::Transfer(Transfer::Copy) => "M9 9h12v12H9zM5 15H3V3h12v2",
             Self::Transfer(Transfer::Move) => "M3 12h16m-6-6 6 6-6 6M22 4v16",
             Self::Copy => "M8 8h13v13H8zM4 16H2V2h14v2",
@@ -239,6 +243,7 @@ impl ShelfAction {
         if !expanded {
             actions.push((Self::FromClipboard, "clipboard-shelf"));
             actions.push((Self::AppSettings, "app-settings"));
+            actions.push((Self::Updates, "upd-check"));
         }
         actions
     }
@@ -326,6 +331,8 @@ impl ShelfWindow {
             ShelfAction::Review => self.toggle(window, cx),
             #[cfg(not(target_os = "macos"))]
             ShelfAction::AppSettings => crate::settings::preferences::open(cx),
+            #[cfg(not(target_os = "macos"))]
+            ShelfAction::Updates => crate::settings::preferences::check_updates(cx),
             #[cfg(not(target_os = "macos"))]
             ShelfAction::FromClipboard => {
                 let read = crate::platform::clipboard::read(cx);

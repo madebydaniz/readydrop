@@ -68,7 +68,13 @@ impl About {
         let id = uuid::Uuid::parse_str(&id)
             .map(|id| URL_SAFE_NO_PAD.encode(id.as_bytes()))
             .unwrap_or(id);
-        let version = format!("{} ({build})", VERSION);
+        let version = match crate::updates::release() {
+            Some(r) => format!(
+                "{} ({}) · {} · {} ≥ {}",
+                VERSION, r.build, r.channel, r.target, r.minimum
+            ),
+            None => format!("{} ({build})", VERSION),
+        };
         Self {
             focus: None,
             logo,

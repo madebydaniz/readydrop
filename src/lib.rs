@@ -21,6 +21,7 @@ mod tests;
 mod text_copy;
 mod transfer;
 mod ui;
+mod updates;
 
 pub use app::run;
 use app::{close_panel, open_shelf, open_window};

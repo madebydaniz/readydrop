@@ -101,12 +101,17 @@ pub fn install(cx: &mut App, file: PathBuf) {
                 Some(SavedShelf::capture(view))
             })
             .collect();
+        let restarting = crate::updates::installing(cx);
         let history = cx.global_mut::<Session>();
         history.quitting = true;
         let history = &mut history.store;
         if history.file.is_some() && (!open.is_empty() || history.has_changes()) {
             for shelf in open {
-                history.finish(shelf);
+                if restarting && (!shelf.paths.is_empty() || shelf.settings.pinned) {
+                    history.checkpoint(shelf);
+                } else {
+                    history.finish(shelf);
+                }
             }
             if let Err(err) = history.next_snapshot().save() {
                 eprintln!("Cannot save shelf history: {err}");
@@ -115,6 +120,29 @@ pub fn install(cx: &mut App, file: PathBuf) {
         async {}
     })
     .detach();
+}
+
+pub(crate) fn prepare_restart(cx: &mut App) -> bool {
+    let open: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter_map(|h| {
+            let view = h.downcast::<ShelfWindow>()?.read(cx).ok()?;
+            (!view.shelf.items.is_empty() || view.settings.pinned)
+                .then(|| SavedShelf::capture(view))
+        })
+        .collect();
+    let session = cx.global_mut::<Session>();
+    if !session.pending.is_empty() || session.store.file.is_none() {
+        return false;
+    }
+    for shelf in open {
+        session.store.checkpoint(shelf);
+    }
+    matches!(
+        session.store.next_snapshot().save(),
+        Ok(SaveOutcome::Committed)
+    )
 }
 
 pub fn refresh_language(cx: &mut App) {

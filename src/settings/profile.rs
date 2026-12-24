@@ -13,6 +13,7 @@ use uuid::Uuid;
 #[serde(default)]
 pub(crate) struct Appearance {
     pub theme: Theme,
+    pub check_updates: bool,
     #[cfg(not(target_os = "macos"))]
     pub language: String,
     #[cfg(not(target_os = "macos"))]
