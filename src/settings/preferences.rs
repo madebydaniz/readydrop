@@ -203,12 +203,29 @@ struct Preferences {
     sheet: Option<Sheet>,
 }
 
+fn sheet_body(title: &'static str, content: Div) -> Div {
+    div().child(
+        div()
+            .id("options-scroll")
+            .max_h(px(500.))
+            .overflow_y_scroll()
+            .p(px(20.))
+            .child(
+                div()
+                    .mb(px(10.))
+                    .font_weight(FontWeight::BOLD)
+                    .when(rtl(), |s| s.text_right())
+                    .child(tr(title)),
+            )
+            .child(content),
+    )
+}
+
 enum Sheet {
     #[cfg(target_os = "macos")]
     Actions,
     #[cfg(target_os = "macos")]
     Advanced,
-    #[cfg(target_os = "macos")]
     Data,
     About(Entity<About>),
     #[cfg(target_os = "macos")]
@@ -280,11 +297,7 @@ impl Preferences {
             usage: None,
             measurement: 0,
             _history: cx.observe_global::<crate::app::recovery::HistoryWritten>(|v, cx| {
-                #[cfg(target_os = "macos")]
-                let data = matches!(v.sheet, Some(Sheet::Data));
-                #[cfg(not(target_os = "macos"))]
-                let data = false;
-                if v.page == Page::Storage || data {
+                if matches!(v.sheet, Some(Sheet::Data)) {
                     v.measure(cx);
                     cx.notify()
                 }
@@ -537,7 +550,7 @@ impl Preferences {
                 Page::Interaction => self.interactions(dark, cx),
                 Page::General => self.general(dark, cx).child(self.appearance(dark, cx)),
                 Page::Archives => div().child(self.archives.clone().unwrap()),
-                Page::Storage => self.storage(dark, cx),
+                Page::Storage => unreachable!("storage routes through General"),
                 Page::Pictures | Page::Documents | Page::Ocr | Page::Video => {
                     div().child(self.tools.clone().unwrap())
                 }
@@ -593,7 +606,7 @@ impl Preferences {
                 (Page::Documents,"M5 2h10l4 4v16H5zM9 10h6m-6 4h6m-6 4h4",0xdd5255),
                 (Page::Video,"M3 6h12v12H3zM15 10l6-3v10l-6-3",0x2659a3),
                 (Page::Ocr,"M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8h8m-4 0v8",0x00979d),
-                (Page::Archives,"M3 4h18v5H3zM5 9v11h14V9M10 13h4",0xed9727), (Page::Storage,crate::ui::HISTORY,0x818893)
+                (Page::Archives,"M3 4h18v5H3zM5 9v11h14V9M10 13h4",0xed9727)
             ].into_iter().enumerate().map(|(i,(page,path,color))| {
                 row().id(("page",i)).aria_label(tr(page.title()))
                     .gap(px(6.)).px(px(6.)).min_h(px(32.)).rounded(px(8.))
@@ -787,8 +800,7 @@ impl Preferences {
             Sheet::Actions => (500., self.actions(dark, cx)),
             #[cfg(target_os = "macos")]
             Sheet::Advanced => (500., Self::advanced(dark, cx)),
-            #[cfg(target_os = "macos")]
-            Sheet::Data => (460., self.data(dark, cx)),
+            Sheet::Data => (460., sheet_body("app-data", self.storage(dark, cx))),
             Sheet::About(about) => (400., div().h(px(520.)).child(about.clone())),
             #[cfg(target_os = "macos")]
             Sheet::LoadingApps { .. } => (430., Self::applications(None, cx)),

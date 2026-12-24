@@ -29,7 +29,9 @@ impl Preferences {
                 self.login = macos::login::enabled();
             }
         }
-        self.page = page;
+        let manage = page == Page::Storage;
+        self.page = if manage { Page::General } else { page };
+        self.sheet = manage.then_some(Sheet::Data);
         self.archives =
             (page == Page::Archives).then(|| cx.new(crate::archive::ui::Panel::defaults));
         let group = match page {
@@ -40,10 +42,19 @@ impl Preferences {
             _ => None,
         };
         self.tools = group.map(|group| cx.new(|cx| Tools::settings(group, cx)));
-        if page == Page::Storage {
+        if manage {
             self.measure(cx)
         }
         cx.notify();
+    }
+
+    pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
+        let manage = pill("manage", "manage").on_click(cx.listener(|this, _, _, cx| {
+            this.navigate(Page::Storage, cx);
+        }));
+        div()
+            .child(self.general_controls(dark, cx))
+            .child(group(dark).child(setting(ui::SLIDERS, "app-data", None, manage)))
     }
 
     pub(super) fn appearance(&self, dark: bool, cx: &Context<Self>) -> Div {
@@ -66,7 +77,7 @@ impl Preferences {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn general_controls(&self, dark: bool, cx: &Context<Self>) -> Div {
         let tag = &cx.global::<Profile>().options.language;
         let current = LANGUAGES
             .iter()
@@ -267,7 +278,7 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(std::fs::read(&db).unwrap(), b"[]");
         w.update(cx, |v, _, _| {
-            assert!(v.page == Page::Storage);
+            assert!(v.page == Page::General && matches!(v.sheet, Some(Sheet::Data)));
             assert!(!v.accept_measurement(v.measurement - 1, [Some(999); 4]));
             assert_eq!(v.usage.unwrap()[0], Some(2));
         })

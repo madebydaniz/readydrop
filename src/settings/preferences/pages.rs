@@ -1,34 +1,15 @@
-use super::{Activation, Preferences, Sheet, divider, group, pill, row, setting};
+use super::{Activation, Preferences, Sheet, divider, group, pill, row, setting, sheet_body};
 use crate::{
     Sort,
-    i18n::{rtl, tr},
     macos::{activation, login},
     settings::interaction::{BorderClick, FileClick},
     ui,
 };
-use gpui::{Context, Div, FontWeight, div, prelude::*, px};
+use gpui::{Context, Div, div, prelude::*};
 
 const CLICK: &str = "M11 3v3M5 5l2 2M3 11h3M5 17l2-2M17 5l-2 2M10 10l10 4-4 2-2 4z";
 const STAR: &str = "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z";
 use super::LANGUAGES;
-
-fn sheet_body(title: &'static str, content: Div) -> Div {
-    div().child(
-        div()
-            .id("options-scroll")
-            .max_h(px(500.))
-            .overflow_y_scroll()
-            .p(px(20.))
-            .child(
-                div()
-                    .mb(px(10.))
-                    .font_weight(FontWeight::BOLD)
-                    .when(rtl(), |s| s.text_right())
-                    .child(tr(title)),
-            )
-            .child(content),
-    )
-}
 
 impl Preferences {
     pub(super) fn interactions(&self, dark: bool, cx: &Context<Self>) -> Div {
@@ -181,18 +162,13 @@ impl Preferences {
         sheet_body("interactions", group)
     }
 
-    pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn general_controls(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = cx.global::<Activation>();
         let tag = LANGUAGES
             .iter()
             .find(|(tag, _)| *tag == prefs.language)
             .map_or("", |x| x.0);
         let language = self.preference("language", tag, LANGUAGES, |p, v| p.language = v.into());
-        let manage = pill("manage", "manage").on_click(cx.listener(|this, _, _, cx| {
-            this.measure(cx);
-            this.sheet = Some(Sheet::Data);
-            cx.notify();
-        }));
         const LOGIN: &str = "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M9 9a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 19q7-11 14 0";
         const LANGUAGE: &str =
             "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20";
@@ -212,12 +188,6 @@ impl Preferences {
             s.child(setting(LOGIN, "launch-login", None, toggle))
                 .child(divider())
         });
-        div()
-            .child(general.child(setting(LANGUAGE, "language", None, language)))
-            .child(group(dark).child(setting(ui::SLIDERS, "app-data", None, manage)))
-    }
-
-    pub(super) fn data(&self, dark: bool, cx: &Context<Self>) -> Div {
-        sheet_body("app-data", self.storage(dark, cx))
+        general.child(setting(LANGUAGE, "language", None, language))
     }
 }
