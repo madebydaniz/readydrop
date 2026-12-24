@@ -73,19 +73,18 @@ impl Preferences {
         {
             status.push_str(&format!(" · {}", client.candidate));
         }
-        let mut controls = row().flex_wrap().gap(px(6.));
+        let status = div().py(px(8.)).child(form::small(status));
+        let mut controls = row().flex_wrap().gap(px(6.)).pb(px(10.));
         #[cfg(windows)]
         if state == Stage::Store {
-            return rows
-                .child(form::label(tr("upd-title")))
-                .child(form::small(status))
-                .child(
-                    pill("store-updates", "upd-store-open").on_click(cx.listener(|_, _, _, cx| {
-                        cx.open_url("ms-windows-store://downloadsandupdates")
-                    })),
-                );
+            controls = controls.child(pill("store-updates", "upd-store-open").on_click(
+                cx.listener(|_, _, _, cx| cx.open_url("ms-windows-store://downloadsandupdates")),
+            ));
         }
-        if state != Stage::Unavailable {
+        let direct = state != Stage::Unavailable;
+        #[cfg(windows)]
+        let direct = direct && state != Stage::Store;
+        if direct {
             let enabled = cx.global::<Profile>().options.check_updates;
             let toggle = form::switch("upd-auto", enabled, form::SwitchStyle::Preference).on_click(
                 cx.listener(move |_, _, _, cx| {
@@ -135,9 +134,10 @@ impl Preferences {
                 );
             }
         }
-        form::stack()
-            .child(form::label(tr("upd-title")))
-            .child(rows.child(form::small(status)).child(controls))
+        form::stack().child(form::label(tr("upd-title"))).child(
+            rows.child(status)
+                .when(state != Stage::Unavailable, |rows| rows.child(controls)),
+        )
     }
 
     pub(super) fn appearance(&self, dark: bool, cx: &Context<Self>) -> Div {
