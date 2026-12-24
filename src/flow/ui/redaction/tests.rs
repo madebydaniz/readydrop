@@ -1,0 +1,252 @@
+use super::*;
+#[gpui::test]
+fn redaction_quick_uses_selection_review_delivery_and_snapshot(cx: &mut gpui::TestAppContext) {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let input = dir.join("Review.md");
+    let other = dir.join("Other.md");
+    fs::write(&input, "one@example.org\npassword: demo\n").unwrap();
+    fs::write(&other, "two@example.org").unwrap();
+    cx.update(|cx| install(cx, dir.join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[input.clone(), other.clone()]);
+            v.shelf.items[0].selected = true;
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    w.simulate_keystrokes("tab");
+    w.run_until_parked();
+    assert!(panel.read_with(w, |v, _| v.field == Some(Field::Search)));
+    form::click(w, "bulk-clear");
+    form::click(w, "red-email");
+    w.update(|_, cx| {
+        cx.global_mut::<Store>()
+            .update(|l| {
+                l.privacy.enabled = [false; 7];
+                l.privacy.marker = "[MASK]".into()
+            })
+            .unwrap()
+    });
+    w.run_until_parked();
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |p, _| p.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    panel.read_with(w, |v, _| {
+        let batch = v.batch.as_ref().unwrap();
+        assert_eq!(batch.files.len(), 1);
+        assert_eq!(v.document().unwrap().selected(), 1);
+        assert!(!batch.can_apply());
+    });
+    w.update(|_, cx| {
+        cx.global_mut::<Store>()
+            .update(|l| l.privacy = Default::default())
+            .unwrap()
+    });
+    w.run_until_parked();
+    form::click(w, "red-confirm");
+    form::click(w, "red-batch");
+    w.update(|_, cx| {
+        let shelf = &owner.read(cx).shelf;
+        assert_eq!(shelf.items.len(), 2);
+        let output = shelf.items.iter().find(|i| i.selected).unwrap();
+        assert_eq!(
+            fs::read_to_string(&output.path).unwrap(),
+            "[MASK]\npassword: demo\n"
+        );
+        assert_eq!(
+            fs::read_to_string(input).unwrap(),
+            "one@example.org\npassword: demo\n"
+        );
+        assert!(shelf.items.iter().any(|i| i.path == other));
+    });
+}
+#[gpui::test]
+fn redaction_draw_move_delete_zoom_and_publish_new_shelf(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseButton, point};
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("Source.png");
+    let bytes = include_bytes!("../../../../tests/ocr/en.png");
+    std::fs::write(&path, bytes).unwrap();
+    cx.update(|cx| {
+        install(cx, d.path().join("flows.json"));
+        cx.set_global(crate::content::Store::new(d.path()));
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|win, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&path));
+            v.perform(crate::ShelfAction::Redact, win, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "bulk-clear");
+    panel.update(w, |p, cx| {
+        p.show = Show::Manager;
+        assert!(!p.ready());
+        p.show = Show::New;
+        cx.notify();
+    });
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |p, _| p.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    for zoom in [1, 2, 4] {
+        form::click(
+            w,
+            match zoom {
+                1 => "@100%",
+                2 => "@200%",
+                _ => "@400%",
+            },
+        );
+        w.run_until_parked();
+        let bounds = w.debug_bounds("region-editor").unwrap();
+        let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+        for (a, b) in [((45., 24.), (90., 40.)), ((60., 30.), (83., 33.))] {
+            w.simulate_mouse_down(at(a.0, a.1), MouseButton::Left, Default::default());
+            w.simulate_mouse_move(at(b.0, b.1), MouseButton::Left, Default::default());
+            w.simulate_mouse_up(at(b.0, b.1), MouseButton::Left, Default::default());
+            w.run_until_parked();
+        }
+        let rect = panel.read_with(w, |p, _| {
+            let doc = p.document().unwrap();
+            assert_eq!(doc.hits.len(), 1);
+            doc.hits[0].boxes[0]
+        });
+        eprintln!("zoom {zoom}x manual rectangle {rect:?}");
+        assert!((rect[0] as i32 * zoom - 68).abs() < 6);
+        if zoom != 4 {
+            form::click(w, "red-delete");
+            assert!(panel.read_with(w, |p, _| p.document().unwrap().hits.is_empty()));
+        }
+    }
+    form::click(w, "video-after");
+    form::click(w, "red-confirm");
+    form::click(w, "red-batch");
+    cx.update(|cx| {
+        let shelves: Vec<_> = cx
+            .windows()
+            .into_iter()
+            .filter_map(|h| h.downcast::<ShelfWindow>())
+            .filter_map(|h| h.read(cx).ok())
+            .collect();
+        assert_eq!(shelves.len(), 2);
+        let target = shelves
+            .iter()
+            .find(|s| s.history_id != owner.read(cx).history_id)
+            .unwrap();
+        assert_eq!(target.shelf.selection_count(), 1);
+        let output = &target.shelf.items[0].path;
+        assert!(output.exists());
+        let img = image::open(output).unwrap().to_rgba8();
+        assert_eq!(img.get_pixel(20, 9).0, [0, 0, 0, 255]);
+        assert_eq!(&std::fs::read(path).unwrap()[..], bytes);
+    })
+}
+#[gpui::test]
+fn redaction_occurrences_and_views_survive_navigation(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().join("notes.md");
+    let quiet = dir.path().join("quiet.md");
+    let source = format!(
+        "---\r\nemail: qa@example.org\r\n---\n{}[qa@example.org](https://example.org/qa@example.org)\n",
+        "می‌روم ۱۲\n".repeat(300)
+    );
+    std::fs::write(&notes, &source).unwrap();
+    std::fs::write(&quiet, "No findings").unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[notes, quiet]);
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |p, _| p.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    w.simulate_keystrokes("tab");
+    w.run_until_parked();
+    assert!(panel.read_with(w, |p, _| p.field == Some(Field::Search)));
+    form::click(w, "match-2");
+    let text = panel.read_with(w, |p, _| p.locations[0].text.clone().unwrap());
+    let idx = source.rfind("qa@example.org").unwrap();
+    text.read_with(w, |t, _| {
+        let (s, page, range) = t.source_state();
+        assert_eq!(s, source);
+        assert!(page > 0);
+        assert_eq!(range, Some(idx..idx + 14));
+    });
+    form::click(w, "check-match-1");
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.document().unwrap().selected(), 2);
+        assert_eq!(v.locations[0].active, Some(2));
+        assert_eq!(v.locations[0].text.as_ref(), Some(&text));
+    });
+    form::click(w, "video-after");
+    text.read_with(w, |t, _| {
+        assert_eq!(t.source_state().0.matches("qa@example.org").count(), 1)
+    });
+    form::click(w, "bulk-clear");
+    text.read_with(w, |t, _| assert_eq!(t.source_state().0, source));
+    form::click(w, "check-match-0");
+    form::click(w, "red-confirm");
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.active, 1);
+        assert!(v.document().unwrap().hits.is_empty());
+    });
+    form::click(w, "red-prev");
+    for q in ["", "not present", "qa@example.org"] {
+        panel.update(w, |p, cx| {
+            p.query = q.to_string().into();
+            cx.notify()
+        });
+        form::click(w, "red-find");
+        panel.read_with(w, |v, _| {
+            assert!(v.after && v.document().unwrap().reviewed);
+            assert_eq!(v.document().unwrap().selected(), 1);
+        });
+    }
+    form::click(w, "check-match-1");
+    assert!(!panel.read_with(w, |v, _| v.document().unwrap().reviewed));
+    form::click(w, "flow-done");
+    assert!(panel.read_with(w, |p, _| p.host.is_none() && p.page == Page::Setup));
+}
+#[gpui::test]
+fn redaction_full_resolution_only_for_the_active_zoomed_image(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.png");
+    image::RgbaImage::new(1200, 128).save(&path).unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[path]);
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "bulk-clear");
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |v, _| v.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    form::click(w, "@100%");
+    panel.read_with(w, |p, _| {
+        assert!(p.note.is_none() && p.detail.is_none());
+        let img = p.image.as_ref().unwrap();
+        assert_eq!(img.position.zoom, 1);
+        assert!(!img.needs_detail());
+    })
+}

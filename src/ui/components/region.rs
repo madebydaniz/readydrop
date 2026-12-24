@@ -39,35 +39,78 @@ impl Gesture {
     }
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct Position {
+    pub zoom: u32,
+    scroll: gpui::ScrollHandle,
+    viewport: Rc<Cell<[f32; 2]>>,
+    reveal: Cell<Option<Rect>>,
+}
+impl Position {
+    pub fn reveal(&self, r: Rect) {
+        self.reveal.set(Some(r))
+    }
+}
 pub(crate) struct Regions {
     image: Arc<RenderImage>,
+    full_resolution: bool,
     size: Point,
     drag: Rc<Cell<Option<Gesture>>>,
-    pub zoom: u32,
+    pub position: Position,
 }
 impl Regions {
-    pub fn new(preview: &image::RgbaImage, size: Point) -> Self {
-        let mut pixels = preview.clone();
+    pub fn frame(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
         for p in pixels.pixels_mut() {
             p.0.swap(0, 2)
         }
+        Arc::new(RenderImage::new([image::Frame::new(pixels)]))
+    }
+
+    pub fn new(preview: &image::RgbaImage, size: Point) -> Self {
         Self {
-            image: Arc::new(RenderImage::new([image::Frame::new(pixels)])),
+            image: Self::frame(preview.clone()),
+            full_resolution: preview.dimensions() == (size[0], size[1]),
             size,
             drag: Rc::default(),
-            zoom: 1,
+            position: Position::default(),
         }
     }
+    pub fn needs_detail(&self) -> bool {
+        !self.full_resolution && self.position.zoom > 0
+    }
+
+    pub fn set_detail(&mut self, frame: Arc<RenderImage>) {
+        self.image = frame;
+        self.full_resolution = true;
+    }
+
     pub fn view<F: Fn(Option<usize>, Rect, &mut App) -> Option<usize> + 'static>(
         &self,
         regions: Vec<(Rect, Option<usize>)>,
         after: bool,
+        selected: Option<Rect>,
+        owner: gpui::EntityId,
         change: F,
     ) -> impl IntoElement + use<F> {
         let size = self.size;
-        let scale = (350f32 / size[0] as f32).min(188. / size[1] as f32) * self.zoom as f32;
+        let pos = &self.position;
+        let [vw, vh] = pos.viewport.get();
+        let scale = if pos.zoom == 0 {
+            (vw.max(1.) / size[0] as f32).min(vh.max(1.) / size[1] as f32)
+        } else {
+            pos.zoom as f32
+        };
         let width = size[0] as f32 * scale;
         let height = size[1] as f32 * scale;
+        if vw > 0.
+            && vh > 0.
+            && let Some([l, t, r, b]) = pos.reveal.take()
+        {
+            let x = (vw - (l + r) as f32 * scale) * 0.5;
+            let y = (vh - (t + b) as f32 * scale) * 0.5;
+            pos.scroll
+                .set_offset(gpui::point(px(x.min(0.)), px(y.min(0.))));
+        }
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let measured = bounds.clone();
         let point = move |p: gpui::Point<Pixels>| {
@@ -98,6 +141,7 @@ impl Regions {
                     .size_full(),
             );
         for ([x, y, r, d], index) in &regions {
+            let active = selected == Some([*x, *y, *r, *d]);
             let overlay = div()
                 .absolute()
                 .left(px(*x as f32 * scale))
@@ -109,9 +153,28 @@ impl Regions {
             } else {
                 overlay
                     .border_1()
-                    .border_color(rgb(if index.is_some() { 0x30dcff } else { 0xffb32c }))
+                    .when(active, |s| s.border_2())
+                    .border_color(rgb(if active {
+                        0x368aff
+                    } else if index.is_some() {
+                        0x30dcff
+                    } else {
+                        0xffb32c
+                    }))
                     .bg(rgba(0xffb32c26))
             });
+        }
+        if !after && let Some([x, y, r, d]) = selected {
+            area = area.child(
+                div()
+                    .absolute()
+                    .left(px(x as f32 * scale))
+                    .top(px(y as f32 * scale))
+                    .w(px((r - x) as f32 * scale))
+                    .h(px((d - y) as f32 * scale))
+                    .border_2()
+                    .border_color(rgb(0x368aff)),
+            );
         }
         let area = area
             .on_mouse_down(MouseButton::Left, move |e, _, cx| {
@@ -146,16 +209,38 @@ impl Regions {
                     }
                 }
             });
+        let viewport = pos.viewport.clone();
         div()
-            .id(("region-scroll", self.zoom as usize))
-            .flex()
-            .flex_none()
-            .w_full()
-            .h(px(188.))
-            .overflow_scroll()
-            .when(width < 350., |el| el.justify_center())
-            .when(height < 188., |el| el.items_center())
-            .child(area)
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(
+                canvas(
+                    move |b, _, cx| {
+                        let s = [b.size.width.as_f32(), b.size.height.as_f32()];
+                        if viewport.replace(s) != s {
+                            cx.notify(owner);
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(
+                div()
+                    .id("region-scroll")
+                    .debug_selector(|| "region-scroll".into())
+                    .flex()
+                    .size_full()
+                    .overflow_scroll()
+                    .track_scroll(&pos.scroll)
+                    .when(width < vw, |el| el.justify_center())
+                    .when(height < vh, |el| el.items_center())
+                    .child(area),
+            )
     }
 }
 

@@ -95,7 +95,11 @@ fn markdown_source_review_output_and_exact_search() {
     let doc = b.files[0].review.as_mut().unwrap();
     assert_eq!(doc.selected(), 7);
     assert_eq!(doc.search("می‌روم ۱۲").unwrap(), 2);
-    assert_eq!(doc.search("می‌روم ۱۲").unwrap(), 2);
+    doc.reviewed = true;
+    for phrase in ["می‌روم ۱۲", "", "not present"] {
+        assert_eq!(doc.search(phrase).unwrap(), 0);
+        assert!(doc.reviewed);
+    }
     assert_eq!(doc.selected(), 9);
     for hit in &mut doc.hits {
         hit.selected = false;
@@ -231,6 +235,8 @@ fn cancel_change_partial_publication_rescan_and_retry() {
         "prior"
     );
     b.scan(&p, Ok(None));
+    assert!(b.files[1].review.is_none());
+    b.resume(&p, Ok(None), Some(1));
     assert!(!b.can_apply());
     b.files[1].review.as_mut().unwrap().reviewed = true;
     b.apply(&p);
@@ -312,4 +318,31 @@ fn malformed_utf8_and_invalid_markers_do_not_publish() {
         b.preferences.marker = marker.into();
         assert!(!b.preferences.valid());
     }
+}
+
+#[test]
+fn cancelled_scan_keeps_decisions_and_only_scans_pending_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = batch(dir.path(), &["first.md", "next.md", "broken.md"], [true; 7]);
+    for e in &b.files[..2] {
+        fs::write(&e.source.path, "qa@example.org").unwrap();
+    }
+    let p = Progress::default();
+    b.resume(&p, Ok(None), Some(0));
+    let first = b.files[0].review.as_mut().unwrap();
+    first.hits[0].selected = false;
+    first.reviewed = true;
+    p.cancel.store(true, Relaxed);
+    b.scan(&p, Ok(None));
+    assert!(b.files[1].review.is_none());
+    p.cancel.store(false, Relaxed);
+    b.scan(&p, Ok(None));
+    assert_eq!(b.files[1].review.as_ref().unwrap().selected(), 1);
+    assert!(b.files[2].error.is_some());
+    fs::write(&b.files[2].source.path, "new").unwrap();
+    b.resume(&p, Ok(None), Some(2));
+    assert!(b.files[2].review.is_some());
+    let first = b.files[0].review.as_ref().unwrap();
+    assert!(first.reviewed);
+    assert_eq!(first.selected(), 0);
 }

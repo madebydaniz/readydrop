@@ -1,4 +1,6 @@
 use super::*;
+use crate::platform::preview;
+use crate::ui::components::region::Position;
 use crate::{
     shelf::Source,
     ui::components::{button::secondary, region::Regions, text_preview::TextPreview},
@@ -6,6 +8,18 @@ use crate::{
 use form::{divider, hint, section};
 use redact::{Batch, CATEGORIES, CUSTOM, MANUAL, Review};
 use std::collections::HashSet;
+mod host;
+mod review;
+use host::Hosted;
+#[derive(Default)]
+struct Location {
+    active: Option<usize>,
+    after: bool,
+    position: Position,
+    scroll: gpui::UniformListScrollHandle,
+    lines: Vec<usize>,
+    text: Option<gpui::Entity<TextPreview>>,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Field {
@@ -41,7 +55,15 @@ struct Model {
     after: bool,
     note: Option<&'static str>,
     image: Option<Regions>,
-    text: Option<gpui::Entity<TextPreview>>,
+    detail: Option<gpui::Task<()>>,
+    owner: gpui::WindowHandle<ShelfWindow>,
+    host: Option<gpui::WindowHandle<Hosted>>,
+    _close: Option<gpui::Subscription>,
+    locations: Vec<Location>,
+    compact_list: bool,
+    search_hidden: bool,
+    opening: bool,
+    rescan: Option<usize>,
     new_shelf: Uuid,
     _settings: gpui::Subscription,
 }
@@ -63,6 +85,9 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
         return;
     }
     let shelf = view.media.clone();
+    let Some(owner) = w.window_handle().downcast::<ShelfWindow>() else {
+        return;
+    };
     ShelfWindow::inline(w, cx, Panel::size, move |w, cx| {
         let panel = Panel::new(
             Model {
@@ -82,13 +107,34 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
                 after: false,
                 note: None,
                 image: None,
-                text: None,
+                detail: None,
+                owner,
+                host: None,
+                _close: None,
+                locations: vec![],
+                compact_list: false,
+                search_hidden: false,
+                opening: false,
+                rescan: None,
                 new_shelf: Uuid::new_v4(),
                 _settings: cx.observe_global::<Store>(|_, cx| cx.notify()),
             },
             cx,
         );
         w.focus(&panel.focus, cx);
+        #[cfg(debug_assertions)]
+        if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
+            && std::env::args_os().any(|arg| arg == "--qa-review")
+        {
+            let weak = cx.weak_entity();
+            w.on_next_frame(move |w, cx| {
+                let _ = weak.update(cx, |p, cx| {
+                    if p.page == Page::Setup {
+                        p.run(false, w, cx);
+                    }
+                });
+            });
+        }
         panel
     });
 }
@@ -117,7 +163,9 @@ impl Fields<Field> for Panel {
         }
     }
     fn editing_disabled(&self) -> bool {
-        self.task.is_some() || self.page == Page::Done
+        self.task.is_some()
+            || self.page == Page::Done
+            || (self.page == Page::Review && self.search_hidden)
     }
     fn on_edit(&mut self, _: &mut Context<Self>) {
         self.note = None
@@ -131,18 +179,12 @@ impl Panel {
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.task.is_some() {
             self.progress.cancel.store(true, Relaxed)
-        } else if self.page == Page::Review
-            && !self
-                .batch
-                .as_ref()
-                .unwrap()
-                .files
-                .iter()
-                .any(|e| e.output.is_some())
-        {
-            self.batch = None;
-            self.page = Page::Setup;
-            self.reset();
+        } else if self.host.is_some() {
+            if w.window_handle().downcast::<Hosted>().is_some() {
+                self.close_review(w, cx);
+            } else {
+                self.raise(cx);
+            }
         } else if let Some(view) = w.root::<ShelfWindow>().flatten() {
             view.update(cx, |v, cx| v.restore_shelf(w, cx));
         }
@@ -153,8 +195,9 @@ impl Panel {
         self.field = None;
         self.cancel_drag();
         self.scroll.set_offset(Default::default());
+        self.detail = None;
         self.image = None;
-        self.text = None;
+        self.compact_list = false;
         self.after = false;
     }
     fn choose(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -230,6 +273,8 @@ impl Panel {
         } else {
             Ok(None)
         };
+        let only = self.rescan.take();
+        self.leave();
         self.reset();
         self.applying = apply;
         let progress = Arc::new(Progress::default());
@@ -238,13 +283,15 @@ impl Panel {
             if apply {
                 batch.apply(&progress)
             } else {
-                batch.scan(
-                    &progress,
-                    models
-                        .as_ref()
-                        .map(|lease| lease.as_ref().map(|l| l.directory()))
-                        .map_err(|s| *s),
-                )
+                let models = models
+                    .as_ref()
+                    .map(|lease| lease.as_ref().map(|l| l.directory()))
+                    .map_err(|s| *s);
+                if only.is_some() {
+                    batch.resume(&progress, models, only)
+                } else {
+                    batch.scan(&progress, models)
+                }
             }
             (batch, guard)
         });
@@ -253,7 +300,7 @@ impl Panel {
             let _ = this.update_in(cx, |v, w, cx| {
                 v.task = None;
                 let cancelled = v.progress.cancel.load(Relaxed);
-                if apply && let Some(view) = w.root::<ShelfWindow>().flatten() {
+                if apply {
                     let files = batch
                         .files
                         .iter()
@@ -278,24 +325,43 @@ impl Panel {
                         new_shelf: Some(v.new_shelf),
                         in_place: false,
                     };
-                    view.update(cx, |view, cx| results.publish(v.show, view, w, cx))
+                    let show = v.show;
+                    let _ = v
+                        .owner
+                        .update(cx, |view, w, cx| results.publish(show, view, w, cx));
                 }
-                v.page = if apply || cancelled {
+                let pending = batch
+                    .files
+                    .iter()
+                    .any(|e| e.output.is_none() && (e.error.is_some() || e.review.is_none()));
+                v.page = if apply && !cancelled && !pending {
                     Page::Done
                 } else {
                     Page::Review
                 };
-                let active = batch
-                    .files
-                    .iter()
-                    .position(|f| f.output.is_none())
-                    .unwrap_or_default();
+                let active = only
+                    .or_else(|| {
+                        batch.files.iter().position(|f| {
+                            f.output.is_none()
+                                && (f.error.is_some()
+                                    || f.review.as_ref().is_some_and(|d| !d.reviewed))
+                        })
+                    })
+                    .unwrap_or(v.active);
+                v.locations
+                    .resize_with(batch.files.len(), Location::default);
                 v.batch = Some(batch);
                 if !apply {
                     v.query = Editor::default()
                 }
                 if v.page == Page::Review {
-                    v.visit(active, cx);
+                    if let Some(i) = only {
+                        v.locations[i] = Location::default();
+                    }
+                    v.load(active, cx);
+                    if v.host.is_none() {
+                        v.open_review(w, cx)
+                    }
                     if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
                         && std::env::args_os().any(|a| a == "--qa-redaction")
                     {
@@ -315,50 +381,6 @@ impl Panel {
     }
     fn document(&self) -> Option<&Review> {
         self.batch.as_ref()?.files[self.active].review.as_ref()
-    }
-    fn doc_mut(&mut self) -> &mut Review {
-        let i = self.active;
-        let doc = self.batch.as_mut().unwrap().files[i]
-            .review
-            .as_mut()
-            .unwrap();
-        doc.reviewed = false;
-        doc
-    }
-    fn visit(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.reset();
-        self.active = i;
-        self.image = self
-            .document()
-            .and_then(|d| d.picture.as_ref())
-            .map(|pic| Regions::new(&pic.preview, pic.size));
-        self.refresh_text(cx);
-        cx.notify()
-    }
-    fn refresh_text(&mut self, cx: &mut Context<Self>) {
-        self.text = self.document().filter(|d| d.picture.is_none()).map(|doc| {
-            TextPreview::new(
-                if self.after {
-                    doc.after(&self.batch.as_ref().unwrap().preferences.marker)
-                } else {
-                    doc.text.clone()
-                },
-                cx,
-            )
-        });
-        cx.notify()
-    }
-    fn search(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.page != Page::Review || self.document().is_none() {
-            return;
-        }
-        let phrase = self.query.to_string();
-        self.note = match self.doc_mut().search(&phrase) {
-            Ok(0) => Some("red-none"),
-            Ok(_) => None,
-            Err(err) => Some(err),
-        };
-        self.refresh_text(cx)
     }
     fn setup(&self, cx: &Context<Self>) -> Div {
         let prefs = &cx.global::<Store>().library.privacy;
@@ -404,222 +426,9 @@ impl Panel {
             )
             .child(hint(tr("red-manual-note")))
     }
-    fn review(&self, cx: &Context<Self>) -> Div {
-        let batch = self.batch.as_ref().unwrap();
-        let i = self.active;
-        let file = &batch.files[i];
-        let mut body = form::stack().child(
-            row()
-                .when(i > 0, |r| {
-                    r.child(action("red-prev", false, cx, move |v, _, cx| {
-                        v.visit(i - 1, cx)
-                    }))
-                })
-                .child(
-                    label(ltr(file
-                        .source
-                        .path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string()))
-                    .truncate()
-                    .flex_1(),
-                )
-                .when(i + 1 < batch.files.len(), |r| {
-                    r.child(action("red-next", false, cx, move |v, _, cx| {
-                        v.visit(i + 1, cx)
-                    }))
-                }),
-        );
-        if file.output.is_some() {
-            return body.child(small(tr("red-created")));
-        }
-        let Some(doc) = file.review.as_ref() else {
-            return body
-                .child(form::validation(tr(file.error.unwrap_or(INVALID))))
-                .child(hint(tr("red-manual-note")));
-        };
-        body = body.child(
-            row()
-                .child(action("video-before", !self.after, cx, |v, _, cx| {
-                    v.after = false;
-                    v.refresh_text(cx)
-                }))
-                .child(action("video-after", self.after, cx, |v, _, cx| {
-                    v.after = true;
-                    v.refresh_text(cx)
-                }))
-                .when_some(self.image.as_ref(), |r, img| {
-                    r.child(label(format!("{}×", img.zoom))).child(action(
-                        "red-zoom",
-                        false,
-                        cx,
-                        |v, _, cx| {
-                            if let Some(img) = &mut v.image {
-                                img.zoom = if img.zoom == 4 { 1 } else { img.zoom * 2 }
-                            }
-                            cx.notify()
-                        },
-                    ))
-                }),
-        );
-        if let Some(img) = &self.image {
-            let weak = cx.weak_entity();
-            let regions = doc
-                .hits
-                .iter()
-                .enumerate()
-                .filter(|(_, h)| h.selected)
-                .flat_map(|(id, h)| {
-                    h.boxes
-                        .iter()
-                        .map(move |&b| (b, (h.category == MANUAL).then_some(id)))
-                })
-                .collect();
-            body = body
-                .child(img.view(regions, self.after, move |id, b, cx| {
-                    weak.update(cx, |v, cx| {
-                        if v.active != i || v.page != Page::Review || v.task.is_some() {
-                            return None;
-                        }
-                        let doc = v.doc_mut();
-                        let index = if let Some(index) = id {
-                            let h = doc.hits.get_mut(index)?;
-                            if h.category != MANUAL {
-                                return None;
-                            }
-                            h.boxes[0] = b;
-                            index
-                        } else {
-                            if let Err(e) = doc.manual(b) {
-                                v.note = Some(e);
-                                cx.notify();
-                                return None;
-                            }
-                            doc.hits.len() - 1
-                        };
-                        cx.notify();
-                        Some(index)
-                    })
-                    .ok()
-                    .flatten()
-                }))
-                .child(hint(tr("red-drag")));
-        } else if let Some(text) = &self.text {
-            body = body
-                .child(div().h(px(154.)).flex_none().child(text.clone()))
-                .child(hint(tr("red-assets")))
-        }
-        let manual_only = self.image.is_some()
-            && !batch.preferences.enabled.contains(&true)
-            && batch.query.trim().is_empty();
-        if !manual_only {
-            body = body.child(small(tr("red-phrase"))).child(
-                row()
-                    .child(div().flex_1().min_w_0().child(self.input(
-                        "red-phrase",
-                        Field::Search,
-                        cx,
-                    )))
-                    .child(action("red-find", false, cx, Self::search)),
-            )
-        }
-        if doc.hits.is_empty() {
-            body = body.child(hint(tr("red-none")))
-        } else {
-            body = body.child(
-                form::Selection::new(doc.selected(), doc.hits.len()).controls(
-                    "red-hits",
-                    cx,
-                    |v, on, cx| {
-                        for h in &mut v.doc_mut().hits {
-                            h.selected = on
-                        }
-                        v.refresh_text(cx)
-                    },
-                ),
-            );
-            let mut list = section();
-            let mut last = None;
-            for (id, h) in doc.hits.iter().enumerate() {
-                if last != Some(h.category) {
-                    last = Some(h.category);
-                    list = list.child(small(tr(match h.category {
-                        MANUAL => "red-manual",
-                        CUSTOM => "red-custom",
-                        k => CATEGORIES[k],
-                    })))
-                }
-                let title = if h.category == MANUAL {
-                    let [x, y, a, b] = h.boxes[0];
-                    format!("{x}, {y} · {} × {}", a - x, b - y)
-                } else {
-                    let before = &doc.text[..h.range.start];
-                    let left = before
-                        .char_indices()
-                        .rev()
-                        .take(12)
-                        .last()
-                        .map_or(0, |(i, _)| i);
-                    let context = doc.text[left..]
-                        .chars()
-                        .take(80)
-                        .collect::<String>()
-                        .replace(['\n', '\r'], " ");
-                    format!("{} · {context}", id + 1)
-                };
-                list = list.child(
-                    row()
-                        .child(div().flex_1().min_w_0().child(
-                            form::check_row(("red-hit", id), title, h.selected).on_click(
-                                cx.listener(move |v, _, _, cx| {
-                                    v.doc_mut().hits[id].selected ^= true;
-                                    v.refresh_text(cx)
-                                }),
-                            ),
-                        ))
-                        .when(h.category == MANUAL, |r| {
-                            r.child(secondary(("red-delete", id), "red-delete").on_click(
-                                cx.listener(move |v, _, _, cx| {
-                                    v.doc_mut().hits.remove(id);
-                                    cx.notify()
-                                }),
-                            ))
-                        }),
-                );
-            }
-            body = body.child(list);
-        }
-        body.child(
-            section().child(
-                form::checkbox("red-reviewed", doc.reviewed).on_click(cx.listener(
-                    |v, _, _, cx| {
-                        let next = !v.document().unwrap().reviewed;
-                        v.doc_mut().reviewed = next;
-                        cx.notify()
-                    },
-                )),
-            ),
-        )
-    }
-    fn done(&self, cx: &Context<Self>) -> Div {
+    fn done(&self, _cx: &Context<Self>) -> Div {
         let batch = self.batch.as_ref().unwrap();
         let mut body = form::stack();
-        if batch.can_apply() {
-            body = body.child(action("flow-retry", false, cx, |v, w, cx| {
-                v.run(true, w, cx)
-            }))
-        }
-        if batch
-            .files
-            .iter()
-            .any(|e| e.output.is_none() && e.review.is_none())
-        {
-            body = body.child(action("red-rescan", false, cx, |v, w, cx| {
-                v.run(false, w, cx)
-            }))
-        }
         for file in &batch.files {
             let status = file.error.unwrap_or(if file.output.is_some() {
                 "red-created"
@@ -672,10 +481,31 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = form::stack();
-        let submit = if self.task.is_some() {
+        let dark = form::dark(w);
+        let hosted = w.window_handle().downcast::<Hosted>().is_some();
+        let base = form::inline(&self.focus, dark).on_key_down(cx.listener(Self::key));
+        if !hosted && (self.host.is_some() || self.page != Page::Setup) {
+            return base
+                .justify_center()
+                .items_center()
+                .child(small(tr("red-title")))
+                .when(self.host.is_none(), |el| {
+                    el.when_some(self.note, |el, n| el.child(form::validation(tr(n))))
+                })
+                .child(action("red-open", true, cx, |v, w, cx| {
+                    if v.host.is_some() {
+                        v.raise(cx)
+                    } else {
+                        v.open_review(w, cx)
+                    }
+                }))
+                .into_any_element();
+        }
+        if self.task.is_some() {
             w.request_animation_frame();
-            body = body
+            return base
+                .justify_center()
+                .items_center()
                 .child(form::loading(if self.applying {
                     "red-applying"
                 } else {
@@ -685,43 +515,31 @@ impl Render for Panel {
                     "{} / {}",
                     self.progress.done.load(Relaxed),
                     self.sources.len()
-                )));
-            action("flow-cancel", false, cx, Self::back)
-        } else {
-            match self.page {
-                Page::Setup => {
-                    body = self.setup(cx);
-                    form::submit("red-scan", "red-scan", self.ready(), cx, |v, w, cx| {
-                        v.run(false, w, cx)
-                    })
-                }
-                Page::Review => {
-                    body = self.review(cx);
-                    form::submit(
-                        "quick-apply",
-                        "quick-apply",
-                        self.batch.as_ref().is_some_and(Batch::can_apply),
-                        cx,
-                        |v, w, cx| v.run(true, w, cx),
-                    )
-                }
-                Page::Done => {
-                    body = self.done(cx);
-                    action("flow-done", true, cx, Self::back)
-                }
+                )))
+                .child(action("flow-cancel", false, cx, Self::back))
+                .into_any_element();
+        }
+        if self.page == Page::Review {
+            self.search_hidden = !self.search_visible(w);
+            if self.search_hidden {
+                self.field = None;
             }
-        };
-        let dark = form::dark(w);
-        let caption = if self.page == Page::Review && self.task.is_none() {
-            format!("{} / {}", self.active + 1, self.sources.len())
+            return self.review(w, cx, base).into_any_element();
+        }
+        let (submit, body) = if self.page == Page::Setup {
+            (
+                form::submit("red-scan", "red-scan", self.ready(), cx, |v, w, cx| {
+                    v.run(false, w, cx)
+                }),
+                self.setup(cx),
+            )
         } else {
-            crate::shelf::source_count(&self.sources)
+            (action("flow-done", true, cx, Self::back), self.done(cx))
         };
         self.pickers
-            .scope(form::inline(&self.focus, dark))
-            .on_key_down(cx.listener(Self::key))
+            .scope(base)
             .child(form::header(
-                small(caption),
+                small(crate::shelf::source_count(&self.sources)),
                 Self::back,
                 "red-title",
                 Some(submit),
@@ -730,6 +548,7 @@ impl Render for Panel {
             ))
             .when_some(self.note, |r, n| r.child(form::validation(tr(n))))
             .child(form::scroll("red-body", &self.scroll).child(body.flex_none()))
+            .into_any_element()
     }
 }
 #[cfg(test)]
@@ -741,142 +560,4 @@ pub(super) fn check_inputs(view: &ShelfWindow, cx: &App, count: usize) {
 }
 
 #[cfg(all(test, debug_assertions))]
-#[gpui::test]
-fn redaction_quick_uses_selection_review_delivery_and_snapshot(cx: &mut gpui::TestAppContext) {
-    use std::fs;
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path();
-    let input = dir.join("Review.md");
-    let other = dir.join("Other.md");
-    fs::write(&input, "one@example.org\npassword: demo\n").unwrap();
-    fs::write(&other, "two@example.org").unwrap();
-    cx.update(|cx| install(cx, dir.join("flows.json")));
-    let (owner, w) = cx.add_window_view(ShelfWindow::new);
-    w.update(|w, cx| {
-        owner.update(cx, |v, cx| {
-            v.shelf.add(&[input.clone(), other.clone()]);
-            v.shelf.items[0].selected = true;
-            v.perform(crate::ShelfAction::Redact, w, cx)
-        })
-    });
-    w.run_until_parked();
-    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
-    w.simulate_keystrokes("tab");
-    w.run_until_parked();
-    assert!(panel.read_with(w, |v, _| v.field == Some(Field::Search)));
-    form::click(w, "bulk-clear");
-    form::click(w, "red-email");
-    w.update(|_, cx| {
-        cx.global_mut::<Store>()
-            .update(|l| {
-                l.privacy.enabled = [false; 7];
-                l.privacy.marker = "[MASK]".into()
-            })
-            .unwrap()
-    });
-    w.run_until_parked();
-    form::click(w, "red-scan");
-    panel.read_with(w, |v, _| {
-        let batch = v.batch.as_ref().unwrap();
-        assert_eq!(batch.files.len(), 1);
-        assert_eq!(v.document().unwrap().selected(), 1);
-        assert!(!batch.can_apply());
-    });
-    w.update(|_, cx| {
-        cx.global_mut::<Store>()
-            .update(|l| l.privacy = Default::default())
-            .unwrap()
-    });
-    w.run_until_parked();
-    form::click(w, "red-reviewed");
-    form::click(w, "quick-apply");
-    w.update(|_, cx| {
-        let shelf = &owner.read(cx).shelf;
-        assert_eq!(shelf.items.len(), 2);
-        let output = shelf.items.iter().find(|i| i.selected).unwrap();
-        assert_eq!(
-            fs::read_to_string(&output.path).unwrap(),
-            "[MASK]\npassword: demo\n"
-        );
-        assert_eq!(
-            fs::read_to_string(input).unwrap(),
-            "one@example.org\npassword: demo\n"
-        );
-        assert!(shelf.items.iter().any(|i| i.path == other));
-    });
-}
-#[cfg(all(test, debug_assertions))]
-#[gpui::test]
-fn redaction_draw_move_delete_zoom_and_publish_new_shelf(cx: &mut gpui::TestAppContext) {
-    use gpui::{MouseButton, point};
-    let d = tempfile::tempdir().unwrap();
-    let path = d.path().join("Source.png");
-    let bytes = include_bytes!("../../../tests/ocr/en.png");
-    std::fs::write(&path, bytes).unwrap();
-    cx.update(|cx| {
-        install(cx, d.path().join("flows.json"));
-        cx.set_global(crate::content::Store::new(d.path()));
-    });
-    let (owner, w) = cx.add_window_view(ShelfWindow::new);
-    w.update(|win, cx| {
-        owner.update(cx, |v, cx| {
-            v.shelf.add(std::slice::from_ref(&path));
-            v.perform(crate::ShelfAction::Redact, win, cx);
-        })
-    });
-    w.run_until_parked();
-    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
-    form::click(w, "bulk-clear");
-    panel.update(w, |p, cx| {
-        p.show = Show::Manager;
-        assert!(!p.ready());
-        p.show = Show::New;
-        cx.notify();
-    });
-    form::click(w, "red-scan");
-    for zoom in [1, 2, 4] {
-        w.run_until_parked();
-        let bounds = w.debug_bounds("region-editor").unwrap();
-        let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
-        for (a, b) in [((45., 24.), (90., 40.)), ((60., 30.), (83., 33.))] {
-            w.simulate_mouse_down(at(a.0, a.1), MouseButton::Left, Default::default());
-            w.simulate_mouse_move(at(b.0, b.1), MouseButton::Left, Default::default());
-            w.simulate_mouse_up(at(b.0, b.1), MouseButton::Left, Default::default());
-            w.run_until_parked();
-        }
-        let rect = panel.read_with(w, |p, _| {
-            let doc = p.document().unwrap();
-            assert_eq!(doc.hits.len(), 1);
-            doc.hits[0].boxes[0]
-        });
-        eprintln!("zoom {zoom}x manual rectangle {rect:?}");
-        assert!((rect[0] as i32 * zoom - 160).abs() < 6);
-        if zoom != 4 {
-            form::click(w, "red-delete");
-            assert!(panel.read_with(w, |p, _| p.document().unwrap().hits.is_empty()));
-            form::click(w, "red-zoom");
-        }
-    }
-    form::click(w, "video-after");
-    form::click(w, "red-reviewed");
-    form::click(w, "quick-apply");
-    cx.update(|cx| {
-        let shelves: Vec<_> = cx
-            .windows()
-            .into_iter()
-            .filter_map(|h| h.downcast::<ShelfWindow>())
-            .filter_map(|h| h.read(cx).ok())
-            .collect();
-        assert_eq!(shelves.len(), 2);
-        let target = shelves
-            .iter()
-            .find(|s| s.history_id != owner.read(cx).history_id)
-            .unwrap();
-        assert_eq!(target.shelf.selection_count(), 1);
-        let output = &target.shelf.items[0].path;
-        assert!(output.exists());
-        let img = image::open(output).unwrap().to_rgba8();
-        assert_eq!(img.get_pixel(45, 19).0, [0, 0, 0, 255]);
-        assert_eq!(&std::fs::read(path).unwrap()[..], bytes);
-    })
-}
+mod tests;

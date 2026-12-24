@@ -190,22 +190,28 @@ impl Review {
         if phrase.trim().is_empty() {
             return Ok(0);
         }
+        let remaining = MAX_FINDINGS - self.hits.len();
+        let known: std::collections::HashSet<_> =
+            self.hits.iter().map(|h| h.range.clone()).collect();
         let matches: Vec<_> = self
             .text
             .match_indices(phrase)
             .map(|(i, _)| i..i + phrase.len())
-            .take(MAX_FINDINGS + 1)
+            .filter(|r| !known.contains(r))
+            .take(remaining + 1)
             .collect();
-        if self.hits.len() + matches.len() > MAX_FINDINGS {
+        if matches.len() > remaining {
             return Err(LIMIT);
         }
-        let n = matches.len();
+        let count = self.hits.len();
         for r in matches {
-            if !self.hits.iter().any(|hit| hit.range == r) {
-                self.suggest(CUSTOM, r)?
-            }
+            self.suggest(CUSTOM, r)?
         }
-        Ok(n)
+        let added = self.hits.len() - count;
+        if added > 0 {
+            self.reviewed = false;
+        }
+        Ok(added)
     }
     pub fn manual(&mut self, rect: Rect) -> Result<()> {
         let [w, h] = self.picture.as_ref().ok_or(INVALID)?.size;
@@ -287,14 +293,33 @@ impl Batch {
         }
     }
     pub fn scan(&mut self, p: &Progress, models: Result<Option<&Path>>) {
+        self.resume(p, models, None)
+    }
+    pub fn resume(&mut self, p: &Progress, models: Result<Option<&Path>>, only: Option<usize>) {
         let read = self.preferences.enabled.contains(&true) || !self.query.trim().is_empty();
-        let mut budget = 96usize << 20;
+        let memory = |doc: &Review| {
+            doc.text.len()
+                + doc
+                    .picture
+                    .as_ref()
+                    .map_or(0, |pic| pic.preview.len() + pic.words.len() * 32)
+        };
+        let mut budget = (96usize << 20).saturating_sub(
+            self.files
+                .iter()
+                .filter_map(|e| e.review.as_ref())
+                .map(memory)
+                .sum(),
+        );
         for (i, e) in self.files.iter_mut().enumerate() {
             if p.check().is_err() {
                 break;
             }
             p.file.store(i + 1, Relaxed);
-            if e.output.is_some() {
+            if e.output.is_some()
+                || e.review.is_some()
+                || only.map_or(e.error.is_some(), |n| n != i)
+            {
                 p.done.store(i + 1, Relaxed);
                 continue;
             }
@@ -307,18 +332,17 @@ impl Batch {
                     if read && !md { models? } else { None },
                     p,
                 )?;
-                let memory = doc.text.len()
-                    + doc
-                        .picture
-                        .as_ref()
-                        .map_or(0, |pic| pic.preview.len() + pic.words.len() * 32);
-                budget = budget.checked_sub(memory).ok_or(LIMIT)?;
+                let used = memory(&doc);
+                if used > budget {
+                    return Err(LIMIT);
+                }
                 for (id, r) in detect::find(&doc.text, self.preferences.enabled, p)? {
                     doc.suggest(id, r)?
                 }
                 doc.search(&self.query)?;
                 doc.hits.sort_by_key(|h| h.category);
                 p.check()?;
+                budget -= used;
                 Ok(doc)
             })();
             match result {
@@ -326,6 +350,7 @@ impl Batch {
                     e.review = Some(doc);
                     e.error = None
                 }
+                Err(_) if p.check().is_err() => break,
                 Err(err) => {
                     e.error = Some(err);
                     e.review = None

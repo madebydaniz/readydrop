@@ -53,8 +53,21 @@ for n in {1..100}; do
     if grep -qx "Redaction scan 2 suggestions" "$dir/app.log"; then break; fi
     sleep 0.1
 done
+for n in {1..100}; do
+    for candidate in $(xdotool search --onlyvisible --pid "$app"); do
+        if [[ "$candidate" == "$id" ]]; then continue; fi
+        eval "$(xdotool getwindowgeometry --shell "$candidate")"
+        if ((WIDTH >= 804 && HEIGHT >= 420)); then review=$candidate; break 2; fi
+    done
+    sleep 0.1
+done
+xdotool windowfocus "$review"
+echo "Review $WIDTH x $HEIGHT"
+xdotool mousemove --window "$review" "$((WIDTH-190))" 235
 sleep 0.5
-ffmpeg -loglevel error -f x11grab -window_id "$id" -i "$DISPLAY" -frames:v 1 -threads 1 -y "$RUNNER_TEMP/redaction.png"
+xdotool click 1
+sleep 0.5
+ffmpeg -loglevel error -f x11grab -window_id "$review" -i "$DISPLAY" -frames:v 1 -threads 1 -y "$RUNNER_TEMP/redaction.png"
 grep -x "Redaction scan 2 suggestions" "$dir/app.log"
 test ! -f "$RD_UPDATER_TEST_PROFILE/Results/Example - Redacted.md"
 echo 'Tab, typing and Return found both custom matches without publishing before review'

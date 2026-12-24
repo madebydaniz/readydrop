@@ -12,10 +12,27 @@ pub(crate) struct TextPreview {
     anchor: usize,
     caret: usize,
     focus: FocusHandle,
+    viewport: Option<gpui::ScrollHandle>,
+    mark: Option<Range<usize>>,
+    lines: Vec<usize>,
 }
 
 impl TextPreview {
     pub(crate) fn new(text: String, cx: &mut gpui::App) -> Entity<Self> {
+        let starts = Self::pages(&text);
+        cx.new(|cx| Self {
+            text: text.into(),
+            starts,
+            page: 0,
+            anchor: 0,
+            caret: 0,
+            focus: cx.focus_handle(),
+            viewport: None,
+            mark: None,
+            lines: vec![],
+        })
+    }
+    fn pages(text: &str) -> Vec<usize> {
         let mut starts = vec![0];
         let mut i = 0;
         while text.len() - i > 4096 {
@@ -27,14 +44,50 @@ impl TextPreview {
             starts.push(i)
         }
         starts.push(text.len());
-        cx.new(|cx| Self {
-            text: text.into(),
-            starts,
-            page: 0,
-            anchor: 0,
-            caret: 0,
-            focus: cx.focus_handle(),
-        })
+        starts
+    }
+    pub(crate) fn source(text: String, cx: &mut gpui::App) -> Entity<Self> {
+        let entity = Self::new(text, cx);
+        entity.update(cx, |v, _| {
+            v.viewport = Some(Default::default());
+            v.lines = line_starts(&v.text);
+        });
+        entity
+    }
+    pub(crate) fn update_source(
+        &mut self,
+        text: Option<String>,
+        mark: Option<Range<usize>>,
+        reveal: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(text) = text {
+            self.starts = Self::pages(&text);
+            self.lines = line_starts(&text);
+            self.text = text.into();
+            self.page = self.page.min(self.starts.len() - 2);
+            self.anchor = 0;
+            self.caret = 0;
+        }
+        if let Some(r) = &mark
+            && reveal
+        {
+            self.page = self
+                .starts
+                .partition_point(|i| *i <= r.start)
+                .saturating_sub(1)
+                .min(self.starts.len() - 2);
+            let start = self.starts[self.page];
+            let line = source_rows(&self.text, start, self.starts[self.page + 1])
+                .take_while(|row| row.end <= r.start)
+                .count();
+            self.viewport
+                .as_ref()
+                .unwrap()
+                .scroll_to_top_of_item(line.saturating_sub(1));
+        }
+        self.mark = mark;
+        cx.notify();
     }
     fn selection(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
@@ -55,6 +108,9 @@ impl TextPreview {
         } else {
             self.page - 1
         };
+        if let Some(viewport) = &self.viewport {
+            viewport.set_offset(Default::default());
+        }
         self.anchor = 0;
         self.caret = 0;
         cx.notify();
@@ -62,7 +118,7 @@ impl TextPreview {
 }
 
 impl Render for TextPreview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let start = self.starts[self.page];
         let end = self.starts[self.page + 1];
         let range = self.selection();
@@ -87,10 +143,15 @@ impl Render for TextPreview {
         };
         let down = hit.clone();
         let pages = self.starts.len() - 1;
+        let bounded = self.viewport.is_some();
         form::stack()
+            .when(bounded, |el| {
+                el.size_full().min_h_0().min_w_0().overflow_hidden()
+            })
             .when(pages > 1, |b| {
                 b.child(
                     form::row()
+                        .flex_none()
                         .when(self.page > 0, |r| {
                             r.child(form::action("ocr-previous", false, cx, |v, _, cx| {
                                 v.turn(false, cx)
@@ -104,47 +165,223 @@ impl Render for TextPreview {
                         }),
                 )
             })
-            .child(
-                div()
-                    .id("text-preview")
-                    .track_focus(&self.focus)
-                    .w_full()
-                    .cursor_text()
-                    .child(text)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, e: &gpui::MouseDownEvent, w, cx| {
-                            w.focus(&v.focus, cx);
-                            v.caret = v.text.floor_char_boundary(down(e.position));
-                            if !e.modifiers.shift {
-                                v.anchor = v.caret;
-                            }
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    )
-                    .on_mouse_move(cx.listener(move |v, e: &gpui::MouseMoveEvent, w, cx| {
-                        if e.dragging() && v.focus.is_focused(w) {
-                            v.caret = v.text.floor_char_boundary(hit(e.position));
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }))
-                    .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
-                        let k = &e.keystroke;
-                        if k.modifiers.platform || k.modifiers.control {
-                            match k.key.as_str() {
-                                "a" => {
-                                    v.anchor = 0;
-                                    v.caret = v.text.len();
-                                    cx.notify();
+            .when_some(self.viewport.as_ref(), |el, viewport| {
+                el.child(self.source_page(start, end, viewport, window, cx))
+            })
+            .when(!bounded, |el| {
+                el.child(
+                    div()
+                        .id("text-preview")
+                        .track_focus(&self.focus)
+                        .w_full()
+                        .cursor_text()
+                        .child(text)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |v, e: &gpui::MouseDownEvent, w, cx| {
+                                w.focus(&v.focus, cx);
+                                v.caret = v.text.floor_char_boundary(down(e.position));
+                                if !e.modifiers.shift {
+                                    v.anchor = v.caret;
                                 }
-                                "c" => v.copy(false, cx),
-                                _ => return,
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_move(cx.listener(move |v, e: &gpui::MouseMoveEvent, w, cx| {
+                            if e.dragging() && v.focus.is_focused(w) {
+                                v.caret = v.text.floor_char_boundary(hit(e.position));
+                                cx.stop_propagation();
+                                cx.notify();
                             }
-                            cx.stop_propagation();
-                        }
-                    })),
+                        }))
+                        .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
+                            let k = &e.keystroke;
+                            if k.modifiers.platform || k.modifiers.control {
+                                match k.key.as_str() {
+                                    "a" => {
+                                        v.anchor = 0;
+                                        v.caret = v.text.len();
+                                        cx.notify();
+                                    }
+                                    "c" => v.copy(false, cx),
+                                    _ => return,
+                                }
+                                cx.stop_propagation();
+                            }
+                        })),
+                )
+            })
+    }
+}
+pub(crate) fn line_starts(text: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect()
+}
+
+pub(crate) fn isolate(value: &str) -> String {
+    format!("\u{2068}{value}\u{2069}")
+}
+// Keep a long source line addressable even when the match is far below its start.
+fn source_rows(text: &str, start: usize, end: usize) -> impl Iterator<Item = Range<usize>> + '_ {
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut at = start;
+    std::iter::from_fn(move || {
+        if at >= end {
+            return None;
+        }
+        let begin = at;
+        for g in text[at..end].graphemes(true).take(80) {
+            at += g.len();
+            if g.ends_with('\n') {
+                break;
+            }
+        }
+        Some(begin..at)
+    })
+}
+
+impl TextPreview {
+    fn source_page(
+        &self,
+        start: usize,
+        end: usize,
+        viewport: &gpui::ScrollHandle,
+        w: &Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        use gpui::{px, rgb};
+        let palette = super::theme::Palette::window(w);
+        let lines = source_rows(&self.text, start, end).map(|row| {
+            let at = row.start;
+            let number = self.lines.partition_point(|&i| i <= at);
+            let part = self.text[row].trim_end_matches(['\n', '\r']);
+            let mark = self.mark.as_ref().and_then(|r| {
+                let a = r.start.max(at);
+                let b = r.end.min(at + part.len());
+                (a < b).then(|| a - at..b - at)
+            });
+            // Native text shaping can reorder mixed-direction glyph runs. Paint
+            // the marked span separately so its background follows the value.
+            let line = div().min_w_0().flex_1();
+            let line = if let Some(range) = mark {
+                let rtl = unicode_bidi::BidiInfo::new(part, None)
+                    .paragraphs
+                    .first()
+                    .is_some_and(|p| p.level.is_rtl());
+                let mut line = line.flex().flex_wrap().when(rtl, |l| l.flex_row_reverse());
+                for (piece, marked) in [
+                    (&part[..range.start], false),
+                    (&part[range.clone()], true),
+                    (&part[range.end..], false),
+                ] {
+                    if !piece.is_empty() {
+                        line = line.child(
+                            div()
+                                .max_w_full()
+                                .min_w_0()
+                                .when(marked, |span| {
+                                    span.bg(rgba(if palette.dark {
+                                        0xe4ab375e
+                                    } else {
+                                        0xffcd537c
+                                    }))
+                                    .rounded(px(3.))
+                                })
+                                .child(isolate(piece)),
+                        )
+                    }
+                }
+                line
+            } else {
+                line.child(part.to_owned())
+            };
+            div()
+                .flex()
+                .flex_none()
+                .min_h(px(21.))
+                .w_full()
+                .gap(px(14.))
+                .child(
+                    div()
+                        .w(px(52.))
+                        .flex_none()
+                        .text_right()
+                        .text_size(px(11.))
+                        .text_color(rgb(palette.secondary))
+                        .opacity(0.7)
+                        .when(self.lines[number - 1] == at || at == start, |el| {
+                            el.child(number.to_string())
+                        }),
+                )
+                .child(line)
+        });
+        div()
+            .id("review-source")
+            .debug_selector(|| "review-source".into())
+            .size_full()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(viewport)
+            .track_focus(&self.focus)
+            .line_height(px(21.))
+            .text_size(px(14.))
+            .pr(px(10.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, w, cx| {
+                    w.focus(&v.focus, cx);
+                    cx.stop_propagation()
+                }),
             )
+            .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
+                let view = v.viewport.as_ref().unwrap();
+                let mut next = view.offset();
+                match e.keystroke.key.as_str() {
+                    "home" => {
+                        v.page = 0;
+                        next.y = px(0.);
+                    }
+                    "end" => {
+                        v.page = v.starts.len() - 2;
+                        next.y = px(-1e7);
+                    }
+                    "pageup" => next.y += view.bounds().size.height * 0.8,
+                    "pagedown" => next.y -= view.bounds().size.height * 0.8,
+                    "up" => next.y += px(21.),
+                    "down" => next.y -= px(21.),
+                    _ => return,
+                }
+                view.set_offset(next);
+                cx.stop_propagation();
+                cx.notify()
+            }))
+            .children(lines.collect::<Vec<_>>())
+    }
+}
+#[cfg(all(test, debug_assertions))]
+impl TextPreview {
+    pub(crate) fn source_state(&self) -> (&str, usize, Option<Range<usize>>) {
+        (&self.text, self.page, self.mark.clone())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn source_rows_and_pages_cover_long_mixed_text_exactly() {
+        let text = format!("{}\r\n\n{}\nend", "می‌روم ۱۲ ".repeat(520), "a".repeat(5000));
+        let pages = TextPreview::pages(&text);
+        let mut next = 0;
+        for page in pages.windows(2) {
+            for row in source_rows(&text, page[0], page[1]) {
+                assert_eq!(row.start, next);
+                assert!(!text[row.clone()].is_empty());
+                next = row.end;
+            }
+        }
+        assert_eq!(next, text.len());
     }
 }
