@@ -17,7 +17,24 @@ shelf = dict(id=str(uuid.uuid4()), open=True, title="Example", folders=[],
 (base / "history.json").write_text(json.dumps([shelf]))
 PY
 cargo build --locked
-target/debug/readydrop --qa-redaction 2> "$dir/app.log" &
+# Exercise the app and offline OCR payload after relocation. This debug
+# package is private to the test and never uploaded as an installer.
+PYTHONPATH=scripts/package python3 -B - "$dir" <<'STAGE'
+import json, pathlib, shutil, sys, tomllib
+import layout
+root = pathlib.Path(sys.argv[1])
+app = root / 'layout/opt/readydrop'
+app.mkdir(parents=True)
+shutil.copy2('target/debug/readydrop', app)
+shutil.copytree('target/debug/ocr-runtime', app / 'ocr-runtime')
+release = json.loads(pathlib.Path('scripts/package/release.json').read_text())
+version = tomllib.loads(pathlib.Path('Cargo.toml').read_text())['package']['version']
+layout.linux(root / 'layout', root, 'qa', version, release['build'],
+             dict(target='linux-x64', channel='internal', minimum=release['minimum']['linux-x64']))
+STAGE
+dpkg-deb -x "$dir/qa.deb" "$dir/extracted"
+cmp target/debug/ocr-runtime/eng.traineddata "$dir/extracted/opt/readydrop/ocr-runtime/eng.traineddata"
+"$dir/extracted/opt/readydrop/readydrop" --qa-redaction 2> "$dir/app.log" &
 app=$!
 trap 'kill "$app" 2>/dev/null || true; tail -15 "$dir/app.log"' EXIT
 id=$(timeout 30 xdotool search --sync --onlyvisible --pid "$app" | head -1)
