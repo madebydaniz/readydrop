@@ -331,6 +331,7 @@ impl Document {
                     Some(0) => break,
                     Some(21) => return Err(LIMIT),
                     Some(24) => return Err("ocr-layout"),
+                    Some(25) => return Err("md-overlap"),
                     Some(22) => return Err("ocr-language-missing"),
                     _ => return Err(FAILED),
                 },

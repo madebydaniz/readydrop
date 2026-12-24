@@ -332,3 +332,123 @@ fn markdown_oversize_sheet_never_publishes_partial_workbook() {
     assert_eq!(fs::read_dir(d).unwrap().count(), 1);
     assert_eq!(fs::read(d.join("Sparse.xlsx")).unwrap(), data);
 }
+fn exported(sample: &str) -> (String, Vec<&'static str>) {
+    let dir = tempfile::tempdir().unwrap();
+    let data = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/markdown")
+            .join(sample),
+    )
+    .unwrap();
+    let result =
+        quick(dir.path(), vec![source(dir.path(), sample, &data)]).run(&Progress::default(), &[]);
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let file = &result.files[0];
+    let md = file.preview_markdown().unwrap();
+    println!("{sample} {:?}\n{md}", file.markdown);
+    (md, file.markdown.clone().unwrap())
+}
+
+#[test]
+fn markdown_custom_number_formats() {
+    let (md, warnings) = exported("Formats.xlsx");
+    assert_eq!(md.matches("123.45").count(), 6);
+    assert!(md.contains("2026-12-24") && warnings.contains(&"md-format"));
+}
+
+#[test]
+fn markdown_adjacent_runs() {
+    let (md, _) = exported("Runs.docx");
+    assert!(md.starts_with("**ReadyDrop** *hello* ***می‌روم*** [**Home**]"));
+}
+
+#[test]
+#[ignore = "Requires Pandoc's GFM reader"]
+fn markdown_render_runs_with_gfm() {
+    let (md, _) = exported("Runs.docx");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("runs.md");
+    fs::write(&path, md).unwrap();
+    let out = std::process::Command::new("pandoc")
+        .args(["-f", "gfm", "-t", "html", "--wrap=none"])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let html = String::from_utf8(out.stdout).unwrap();
+    println!("{html}");
+    let doc = xml(&html).unwrap();
+    let p = doc.root_element();
+    assert_eq!(
+        p.descendants()
+            .filter(Node::is_text)
+            .filter_map(|n| n.text())
+            .collect::<String>(),
+        "ReadyDrop hello می‌روم Home"
+    );
+    for (word, tags) in [
+        ("ReadyDrop", &["strong"][..]),
+        ("hello", &["em"]),
+        ("می‌روم", &["strong", "em"]),
+        ("Home", &["strong", "a"]),
+    ] {
+        let run = p
+            .descendants()
+            .find(|n| n.is_text() && n.text() == Some(word))
+            .unwrap();
+        assert!(tags.iter().all(|t| run.ancestors().any(|a| named(a, t))));
+    }
+    assert_eq!(
+        attr(child(p, "a").unwrap(), "href"),
+        Some("https://example.org/")
+    );
+}
+
+#[test]
+fn markdown_native_ocr_coverage() {
+    let (full, _) = exported("Full.pdf");
+    let (partial, _) = exported("Partial.pdf");
+    assert_eq!(full.matches("4827").count(), 1);
+    assert_eq!(partial, full);
+}
+
+#[test]
+fn markdown_ambiguous_overlap_requires_full_ocr() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = include_bytes!("../../../tests/markdown/Conflict.pdf");
+    let mut job = quick(dir.path(), vec![source(dir.path(), "Conflict.pdf", data)]);
+    let result = job.run(&Progress::default(), &[]);
+    assert!(result.files.is_empty() && result.errors[0].2 == "md-overlap");
+    job.plan.steps[0].options.markdown.mode = Mode::Force;
+    let result = job.run(&Progress::default(), &[]);
+    assert!(result.files[0].preview_markdown().unwrap().contains("4827"));
+}
+
+#[test]
+fn markdown_slot_preserves_explicit_empty_and_missing_without_crossing_workbooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut job = quick(
+        d,
+        vec![source(d, "One.xlsx", EXCEL), source(d, "Two.xlsx", EXCEL)],
+    );
+    let a = job.plan.files[0].key;
+    let b = job.plan.files[1].key;
+    let slot = Input::Slot(None, 0);
+    for names in [vec![], vec!["Gone".to_owned()]] {
+        let step = &mut job.plan.steps[0];
+        step.inputs = vec![slot, b];
+        step.sheets.insert(slot, names.clone());
+        step.sheets.insert(b, vec!["Orders".into()]);
+        step.toggle_input(a);
+        assert!(!step.sheets.contains_key(&slot));
+        assert_eq!(step.sheets[&b], ["Orders"]);
+        assert_eq!(step.sheets[&a], names);
+        if names.is_empty() {
+            assert_eq!(step.validate_options(), Err("md-no-sheets"));
+        } else {
+            let r = job.run(&Progress::default(), &[]);
+            assert_eq!(r.errors[0].2, "md-sheets-missing");
+        }
+    }
+}

@@ -1,6 +1,29 @@
 use super::*;
 use std::collections::HashSet;
 
+#[derive(Default)]
+struct Span {
+    style: usize,
+    body: String,
+}
+
+impl Span {
+    fn flush(&mut self, text: &mut String) {
+        let s = &self.body;
+        if self.style == 0 || s.trim().is_empty() {
+            text.push_str(s);
+        } else {
+            let mark = "*".repeat(self.style);
+            text.push_str(&s[..s.len() - s.trim_start().len()]);
+            text.push_str(&mark);
+            text.push_str(s.trim());
+            text.push_str(&mark);
+            text.push_str(&s[s.trim_end().len()..]);
+        }
+        self.body.clear();
+    }
+}
+
 struct Styles {
     links: HashMap<String, String>,
     ordered: HashSet<(String, String)>,
@@ -114,6 +137,7 @@ impl Styles {
             return Err(LIMIT);
         }
         let mut text = String::new();
+        let mut span = Span::default();
         for r in n.children().filter(Node::is_element) {
             out.p.check()?;
             match r.tag_name().name() {
@@ -145,18 +169,14 @@ impl Styles {
                         usize::from(on(p, "b") || on(p, "bCs")) * 2
                             + usize::from(on(p, "i") || on(p, "iCs"))
                     });
-                    if stars == 0 || s.trim().is_empty() {
-                        text.push_str(&s)
-                    } else {
-                        let mark = "*".repeat(stars);
-                        text.push_str(&s[..s.len() - s.trim_start().len()]);
-                        text.push_str(&mark);
-                        text.push_str(s.trim());
-                        text.push_str(&mark);
-                        text.push_str(&s[s.trim_end().len()..]);
+                    if stars != span.style {
+                        span.flush(&mut text);
+                        span.style = stars;
                     }
+                    span.body.push_str(&s);
                 }
                 "hyperlink" => {
+                    span.flush(&mut text);
                     let label = self.inline(r, out, depth + 1)?;
                     if label.trim().is_empty() {
                         continue;
@@ -172,16 +192,18 @@ impl Styles {
                     }
                 }
                 "ins" | "moveTo" | "smartTag" | "sdt" | "sdtContent" | "fldSimple" => {
+                    span.flush(&mut text);
                     text.push_str(&self.inline(r, out, depth + 1)?)
                 }
                 "del" | "moveFrom" | "pPr" | "bookmarkStart" | "bookmarkEnd"
                 | "commentRangeStart" | "commentRangeEnd" | "proofErr" => (),
                 _ => out.warn(OMIT),
             }
-            if text.len() > MAX {
+            if text.len() + span.body.len() > MAX {
                 return Err(LIMIT);
             }
         }
+        span.flush(&mut text);
         Ok(text)
     }
     fn paragraph(&self, n: Node, out: &mut Output) -> Result<(String, bool)> {

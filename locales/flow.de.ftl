@@ -345,3 +345,4 @@ md-skipped = Einige Bereiche enthalten eventuell keinen erkannten Text.
 md-empty = Kein verwertbarer Text. Dokument und OCR-Einstellungen prüfen.
 md-formula = Gespeicherte Werte fehlen. Formeln als Text ausgegeben.
 md-format = Einige Zahlenformate wurden als Rohwerte exportiert.
+md-overlap = PDF-Text und OCR widersprechen sich. Wähle „Immer OCR verwenden“ und prüfe das Ergebnis.

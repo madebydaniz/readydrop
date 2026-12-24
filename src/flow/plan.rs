@@ -226,6 +226,23 @@ impl Step {
         Input::validate(&self.inputs)?;
         self.validate_options()
     }
+    pub fn toggle_input(&mut self, key: Input) {
+        if self.inputs.contains(&key) {
+            self.inputs.retain(|k| *k != key);
+        } else if let Some(slot) = self
+            .inputs
+            .iter_mut()
+            .find(|k| matches!(k, Input::Slot(source, _) if *source == key.producer()))
+        {
+            if let Some(sheets) = self.sheets.remove(slot) {
+                self.sheets.insert(key, sheets);
+            }
+            *slot = key;
+        } else {
+            self.inputs.push(key);
+        }
+    }
+
     pub(super) fn validate_options(&self) -> Result<()> {
         if self.tool == Markdown
             && self

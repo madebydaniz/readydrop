@@ -1174,3 +1174,53 @@ fn markdown_guard_outlives_the_form(cx: &mut gpui::TestAppContext) {
     w.update(|_, cx| assert_eq!(crate::updates::active_workers(cx), 0));
     assert!(!temp.path().join("Results/scan.md").exists());
 }
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn markdown_rebind_workbook_slot(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["A.xlsx", "B.xlsx"].map(|s| {
+        let p = dir.path().join(s);
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/markdown/Budget.xlsx"),
+            &p,
+        )
+        .unwrap();
+        p
+    });
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&paths);
+            v.perform(ShelfAction::Flow(Some(Markdown)), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    w.update(|_, cx| {
+        panel.update(cx, |v, cx| {
+            v.mode = Mode::Flow;
+            v.dir = dir.path().to_owned();
+            let k = v.plan.files[0].key;
+            v.step_mut().inputs = vec![k];
+            v.step_mut().sheets.insert(k, vec!["Totals".into()]);
+            let saved = serde_json::to_string(&v.plan.recipe()).unwrap();
+            v.load_recipe(&serde_json::from_str(&saved).unwrap());
+            assert!(matches!(v.step().inputs[0], Input::Slot(None, _)));
+            v.go(Screen::Pick, cx)
+        })
+    });
+    w.run_until_parked();
+    form::click(w, "choose-input-0");
+    w.update(|_, cx| {
+        let v = panel.read(cx);
+        assert_eq!(v.step().inputs, [v.plan.files[0].key]);
+        let result = v.job().run(&Progress::default(), &[]);
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        assert_eq!(result.files.len(), 1);
+        let text = result.files[0].preview_markdown().unwrap();
+        println!("rebound workbook\n{text}");
+        assert!(text.starts_with("## Totals") && !text.contains("Orders"));
+    });
+}

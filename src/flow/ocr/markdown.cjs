@@ -25,6 +25,47 @@ function literal(s) {
     .replace(/^(\s*\d*)([-+.)])(?= )/u, '$1\\$2');
 }
 
+// Markdown can replace a partial native token. Searchable cannot erase
+// existing glyphs, so keep its overlay policy separate.
+function mergeWords(recognized, native) {
+  const replaced = new Set(), extra = [];
+  // Index native words by horizontal bands to bound work on dense pages.
+  const bands = new Map();
+  function eachBand(b, visit) {
+    for (let i = b.y >> 6; i <= (b.y+b.h) >> 6; i++) visit(i);
+  }
+  for (const b of native) eachBand(b, i => {
+    if (!bands.has(i)) bands.set(i, []);
+    bands.get(i).push(b);
+  });
+  let budget = 8_000_000;
+  for (const word of recognized) {
+    const nearby = new Set();
+    eachBand(word, i => {
+      for (const b of bands.get(i) || []) {
+        if (--budget < 0) throw new PageError(21);
+        nearby.add(b);
+      }
+    });
+    const matches = [...nearby].filter(b => {
+      const dx = Math.min(b.x+b.w, word.x+word.w) - Math.max(b.x, word.x);
+      const dy = Math.min(b.y+b.h, word.y+word.h) - Math.max(b.y, word.y);
+      return dx > 0.25*Math.min(word.w,b.w) && dy > 0.4*Math.min(word.h,b.h);
+    });
+    if (!matches.length) {
+      extra.push(word);
+      continue;
+    }
+    const text = matches.map(b => b.word).join('').normalize();
+    const read = word.word.normalize();
+    if (text.includes(read)) continue;
+    if (!read.includes(text) || matches.some(b => replaced.has(b))) throw new PageError(25);
+    for (const b of matches) replaced.add(b);
+    extra.push(word);
+  }
+  return native.filter(b => !replaced.has(b)).concat(extra);
+}
+
 function documentResult(status, lines, ordered, view, w, h) {
   if (status === 'ocr') {
     if (!boxes.length) {
@@ -34,7 +75,7 @@ function documentResult(status, lines, ordered, view, w, h) {
     } else {
       const positions = placed(lines, view, w, h);
       if (!positions) throw new PageError(24);
-      boxes.push(...positions.rows.flat().filter(b => !b.native).map(b => ({...b, y:h-b.y-b.h})));
+      boxes = mergeWords(positions.rows.flat().map(b => ({...b, y:h-b.y-b.h})), view.boxes);
     }
   }
   if (!boxes.length) return finish(status, nativeText.split(/\r?\n/).map(literal).join('\n'));

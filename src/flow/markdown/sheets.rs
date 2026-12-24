@@ -51,6 +51,34 @@ enum Format {
     Pad(usize),
     Other,
 }
+// Recognize only simple calendar/clock formats. Decorations, literals,
+// escapes and multiple sections fall back to the original numeric value.
+fn temporal(code: &str) -> Format {
+    let code = code.strip_suffix("am/pm").unwrap_or(code);
+    let mut date = false;
+    let mut time = false;
+    let mut tokens = code.chars().peekable();
+    while let Some(c) = tokens.next() {
+        let mut len = 1;
+        while tokens.next_if_eq(&c).is_some() {
+            len += 1;
+        }
+        match c {
+            'y' | 'd' if len <= 4 => date = true,
+            'h' | 's' if len <= 2 => time = true,
+            'm' if len <= 5 => (),
+            '-' | '/' | '.' | ':' | ',' | ' ' => (),
+            _ => return Format::Other,
+        }
+    }
+    match (date, time) {
+        (true, true) => Format::Both,
+        (true, false) => Format::Date,
+        (false, true) => Format::Time,
+        _ => Format::Other,
+    }
+}
+
 fn styles(pkg: &mut Package) -> Result<Vec<Format>> {
     if !pkg.has("xl/styles.xml") {
         return Ok(vec![]);
@@ -67,16 +95,8 @@ fn styles(pkg: &mut Package) -> Result<Vec<Format>> {
             .filter(|p| p.chars().all(|c| c == '0' || c == '.'))
         {
             Format::Pct(p.split_once('.').map_or(0, |(_, n)| n.len().min(12)))
-        } else if code.contains(['y', 'd']) && !code.contains('"') {
-            if code.contains('h') {
-                Format::Both
-            } else {
-                Format::Date
-            }
-        } else if code.contains("h:") {
-            Format::Time
         } else {
-            Format::Other
+            temporal(&code)
         };
         custom.insert(attr(n, "numFmtId").ok_or(BAD)?, fmt);
     }

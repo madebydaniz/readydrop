@@ -289,6 +289,7 @@ impl Model {
         let checked = self.step().inputs.contains(&key);
         row()
             .id(("choose-input", i))
+            .debug_selector(move || format!("choose-input-{i}"))
             .rounded(px(7.))
             .p(px(6.))
             .when(checked, |r| r.bg(rgba(0x087aff15)))
@@ -296,17 +297,7 @@ impl Model {
                 r.cursor_pointer()
                     .hover(|r| r.bg(rgba(0x88888825)))
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        let inputs = &mut v.step_mut().inputs;
-                        if checked {
-                            inputs.retain(|x| *x != key)
-                        } else if let Some(slot) = inputs
-                            .iter_mut()
-                            .find(|k| matches!(k,Input::Slot(source,_) if *source==key.producer()))
-                        {
-                            *slot = key
-                        } else {
-                            inputs.push(key)
-                        }
+                        v.step_mut().toggle_input(key);
                         cx.notify()
                     }))
             })
