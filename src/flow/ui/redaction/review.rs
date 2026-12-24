@@ -410,7 +410,7 @@ impl Panel {
             regions,
             self.after,
             active,
-            cx.entity_id(),
+            &self.viewport,
             move |edit, w, cx| {
                 weak.update(cx, |v, cx| {
                     if v.active != i || v.applying || v.page != Page::Review || v.after {

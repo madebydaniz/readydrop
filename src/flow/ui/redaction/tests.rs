@@ -407,3 +407,43 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
         assert_eq!(v.image.as_ref().unwrap().position.zoom, 1);
     });
 }
+
+#[gpui::test]
+fn redaction_fit_on_first_visit_does_not_need_pointer_input(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["portrait.png", "landscape.png"].map(|name| dir.path().join(name));
+    image::RgbaImage::new(160, 320).save(&files[0]).unwrap();
+    image::RgbaImage::new(320, 160).save(&files[1]).unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&files);
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "bulk-clear");
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |v, _| v.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    w.update(|win, cx| win.simulate_next_frame(cx));
+    w.run_until_parked();
+    let portrait = w.debug_bounds("region-editor").unwrap().size;
+    assert!(
+        portrait.width > px(10.) && portrait.height > portrait.width,
+        "{portrait:?}"
+    );
+    panel.update(w, |v, cx| v.visit(1, cx));
+    w.run_until_parked();
+    let landscape = w.debug_bounds("region-editor").unwrap().size;
+    assert!(
+        landscape.height > px(10.) && landscape.width > landscape.height,
+        "{landscape:?}"
+    );
+    panel.update(w, |v, cx| v.visit(0, cx));
+    w.run_until_parked();
+    assert_eq!(w.debug_bounds("region-editor").unwrap().size, portrait);
+}

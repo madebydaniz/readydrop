@@ -1,6 +1,6 @@
 use super::*;
 use crate::platform::preview;
-use crate::ui::components::region::{Position, RegionPreview};
+use crate::ui::components::region::{Position, RegionPreview, Viewport};
 use crate::{
     shelf::Source,
     ui::components::{button::secondary, region::Regions, text_preview::TextPreview},
@@ -56,6 +56,7 @@ struct Model {
     active: usize,
     after: bool,
     note: Option<&'static str>,
+    viewport: Viewport,
     image: Option<Regions>,
     detail: Option<gpui::Task<()>>,
     owner: gpui::WindowHandle<ShelfWindow>,
@@ -108,6 +109,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
                 active: 0,
                 after: false,
                 note: None,
+                viewport: Viewport::default(),
                 image: None,
                 detail: None,
                 owner,

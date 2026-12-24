@@ -105,7 +105,6 @@ impl Gesture {
 pub(crate) struct Position {
     pub zoom: u32,
     scroll: gpui::ScrollHandle,
-    viewport: Rc<Cell<[f32; 2]>>,
     reveal: Cell<Option<Rect>>,
 }
 impl Position {
@@ -113,7 +112,10 @@ impl Position {
         self.reveal.set(Some(r))
     }
 }
-#[derive(Clone)]
+// Fit depends on the window. Zoom and scroll belong to each image.
+#[derive(Default)]
+pub(crate) struct Viewport(Rc<Cell<[f32; 2]>>);
+
 pub(crate) struct RegionPreview {
     frame: Arc<RenderImage>,
     size: Point,
@@ -167,12 +169,12 @@ impl Regions {
         regions: Vec<(Rect, RegionId)>,
         after: bool,
         selected: Option<RegionId>,
-        owner: gpui::EntityId,
+        viewport: &Viewport,
         change: F,
     ) -> impl IntoElement + use<F> {
         let size = self.size;
         let pos = &self.position;
-        let [vw, vh] = pos.viewport.get();
+        let [vw, vh] = viewport.0.get();
         let scale = if pos.zoom == 0 {
             (vw.max(1.) / size[0] as f32).min(vh.max(1.) / size[1] as f32)
         } else {
@@ -282,17 +284,18 @@ impl Regions {
                     }
                 }
             });
-        let viewport = pos.viewport.clone();
+        let viewport = viewport.0.clone();
         div()
             .relative()
             .size_full()
             .overflow_hidden()
             .child(
                 canvas(
-                    move |b, _, cx| {
+                    move |b, window, _| {
                         let s = [b.size.width.as_f32(), b.size.height.as_f32()];
-                        if viewport.replace(s) != s {
-                            cx.notify(owner);
+                        if s[0] > 0. && s[1] > 0. && viewport.replace(s) != s {
+                            // A notification during prepaint can be consumed by this same draw.
+                            window.request_animation_frame();
                         }
                     },
                     |_, _, _, _| {},
