@@ -122,19 +122,6 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
             cx,
         );
         w.focus(&panel.focus, cx);
-        #[cfg(debug_assertions)]
-        if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
-            && std::env::args_os().any(|arg| arg == "--qa-review")
-        {
-            let weak = cx.weak_entity();
-            w.on_next_frame(move |w, cx| {
-                let _ = weak.update(cx, |p, cx| {
-                    if p.page == Page::Setup {
-                        p.run(false, w, cx);
-                    }
-                });
-            });
-        }
         panel
     });
 }

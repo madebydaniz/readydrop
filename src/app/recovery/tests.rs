@@ -776,3 +776,31 @@ fn clipboard_pin_keeps_payloads_through_close_clear_and_restart(cx: &mut TestApp
         c.shutdown();
     });
 }
+#[gpui::test]
+fn preview_launch_does_not_follow_the_pin_into_history(cx: &mut TestAppContext) {
+    let (dir, _, _) = setup(cx);
+    let path = dir.path().join("note.md");
+    fs::write(&path, "demo").unwrap();
+    cx.update(|c| crate::flow::ui::install(c, dir.path().join("flows.json")));
+    let id = pin_view(cx, &[path]);
+    close_first(cx);
+    cx.update(|c| {
+        let saved = entries(c)[0].clone();
+        c.global_mut::<Session>().pending.insert(id, Vec::new());
+        launch_with_preview((*saved).clone(), Some("--qa-redaction".into()), c);
+    });
+    cx.run_until_parked();
+    cx.update(|c| {
+        let win = c.windows()[0].downcast::<ShelfWindow>().unwrap();
+        assert!(win.read(c).unwrap().action_panel.is_some());
+    });
+    close_first(cx);
+    cx.update(|c| open_pin(id, c));
+    cx.run_until_parked();
+    cx.update(|c| {
+        let win = c.windows()[0].downcast::<ShelfWindow>().unwrap();
+        let shelf = win.read(c).unwrap();
+        assert_eq!(shelf.history_id, id);
+        assert!(shelf.action_panel.is_none());
+    });
+}

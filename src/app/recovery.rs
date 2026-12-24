@@ -238,12 +238,14 @@ pub fn recover(cx: &mut App) -> bool {
         .cloned()
         .collect();
     let recovered = !shelves.is_empty();
+    let mut preview = option_env!("RD_UPDATER_TEST_PROFILE")
+        .and_then(|_| std::env::args_os().find(|a| a == "--qa-markdown" || a == "--qa-redaction"));
     for saved in shelves {
         cx.global_mut::<Session>()
             .pending
             .entry(saved.id)
             .or_default();
-        launch((*saved).clone(), cx);
+        launch_with_preview((*saved).clone(), preview.take(), cx);
     }
     recovered
 }
@@ -418,6 +420,11 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
 // GPUI registers the window asynchronously. Keep the reservation through
 // registration, including the gap after native file resolution has finished.
 fn launch(saved: SavedShelf, cx: &mut App) {
+    launch_with_preview(saved, None, cx)
+}
+
+// Test-only launch arguments belong to the initial restore, never to History or Pins.
+fn launch_with_preview(saved: SavedShelf, preview: Option<std::ffi::OsString>, cx: &mut App) {
     let id = saved.id;
     let task = super::build_window(cx, Some(saved), None, false, None);
     cx.spawn(async move |cx| {
@@ -432,8 +439,23 @@ fn launch(saved: SavedShelf, cx: &mut App) {
                 Ok(window) if !paths.is_empty() => {
                     let _ = window.update(cx, |view, w, cx| view.collect(&paths, w, cx));
                 }
+                Ok(window) => {
+                    if let Some(arg) = preview {
+                        let _ = window.update(cx, |view, w, cx| {
+                            if arg == "--qa-markdown" {
+                                crate::flow::ui::open(
+                                    view,
+                                    Some(crate::flow::Tool::Markdown),
+                                    w,
+                                    cx,
+                                );
+                            } else {
+                                crate::flow::ui::redaction::open(view, w, cx);
+                            }
+                        });
+                    }
+                }
                 Err(error) => report(cx, io::Error::other(error)),
-                _ => {}
             }
         });
     })
