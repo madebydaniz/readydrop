@@ -23,13 +23,19 @@ impl Panel {
         self.load(i, cx);
     }
 
+    fn visit_page(&mut self, i: usize, n: usize, cx: &mut Context<Self>) {
+        self.leave();
+        self.locations[i].page = n;
+        self.load(i, cx);
+    }
+
     pub(super) fn load(&mut self, i: usize, cx: &mut Context<Self>) {
         self.reset();
         self.active = i;
         let m = &mut self.model;
         let place = &mut m.locations[i];
         m.after = place.after;
-        if let Some(doc) = m.batch.as_ref().unwrap().files[i].review.as_ref() {
+        if let Some(doc) = m.batch.as_ref().unwrap().files[i].pages[place.page].as_ref() {
             if place.lines.is_empty() {
                 place.lines = line_starts(&doc.text)
             }
@@ -52,18 +58,30 @@ impl Panel {
             return;
         }
         let i = self.active;
-        let stamp = self.document().unwrap().stamp.clone();
+        let n = self.locations[i].page;
+        let count = self.locations[i].pages.len();
+        let doc = self.document().unwrap();
+        let stamp = doc.stamp.clone();
+        let spec = doc.picture.as_ref().and_then(|pic| pic.page);
         let path = self.batch.as_ref().unwrap().files[i].source.path.clone();
         let work = cx.background_spawn(async move {
             let _guard = Progress::default().acquire(false)?;
             let bytes = stamp.checked(&path).map_err(|_| CHANGED)?;
-            let pixels = pixels::decode(&bytes)?.pixels.into_rgba8();
+            let pixels = if let Some(spec) = spec {
+                spec.render(
+                    &mut ocr::Document::for_redaction(&bytes, count)?,
+                    n,
+                    &Progress::default(),
+                )?
+            } else {
+                pixels::decode(&bytes)?.pixels.into_rgba8()
+            };
             Ok::<_, &'static str>(Regions::frame(pixels))
         });
         self.detail = Some(cx.spawn(async move |this, cx| {
             let frame = work.await;
             let _ = this.update(cx, |panel, cx| {
-                if panel.active != i {
+                if panel.active != i || panel.locations[i].page != n {
                     return;
                 }
                 panel.detail = None;
@@ -127,7 +145,7 @@ impl Panel {
         let Some(doc) = m
             .batch
             .as_mut()
-            .and_then(|b| b.files[m.active].review.as_mut())
+            .and_then(|b| b.files[m.active].pages[m.locations[m.active].page].as_mut())
         else {
             return;
         };
@@ -146,7 +164,7 @@ impl Panel {
         let Some(doc) = m
             .batch
             .as_mut()
-            .and_then(|b| b.files[m.active].review.as_mut())
+            .and_then(|b| b.files[m.active].pages[m.locations[m.active].page].as_mut())
         else {
             return;
         };
@@ -263,7 +281,7 @@ impl Panel {
         };
         let file = &batch.files[self.active];
         file.output.is_none()
-            && file.review.as_ref().is_some_and(|doc| {
+            && self.document().is_some_and(|doc| {
                 doc.picture.is_none()
                     || batch.preferences.enabled.contains(&true)
                     || !batch.query.trim().is_empty()
@@ -271,11 +289,18 @@ impl Panel {
     }
 
     fn findings(&self, doc: Option<&Review>, dark: bool, cx: &Context<Self>) -> Div {
-        let panel = form::stack()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .child(row().justify_between().child(small(tr("red-findings"))));
+        let panel =
+            form::stack()
+                .size_full()
+                .min_w_0()
+                .min_h_0()
+                .child(row().justify_between().child(small(tr(
+                    if self.batch.as_ref().unwrap().files[self.active].pdf {
+                        "red-page-findings"
+                    } else {
+                        "red-findings"
+                    },
+                ))));
         let Some(doc) = doc else {
             return panel.child(
                 form::loading("red-scanning").debug_selector(|| "red-findings-busy".into()),
@@ -361,7 +386,8 @@ impl Panel {
 
     fn edit_box(&mut self, edit: Edit, w: &mut Window, cx: &mut Context<Self>) -> Option<RegionId> {
         let i = self.active;
-        let doc = self.batch.as_mut()?.files[i].review.as_mut()?;
+        let n = self.locations[i].page;
+        let doc = self.batch.as_mut()?.files[i].pages[n].as_mut()?;
         let (id, part) = match edit {
             Edit::Select(key) => key,
             Edit::Set(Some(key @ (id, part)), rect) => {
@@ -416,6 +442,7 @@ impl Panel {
             })
             .collect();
         let pos = &self.locations[i];
+        let page = pos.page;
         let active = pos.active.map(|id| (id, pos.part));
         img.view(
             regions,
@@ -428,7 +455,12 @@ impl Panel {
             &self.viewport,
             move |edit, w, cx| {
                 weak.update(cx, |v, cx| {
-                    if v.active != i || v.applying || v.page != Page::Review || v.after {
+                    if v.active != i
+                        || v.applying
+                        || v.page != Page::Review
+                        || v.locations[i].page != page
+                        || v.after
+                    {
                         return None;
                     }
                     v.edit_box(edit, w, cx)
@@ -521,18 +553,31 @@ impl Panel {
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let m = &mut self.model;
         let batch = m.batch.as_mut().unwrap();
-        if let Some(doc) = &mut batch.files[m.active].review {
+        let i = m.active;
+        let n = m.locations[i].page;
+        if let Some(doc) = &mut batch.files[i].pages[n] {
             doc.reviewed = true
         }
-        let n = batch.files.len();
-        if let Some(next) = (1..n).map(|d| (d + m.active) % n).find(|&j| {
-            batch.files[j].output.is_none()
-                && (batch.files[j].review.as_ref().is_some_and(|r| !r.reviewed)
-                    || (m.task.is_some()
-                        && batch.files[j].review.is_none()
-                        && batch.files[j].error.is_none()))
-        }) {
-            self.visit(next, cx)
+        let files = &batch.files;
+        let next = (0..files.len())
+            .map(|offset| (i + offset) % files.len())
+            .find_map(|j| {
+                let f = &files[j];
+                if f.output.is_some() {
+                    return None;
+                }
+                let start = if j == i { n + 1 } else { 0 };
+                (0..f.pages.len())
+                    .map(|k| (k + start) % f.pages.len())
+                    .find(|&k| {
+                        f.pages[k]
+                            .as_ref()
+                            .map_or(m.task.is_some() && f.error.is_none(), |d| !d.reviewed)
+                    })
+                    .map(|k| (j, k))
+            });
+        if let Some((j, k)) = next {
+            self.visit_page(j, k, cx)
         }
         cx.notify();
     }
@@ -546,57 +591,51 @@ impl Panel {
         let i = self.active;
         let f = &files[i];
         let scanning = self.task.is_some();
-        let pending = files
-            .iter()
-            .any(|e| e.output.is_none() && e.error.is_none() && e.review.is_none());
+        let current = self.document();
+        let n = self.locations[i].page;
+        let pending = files.iter().any(|e| e.error.is_none() && e.pending());
         let unfinished = files.iter().filter(|e| e.output.is_none());
         let unreviewed = unfinished
             .clone()
-            .filter(|e| {
-                e.error.is_none() && e.review.is_none()
-                    || e.review.as_ref().is_some_and(|r| !r.reviewed)
-            })
+            .filter(|e| e.error.is_none() && !e.reviewed())
             .count();
-        let ready = unfinished
-            .clone()
-            .filter(|e| {
-                e.review
-                    .as_ref()
-                    .is_some_and(|d| d.reviewed && d.selected() > 0)
-            })
-            .count();
-        let selected = unfinished
-            .clone()
-            .filter_map(|e| e.review.as_ref())
-            .map(Review::selected)
-            .sum();
+        let ready = unfinished.clone().filter(|e| e.ready()).count();
+        let selected = unfinished.clone().map(|e| e.selected()).sum();
         let failed = unfinished.clone().filter(|e| e.error.is_some()).count();
         let retry = unfinished
             .clone()
-            .any(|e| e.error.is_some() && e.review.is_some());
+            .any(|e| e.error.is_some() && !e.pending());
         let state = if f.output.is_some() {
             "red-created"
         } else if f.error.is_some() {
             "red-failed"
-        } else if let Some(d) = &f.review {
-            if d.reviewed && d.selected() == 0 {
+        } else if let Some(d) = current {
+            if f.pdf && f.reviewed() && f.selected() == 0 {
+                "red-pdf-skip"
+            } else if !f.pdf && d.reviewed && d.selected() == 0 {
                 "red-skipped"
-            } else if d.reviewed {
+            } else if d.reviewed && !f.pdf {
                 "red-checked"
             } else if d.hits.is_empty() {
                 "red-empty"
             } else if d.selected() == 0 {
                 "red-unselected"
+            } else if d.reviewed {
+                "red-marked"
             } else {
                 "red-ready"
             }
-        } else if scanning {
+        } else if scanning
+            && self.progress.file.load(Relaxed) == i + 1
+            && self.progress.page.load(Relaxed) == n + 1
+        {
             "red-scanning"
         } else {
             "red-pending"
         };
         let mut nav = row()
             .flex_none()
+            .when(self.has_pdf, |r| r.child(small(tr("red-file"))))
             .child(
                 crate::ui::components::button::with_state(
                     "red-prev",
@@ -626,7 +665,7 @@ impl Panel {
                 ))
                 .truncate(),
             );
-        if compact && f.review.is_some() {
+        if compact && current.is_some() {
             nav = nav.child(action(
                 if self.compact_list {
                     "red-preview"
@@ -643,8 +682,34 @@ impl Panel {
         }
         let mut info = row()
             .flex_none()
-            .min_h(px(form::LINE_HEIGHT))
+            .min_h(px(if self.has_pdf { 26. } else { form::LINE_HEIGHT }))
+            .when(f.pdf && f.error.is_none() && f.output.is_none(), |r| {
+                let count = f.pages.len();
+                r.child(small(tr("red-page")))
+                    .child(
+                        crate::ui::components::button::with_state(
+                            "red-page-prev",
+                            "red-page-prev",
+                            ButtonStyle::Normal,
+                            (n > 0).into(),
+                        )
+                        .on_click(cx.listener(move |v, _, _, cx| v.visit_page(i, n - 1, cx))),
+                    )
+                    .child(small(isolate(&format!("{} / {}", n + 1, count))))
+                    .child(
+                        crate::ui::components::button::with_state(
+                            "red-page-next",
+                            "red-page-next",
+                            ButtonStyle::Normal,
+                            (n + 1 < count).into(),
+                        )
+                        .on_click(cx.listener(move |v, _, _, cx| v.visit_page(i, n + 1, cx))),
+                    )
+            })
             .child(small(tr(state)))
+            .when(f.pdf && current.is_some_and(|d| d.reviewed), |r| {
+                r.child(small(tr("red-page-checked")))
+            })
             .when_some(f.error.or(self.note), |r, n| {
                 r.child(label(tr(n)).truncate())
             })
@@ -653,17 +718,17 @@ impl Panel {
                     v.run(false, w, cx)
                 }))
             })
-            .when(!scanning && f.error.is_some() && f.review.is_none(), |r| {
+            .when(!scanning && f.error.is_some() && current.is_none(), |r| {
                 r.child(action("red-rescan-file", false, cx, move |v, w, cx| {
                     v.rescan = Some(i);
                     v.run(false, w, cx)
                 }))
             });
         let mut main = form::line().gap(px(12.)).min_h_0().flex_1();
-        let doc = f.review.as_ref().filter(|_| f.output.is_none());
+        let doc = current.filter(|_| f.output.is_none());
         let waiting = doc.is_none() && scanning && f.error.is_none() && f.output.is_none();
         let available = doc.is_some() || waiting;
-        if doc.is_some_and(|d| d.selected() == 0) && self.note.is_none() {
+        if !f.pdf && doc.is_some_and(|d| d.selected() == 0) && self.note.is_none() {
             info = info.child(label(tr("red-unchanged")).truncate())
         }
         if !compact || !self.compact_list {
@@ -689,7 +754,14 @@ impl Panel {
             main = main.child(if available {
                 pane.child(self.findings(doc, dark, cx))
             } else {
-                pane.child(small(tr("red-findings"))).child(hint(tr(state)))
+                pane.child(small(tr(
+                    if self.batch.as_ref().unwrap().files[self.active].pdf {
+                        "red-page-findings"
+                    } else {
+                        "red-findings"
+                    },
+                )))
+                .child(hint(tr(state)))
             })
         }
         let summary = [

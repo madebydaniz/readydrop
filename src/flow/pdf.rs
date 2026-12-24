@@ -1,4 +1,5 @@
 use super::*;
+pub(super) mod raster;
 pub(super) mod searchable;
 use lopdf::{
     Document, LoadOptions, Object, ObjectId, Stream,

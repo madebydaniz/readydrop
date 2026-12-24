@@ -273,7 +273,9 @@ fn edit_individual_ocr_boxes_and_manual_regions(cx: &mut gpui::TestAppContext) {
     w.run_until_parked();
     form::click(w, "@100%");
     panel.update(w, |p, cx| {
-        let doc = p.batch.as_mut().unwrap().files[0].review.as_mut().unwrap();
+        let doc = p.batch.as_mut().unwrap().files[0].pages[0]
+            .as_mut()
+            .unwrap();
         doc.text = "sample label".to_string();
         doc.hits.push(redact::Finding {
             category: 0,
@@ -359,7 +361,7 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
                     pages.push(preview_frame(item))
                 });
             v.batch = Some(batch);
-            v.locations.resize_with(2, Location::default);
+            v.locations.resize_with(2, FileView::default);
             v.task = Some(cx.spawn(async |_, _| std::future::pending().await));
             v.begin_review(0, w, cx);
         })
@@ -439,7 +441,7 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
         panel.update(cx, |v, cx| {
             assert!(v.task.is_some());
             assert_eq!(v.document().unwrap().selected(), 1);
-            assert!(v.batch.as_ref().unwrap().files[1].review.is_none());
+            assert!(v.batch.as_ref().unwrap().files[1].pages[0].is_none());
             v.scanned(1, pages.remove(0), cx);
             v.task = None;
             assert_eq!(v.active, 0);
@@ -497,4 +499,192 @@ fn redaction_fit_on_first_visit_does_not_need_pointer_input(cx: &mut gpui::TestA
     panel.update(w, |v, cx| v.visit(0, cx));
     w.run_until_parked();
     assert_eq!(w.debug_bounds("region-editor").unwrap().size, portrait);
+}
+#[gpui::test]
+fn redaction_pdf_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let pdf = dir.join("Studio.pdf");
+    let source = include_bytes!("../../../../tests/ocr/redaction.pdf");
+    std::fs::write(&pdf, source).unwrap();
+    let excluded = dir.join("Other.pdf");
+    std::fs::write(&excluded, b"broken").unwrap();
+    cx.update(|cx| {
+        install(cx, dir.join("flows.json"));
+        cx.set_global(crate::content::Store::new(dir));
+    });
+    for show in [Show::Current, Show::New, Show::Manager] {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|w, cx| {
+            owner.update(cx, |v, cx| {
+                v.shelf.add(&[pdf.clone(), excluded.clone()]);
+                v.shelf.items[0].selected = true;
+                v.perform(crate::ShelfAction::Redact, w, cx)
+            })
+        });
+        w.run_until_parked();
+        let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+        form::click(w, "bulk-clear");
+        panel.update(w, |p, cx| {
+            assert!(p.has_pdf && p.sources.len() == 1);
+            p.show = show;
+            if show == Show::Manager {
+                assert!(!p.ready());
+                p.folder = Some(dir.to_owned());
+            }
+            cx.notify()
+        });
+        w.run_until_parked();
+        form::click(w, "red-scan");
+        let host = panel.read_with(w, |p, _| p.host.unwrap());
+        let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+        w.run_until_parked();
+        let get_page =
+            |w: &mut gpui::VisualTestContext| panel.read_with(w, |v, _| v.locations[0].page);
+        assert_eq!(get_page(w), 0);
+        form::click(w, "red-page-next");
+        assert_eq!(get_page(w), 1);
+        let bounds = w.debug_bounds("region-editor").unwrap();
+        let at = |x, y| bounds.origin + gpui::point(px(x), px(y));
+        w.simulate_mouse_down(at(30., 40.), gpui::MouseButton::Left, Default::default());
+        w.simulate_mouse_move(at(90., 65.), gpui::MouseButton::Left, Default::default());
+        w.simulate_mouse_up(at(90., 65.), gpui::MouseButton::Left, Default::default());
+        w.run_until_parked();
+        assert_eq!(
+            panel.read_with(w, |p, _| p.document().unwrap().selected()),
+            1
+        );
+        for n in [1, 2, 3, 0] {
+            assert_eq!(get_page(w), n);
+            assert!(!panel.read_with(w, |v, _| v.batch.as_ref().unwrap().can_apply()));
+            form::click(w, "red-confirm");
+        }
+        assert!(panel.read_with(w, |v, _| v.batch.as_ref().unwrap().can_apply()));
+        form::click(w, "red-batch");
+        w.update(|_, cx| {
+            let p = panel.read(cx);
+            let f = &p.batch.as_ref().unwrap().files[0];
+            assert_eq!(f.error, None);
+            let file = &f.output.as_ref().unwrap().0;
+            assert_eq!(pdf::raster::count(&std::fs::read(file).unwrap()), Ok(4));
+            assert_eq!(std::fs::read(&pdf).unwrap(), source);
+            let shelf = &owner.read(cx).shelf;
+            assert!(shelf.items.iter().any(|i| i.path == excluded));
+            match show {
+                Show::Manager => assert_eq!(file.parent(), Some(dir)),
+                Show::Current => assert!(shelf.items.iter().any(|i| i.path == *file && i.selected)),
+                Show::New => assert!(
+                    cx.windows()
+                        .into_iter()
+                        .filter_map(|h| h.downcast::<ShelfWindow>())
+                        .filter_map(|h| h.read(cx).ok())
+                        .any(|v| v.history_id != owner.read(cx).history_id
+                            && v.shelf.items.iter().any(|i| i.path == *file && i.selected))
+                ),
+            }
+        });
+    }
+}
+
+#[gpui::test]
+fn redaction_pdf_background_page_keeps_active_view_and_decisions(cx: &mut gpui::TestAppContext) {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Studio.pdf");
+    std::fs::copy("tests/ocr/redaction.pdf", &path).unwrap();
+    let md = dir.path().join("notes.md");
+    std::fs::write(&md, "note").unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[path, md]);
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    let mut events = std::collections::VecDeque::new();
+    w.update(|w, cx| {
+        panel.update(cx, |v, cx| {
+            let batch = Batch::new(
+                v.sources.clone(),
+                Default::default(),
+                Default::default(),
+                String::new(),
+                dir.path().to_owned(),
+                job::Delivery::Results(dir.path().to_owned()),
+            );
+            batch
+                .scanner(None)
+                .run(&Progress::default(), Ok(None), |i, e| {
+                    events.push_back((i, preview_frame(e)))
+                });
+            v.batch = Some(batch);
+            v.locations.resize_with(2, FileView::default);
+            v.task = Some(cx.spawn(async |_, _| std::future::pending().await));
+            v.begin_review(0, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let host = panel.read_with(w, |p, _| p.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    let bounds = |w: &mut gpui::VisualTestContext| {
+        [
+            "red-preview-pane",
+            "red-preview-area",
+            "red-findings-pane",
+            "red-batch",
+        ]
+        .map(|id| w.debug_bounds(id).unwrap())
+    };
+    let before = bounds(w);
+    let mut deliver = |w: &mut gpui::VisualTestContext| {
+        let (i, e) = events.pop_front().unwrap();
+        panel.update(w, |v, cx| v.scanned(i, e, cx));
+        w.run_until_parked();
+    };
+    for _ in 0..3 {
+        deliver(w);
+        assert_eq!(bounds(w), before)
+    }
+    form::click(w, "match-0");
+    form::click(w, "check-match-1");
+    form::click(w, "@200%");
+    form::click(w, "red-confirm");
+    assert!(w.debug_bounds("red-preview-busy").is_some());
+    deliver(w);
+    assert!(
+        w.debug_bounds("red-preview-busy").is_none()
+            && w.debug_bounds("red-findings-busy").is_some()
+    );
+    form::click(w, "red-page-prev");
+    deliver(w);
+    assert_eq!(before, bounds(w));
+    w.simulate_resize(gpui::size(px(950.), px(670.)));
+    w.run_until_parked();
+    let resized = bounds(w);
+    form::click(w, "red-next");
+    form::click(w, "red-prev");
+    assert_eq!(bounds(w), resized);
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.active, 0);
+        assert_eq!(v.locations[0].page, 0);
+        assert_eq!(v.locations[0].active, Some(0));
+        assert_eq!(v.image.as_ref().unwrap().position.zoom, 2);
+        let doc = v.document().unwrap();
+        assert!(doc.reviewed && !doc.hits[1].selected);
+        assert!(
+            !v.batch.as_ref().unwrap().files[0].pages[1]
+                .as_ref()
+                .unwrap()
+                .reviewed
+        );
+    });
 }

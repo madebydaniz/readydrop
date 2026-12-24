@@ -80,6 +80,7 @@ async function run() {
   const p = doc.getPage(+page);
   try {
     if (p.getObjectCount() > 20000) throw new PageError(21);
+    if (output.startsWith('redact-')) return await rasterPage(p);
     const native = (output === 'layer' || documentMode) && nativeWords(p);
     let text = '';
     if (force !== '1') {

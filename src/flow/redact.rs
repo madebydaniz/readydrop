@@ -45,7 +45,33 @@ pub(super) struct Finding {
     pub selected: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct PageSpec {
+    points: [f32; 2],
+    hash: [u8; 32],
+}
+impl PageSpec {
+    fn new(frame: &ocr::Raster) -> Self {
+        Self {
+            points: frame.points,
+            hash: Sha256::digest(frame.pixels.as_raw()).into(),
+        }
+    }
+    pub fn render(
+        self,
+        pdf: &mut ocr::Document,
+        n: usize,
+        p: &Progress,
+    ) -> Result<image::RgbaImage> {
+        let frame = pdf.raster(n, false, p)?;
+        if Self::new(&frame) != self {
+            return Err(CHANGED);
+        }
+        Ok(frame.pixels)
+    }
+}
 pub(super) struct Picture {
+    pub page: Option<PageSpec>,
     pub size: [u32; 2],
     preview_bytes: usize,
     words: Vec<(Range<usize>, Rect)>,
@@ -104,14 +130,15 @@ fn transcribe(
 // Send the same fit frame to the viewer while the OCR process reads its grayscale input.
 fn image_preview(
     pixels: image::DynamicImage,
+    edge: u32,
     mut ocr: Option<ocr::Document>,
     p: &Progress,
     show: impl FnOnce(image::RgbaImage) -> Result<()>,
 ) -> Result<(usize, Option<ocr::Placement>)> {
-    let large = pixels.width().max(pixels.height()) > 1024;
+    let large = pixels.width().max(pixels.height()) > edge;
     let render = move || {
         let frame = if large {
-            pixels.thumbnail(1024, 1024).into_rgba8()
+            pixels.thumbnail(edge, edge).into_rgba8()
         } else {
             pixels.into_rgba8()
         };
@@ -136,20 +163,21 @@ fn image_preview(
 }
 
 pub(super) enum ScanEvent<F> {
-    Preview(F),
-    Complete(Result<Review>),
+    Pages(usize),
+    Preview(usize, F),
+    Complete(usize, Result<Box<Review>>),
 }
 
 impl Review {
     fn extract(
-        source: &Source,
+        path: &Path,
+        input: (Stamp, Vec<u8>),
         settings: Option<ocr::Settings>,
         models: Option<&Path>,
         p: &Progress,
         preview: impl FnOnce(image::RgbaImage, [u32; 2]) -> Result<()>,
     ) -> Result<Self> {
-        let path = &source.path;
-        let (stamp, data) = Stamp::read(path, source.reference.identity().as_ref())?;
+        let (stamp, data) = input;
         let mut text = String::new();
         let picture = if Format::sniff(&data).is_some() {
             let picture = pixels::decode(&data)?;
@@ -159,12 +187,15 @@ impl Review {
                 .transpose()?;
             p.check()?;
             let (preview_bytes, placement) =
-                image_preview(picture.pixels, prepared, p, |frame| preview(frame, size))?;
+                image_preview(picture.pixels, 1024, prepared, p, |frame| {
+                    preview(frame, size)
+                })?;
             let words = match placement {
                 Some(place) => transcribe(place, size, &mut text)?,
                 None => vec![],
             };
             Some(Picture {
+                page: None,
                 size,
                 preview_bytes,
                 words,
@@ -190,6 +221,45 @@ impl Review {
             reviewed: false,
         })
     }
+    fn pdf_page(
+        stamp: Stamp,
+        frame: ocr::Raster,
+        edge: u32,
+        settings: Option<ocr::Settings>,
+        models: Result<Option<&Path>>,
+        p: &Progress,
+        preview: impl FnOnce(image::RgbaImage, [u32; 2]) -> Result<()>,
+    ) -> Result<Self> {
+        let page = Some(PageSpec::new(&frame));
+        let size = [frame.pixels.width(), frame.pixels.height()];
+        let pixels = image::DynamicImage::ImageRgba8(frame.pixels);
+        let prepared = match settings {
+            Some(s) if frame.placement.is_none() => {
+                Some(ocr::Document::from_gray(pixels.to_luma8(), s, models?)?)
+            }
+            _ => None,
+        };
+        let (preview_bytes, ocr) =
+            image_preview(pixels, edge, prepared, p, |image| preview(image, size))?;
+        let mut text = String::new();
+        let words = match frame.placement.or(ocr) {
+            Some(place) => transcribe(place, size, &mut text)?,
+            None => vec![],
+        };
+        Ok(Self {
+            stamp,
+            text,
+            picture: Some(Picture {
+                page,
+                size,
+                preview_bytes,
+                words,
+            }),
+            hits: vec![],
+            reviewed: false,
+        })
+    }
+
     fn suggest(&mut self, category: usize, range: Range<usize>) -> Result<()> {
         if self.hits.len() >= MAX_FINDINGS {
             return Err(LIMIT);
@@ -253,6 +323,7 @@ impl Review {
         if self.hits.len() >= MAX_FINDINGS {
             return Err(LIMIT);
         }
+        self.reviewed = false;
         self.hits.push(Finding {
             category: MANUAL,
             range: 0..0,
@@ -284,7 +355,8 @@ pub(crate) fn markdown_file(path: &Path) -> bool {
 
 pub(super) struct Entry {
     pub source: Source,
-    pub review: Option<Review>,
+    pub pages: Vec<Option<Review>>,
+    pub pdf: bool,
     pub error: Option<&'static str>,
     pub output: Option<(PathBuf, u64)>,
 }
@@ -302,6 +374,11 @@ impl Review {
     fn memory(&self) -> usize {
         self.text.len()
             + self
+                .hits
+                .iter()
+                .map(|h| std::mem::size_of::<Finding>() + h.boxes.len() * 16)
+                .sum::<usize>()
+            + self
                 .picture
                 .as_ref()
                 .map_or(0, |pic| pic.preview_bytes + pic.words.len() * 32)
@@ -309,23 +386,50 @@ impl Review {
 }
 
 impl Entry {
-    pub fn scanned(&mut self, result: Result<Review>) {
+    pub fn pending(&self) -> bool {
+        self.pages.iter().any(Option::is_none)
+    }
+    pub fn reviewed(&self) -> bool {
+        self.pages
+            .iter()
+            .all(|d| d.as_ref().is_some_and(|r| r.reviewed))
+    }
+    pub fn selected(&self) -> usize {
+        self.pages.iter().flatten().map(Review::selected).sum()
+    }
+    pub fn ready(&self) -> bool {
+        self.output.is_none() && self.reviewed() && self.selected() > 0
+    }
+    pub fn set_count(&mut self, count: usize) {
+        self.pdf = true;
+        self.pages.resize_with(count, || None);
+    }
+    fn invalidate(&mut self, error: &'static str) {
+        self.error = Some(error);
+        self.pages = vec![None];
+        self.pdf = false;
+    }
+    pub fn scanned(&mut self, n: usize, result: Result<Box<Review>>) {
         match result {
             Ok(doc) => {
-                self.review = Some(doc);
+                self.pages[n] = Some(*doc);
                 self.error = None;
             }
-            Err(err) => {
-                self.error = Some(err);
-                self.review = None;
-            }
+            Err(err) => self.invalidate(err),
         }
     }
 }
 
+struct Pending {
+    id: usize,
+    source: Source,
+    next: usize,
+    stamp: Option<Stamp>,
+}
+
 // Snapshot only pending inputs. Completed reviews stay with the editor during scanning.
 pub(super) struct Scan {
-    pending: Vec<(usize, Source)>,
+    pending: Vec<Pending>,
     enabled: Flags,
     settings: ocr::Settings,
     query: String,
@@ -341,45 +445,100 @@ impl Scan {
         mut ready: impl FnMut(usize, ScanEvent<(image::RgbaImage, [u32; 2])>),
     ) {
         let read = self.enabled.contains(&true) || !self.query.trim().is_empty();
-        for (n, (i, source)) in self.pending.into_iter().enumerate() {
+        let settings = read.then_some(self.settings);
+        for (
+            n,
+            Pending {
+                id: i,
+                source,
+                next,
+                stamp: previous,
+            },
+        ) in self.pending.into_iter().enumerate()
+        {
             if p.check().is_err() {
                 break;
             }
             p.file.store(i + 1, Relaxed);
-            let result = (|| {
-                let md = markdown_file(&source.path);
-                let _lock = p.acquire(read && !md)?;
-                let mut doc = Review::extract(
-                    &source,
-                    read.then_some(self.settings),
-                    if read && !md { models? } else { None },
-                    p,
-                    |image, size| {
+            p.page.store(0, Relaxed);
+            p.pages.store(0, Relaxed);
+            let mut page = next;
+            let result = (|| -> Result<()> {
+                let path = &source.path;
+                let md = markdown_file(path);
+                let (stamp, data) = {
+                    let _lock = p.acquire(read && !md)?;
+                    Stamp::read(path, source.reference.identity().as_ref())
+                        .map_err(|e| if previous.is_some() { CHANGED } else { e })?
+                };
+                if previous.is_some_and(|s| s != stamp) {
+                    return Err(CHANGED);
+                }
+                let pdf = is_pdf(&data);
+                let mut input = Some(data);
+                let mut document = if pdf {
+                    let _lock = p.acquire(true)?;
+                    let bytes = input.take().unwrap();
+                    let count = pdf::raster::count(&bytes)?;
+                    ready(i, ScanEvent::Pages(count));
+                    Some(ocr::Document::for_redaction(&bytes, count)?)
+                } else {
+                    None
+                };
+                let count = document.as_ref().map_or(1, |d| d.count);
+                p.pages.store(count, Relaxed);
+                // Reserve part of the batch budget for text and subsequent files.
+                if count <= next {
+                    return Err(CHANGED);
+                }
+                let edge = ((self.budget / (count - next) / 8) as f64)
+                    .sqrt()
+                    .min(1024.) as u32;
+                while page < count {
+                    let _lock = p.acquire(pdf || read && !md)?;
+                    p.page.store(page + 1, Relaxed);
+                    let preview = |image: image::RgbaImage, size| {
                         if image.len() > self.budget {
                             return Err(LIMIT);
                         }
-                        ready(i, ScanEvent::Preview((image, size)));
+                        ready(i, ScanEvent::Preview(page, (image, size)));
                         Ok(())
-                    },
-                )?;
-                let used = doc.memory();
-                if used > self.budget {
-                    return Err(LIMIT);
+                    };
+                    let mut doc = if let Some(pdf) = &mut document {
+                        if edge < 64 {
+                            return Err(LIMIT);
+                        }
+                        let frame = pdf.raster(page, read && !self.settings.force, p)?;
+                        Review::pdf_page(stamp.clone(), frame, edge, settings, models, p, preview)?
+                    } else {
+                        Review::extract(
+                            path,
+                            (stamp.clone(), input.take().ok_or(INVALID)?),
+                            settings,
+                            if read && !md { models? } else { None },
+                            p,
+                            preview,
+                        )?
+                    };
+                    for (id, r) in detect::find(&doc.text, self.enabled, p)? {
+                        doc.suggest(id, r)?
+                    }
+                    doc.search(&self.query)?;
+                    doc.hits.sort_by_key(|h| h.category);
+                    self.budget = self.budget.checked_sub(doc.memory()).ok_or(LIMIT)?;
+                    p.check()?;
+                    ready(i, ScanEvent::Complete(page, Ok(Box::new(doc))));
+                    page += 1;
                 }
-                for (id, r) in detect::find(&doc.text, self.enabled, p)? {
-                    doc.suggest(id, r)?
-                }
-                doc.search(&self.query)?;
-                doc.hits.sort_by_key(|h| h.category);
-                p.check()?;
-                self.budget -= used;
-                Ok(doc)
+                Ok(())
             })();
-            if p.check().is_err() {
+            if result.is_err() && p.check().is_err() {
                 break;
             }
+            if let Err(e) = result {
+                ready(i, ScanEvent::Complete(page, Err(e)))
+            }
             p.done.store(self.completed + n + 1, Relaxed);
-            ready(i, ScanEvent::Complete(result));
         }
     }
 }
@@ -398,7 +557,8 @@ impl Batch {
                 .into_iter()
                 .map(|source| Entry {
                     source,
-                    review: None,
+                    pages: vec![None],
+                    pdf: false,
                     error: None,
                     output: None,
                 })
@@ -416,16 +576,19 @@ impl Batch {
             .iter()
             .enumerate()
             .filter(|(i, e)| {
-                e.output.is_none()
-                    && e.review.is_none()
-                    && only.map_or(e.error.is_none(), |n| n == *i)
+                e.output.is_none() && e.pending() && only.map_or(e.error.is_none(), |n| n == *i)
             })
-            .map(|(i, e)| (i, e.source.clone()))
+            .map(|(i, e)| Pending {
+                id: i,
+                source: e.source.clone(),
+                next: e.pages.iter().position(Option::is_none).unwrap(),
+                stamp: e.pages[0].as_ref().map(|d| d.stamp.clone()),
+            })
             .collect();
         let used = self
             .files
             .iter()
-            .filter_map(|e| e.review.as_ref())
+            .flat_map(|e| e.pages.iter().flatten())
             .map(Review::memory)
             .sum();
         Scan {
@@ -439,13 +602,11 @@ impl Batch {
     }
     pub fn can_apply(&self) -> bool {
         self.preferences.valid()
-            && self.files.iter().all(|e| {
-                e.output.is_some() || e.review.as_ref().map_or(e.error.is_some(), |d| d.reviewed)
-            })
             && self
                 .files
                 .iter()
-                .any(|e| e.output.is_none() && e.review.as_ref().is_some_and(|r| r.selected() > 0))
+                .all(|e| e.output.is_some() || e.reviewed() || (e.error.is_some() && e.pending()))
+            && self.files.iter().any(Entry::ready)
     }
     pub fn apply(&mut self, p: &Progress) {
         if !self.can_apply() {
@@ -456,13 +617,9 @@ impl Batch {
                 break;
             }
             p.file.store(i + 1, Relaxed);
-            if let Some(doc) = &e.review
-                && e.output.is_none()
-                && doc.selected() > 0
-            {
+            if e.ready() {
                 match output::save(
-                    &e.source.path,
-                    doc,
+                    e,
                     &self.preferences.marker,
                     &self.destination,
                     &self.results,
@@ -472,12 +629,8 @@ impl Batch {
                         e.output = Some(file);
                         e.error = None
                     }
-                    Err(err) => {
-                        e.error = Some(err);
-                        if err == CHANGED {
-                            e.review = None
-                        }
-                    }
+                    Err(CHANGED) => e.invalidate(CHANGED),
+                    Err(err) => e.error = Some(err),
                 }
             }
             p.done.store(i + 1, Relaxed);

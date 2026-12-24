@@ -107,10 +107,19 @@ impl Source {
 }
 
 impl Item {
+    pub(crate) fn redaction_pdf(&self) -> bool {
+        self.media.and_then(|m| m.kind) == Some(crate::flow::MediaKind::Pdf)
+            || self
+                .path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
+    }
+
     pub(crate) fn redactable(&self) -> bool {
         !self.directory
             && !self.content.textual()
             && (crate::flow::redact::markdown_file(&self.path)
+                || self.redaction_pdf()
                 || self.media.and_then(|m| m.kind) == Some(crate::flow::MediaKind::Image)
                 || (self.media.is_none()
                     && self

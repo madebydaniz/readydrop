@@ -6,10 +6,10 @@ impl Batch {
         self.resume(p, models, None)
     }
     fn resume(&mut self, p: &Progress, models: Result<Option<&Path>>, only: Option<usize>) {
-        self.scanner(only).run(p, models, |i, result| {
-            if let ScanEvent::Complete(file) = result {
-                self.files[i].scanned(file)
-            }
+        self.scanner(only).run(p, models, |i, result| match result {
+            ScanEvent::Pages(count) => self.files[i].set_count(count),
+            ScanEvent::Complete(n, file) => self.files[i].scanned(n, file),
+            _ => (),
         })
     }
 }
@@ -105,7 +105,7 @@ fn markdown_source_review_output_and_exact_search() {
     let p = Progress::default();
     b.scan(&p, Ok(None));
     assert!(!b.can_apply());
-    let doc = b.files[0].review.as_mut().unwrap();
+    let doc = b.files[0].pages[0].as_mut().unwrap();
     assert_eq!(doc.selected(), 7);
     assert_eq!(doc.search("می‌روم ۱۲").unwrap(), 2);
     doc.reviewed = true;
@@ -145,7 +145,7 @@ fn transparent_image_and_ocr_coordinate_mapping() {
     let mut b = batch(root.path(), &["alpha.png"], [false; 7]);
     let p = Progress::default();
     b.scan(&p, Ok(None));
-    let doc = b.files[0].review.as_mut().unwrap();
+    let doc = b.files[0].pages[0].as_mut().unwrap();
     doc.manual([20, 5, 50, 45]).unwrap();
     doc.reviewed = true;
     b.apply(&p);
@@ -202,7 +202,7 @@ fn oriented_jpeg_removes_private_chunks_and_keeps_source() {
     let mut b = batch(root.path(), &["rotated.jpg"], [false; 7]);
     let p = Progress::default();
     b.scan(&p, Ok(None));
-    let doc = b.files[0].review.as_mut().unwrap();
+    let doc = b.files[0].pages[0].as_mut().unwrap();
     assert_eq!(doc.picture.as_ref().unwrap().size, [40, 60]);
     doc.manual([0, 40, 40, 60]).unwrap();
     doc.reviewed = true;
@@ -230,7 +230,7 @@ fn cancel_change_partial_publication_rescan_and_retry() {
     let p = Progress::default();
     b.scan(&p, Ok(None));
     for e in &mut b.files {
-        e.review.as_mut().unwrap().reviewed = true
+        e.pages[0].as_mut().unwrap().reviewed = true
     }
     p.cancel.store(true, Relaxed);
     b.apply(&p);
@@ -242,16 +242,16 @@ fn cancel_change_partial_publication_rescan_and_retry() {
     b.apply(&p);
     let first = b.files[0].output.clone().unwrap();
     assert_eq!(b.files[1].error, Some(CHANGED));
-    assert!(b.files[1].review.is_none());
+    assert!(b.files[1].pages[0].is_none());
     assert_eq!(
         fs::read_to_string(b.results.join("one - Redacted.md")).unwrap(),
         "prior"
     );
     b.scan(&p, Ok(None));
-    assert!(b.files[1].review.is_none());
+    assert!(b.files[1].pages[0].is_none());
     b.resume(&p, Ok(None), Some(1));
     assert!(!b.can_apply());
-    b.files[1].review.as_mut().unwrap().reviewed = true;
+    b.files[1].pages[0].as_mut().unwrap().reviewed = true;
     b.apply(&p);
     b.apply(&p);
     assert!(b.files[1].output.is_some());
@@ -271,7 +271,7 @@ fn local_ocr_real_image_to_review_to_png() {
     let p = Progress::default();
     b.scan(&p, Ok(None));
     assert_eq!(b.files[0].error, None);
-    let doc = b.files[0].review.as_mut().unwrap();
+    let doc = b.files[0].pages[0].as_mut().unwrap();
     let rect = doc
         .hits
         .iter()
@@ -300,7 +300,7 @@ fn webp_manual_only_folder_failure_then_retry() {
     batch.destination = Delivery::Folder(folder.clone());
     let p = Progress::default();
     batch.scan(&p, Err("ocr-language-missing"));
-    let doc = batch.files[0].review.as_mut().unwrap();
+    let doc = batch.files[0].pages[0].as_mut().unwrap();
     assert!(doc.hits.is_empty());
     doc.manual([0, 0, 1, 1]).unwrap();
     doc.reviewed = true;
@@ -343,27 +343,246 @@ fn cancelled_scan_keeps_decisions_and_only_scans_pending_inputs() {
     let p = Progress::default();
     b.scanner(None).run(&p, Ok(None), |i, item| {
         assert_eq!(i, 0);
-        let ScanEvent::Complete(item) = item else {
+        let ScanEvent::Complete(0, item) = item else {
             panic!("unexpected preview for text")
         };
         let mut first = item.unwrap();
         first.reviewed = true;
-        b.files[i].scanned(Ok(first));
+        b.files[i].scanned(0, Ok(first));
         assert!(!b.can_apply(), "remaining inputs still need a scan");
-        b.files[i].review.as_mut().unwrap().hits[0].selected = false;
+        b.files[i].pages[0].as_mut().unwrap().hits[0].selected = false;
         p.cancel.store(true, Relaxed);
     });
     assert_eq!(p.done.load(Relaxed), 1);
     b.scan(&p, Ok(None));
-    assert!(b.files[1].review.is_none());
+    assert!(b.files[1].pages[0].is_none());
     p.cancel.store(false, Relaxed);
     b.scan(&p, Ok(None));
-    assert_eq!(b.files[1].review.as_ref().unwrap().selected(), 1);
+    assert_eq!(b.files[1].pages[0].as_ref().unwrap().selected(), 1);
     assert!(b.files[2].error.is_some());
     fs::write(&b.files[2].source.path, "new").unwrap();
     b.resume(&p, Ok(None), Some(2));
-    assert!(b.files[2].review.is_some());
-    let first = b.files[0].review.as_ref().unwrap();
+    assert!(b.files[2].pages[0].is_some());
+    let first = b.files[0].pages[0].as_ref().unwrap();
     assert!(first.reviewed);
     assert_eq!(first.selected(), 0);
+}
+const PDF: &[u8] = include_bytes!("../../../tests/ocr/redaction.pdf");
+
+#[test]
+fn pdf_rejects_unsafe_structures_before_review() {
+    use lopdf::{Document, Object, dictionary};
+    assert_eq!(pdf::raster::count(PDF), Ok(4));
+    assert_eq!(pdf::raster::count(b"%PDF-corrupt"), Err(INVALID));
+    for (name, error) in [("locked", "flow-locked"), ("form", "flow-form")] {
+        assert_eq!(
+            pdf::raster::count(&fs::read(format!("tests/ocr/{name}.pdf")).unwrap()),
+            Err(error)
+        );
+    }
+    for (key, value, reason) in [
+        (
+            "Annots",
+            Object::Array(vec![dictionary! {"Type"=>"Annot","Subtype"=>"Text"}.into()]),
+            "red-pdf-annotation",
+        ),
+        ("UserUnit", Object::Integer(3), "red-pdf-scale"),
+        ("Type", Object::Name(b"Sig".to_vec()), "red-pdf-signed"),
+    ] {
+        let mut d = Document::load_mem(PDF).unwrap();
+        let id = d.page_iter().next().unwrap();
+        if key == "Type" {
+            d.add_object(dictionary! {"Type"=>value});
+        } else {
+            d.get_dictionary_mut(id).unwrap().set(key, value);
+        }
+        let mut bytes = vec![];
+        d.save_to(&mut bytes).unwrap();
+        assert_eq!(pdf::raster::count(&bytes), Err(reason));
+    }
+}
+
+#[test]
+fn pdf_review_resume_and_rebuild_visible_pages() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("Studio.pdf");
+    fs::write(&path, PDF).unwrap();
+    let mut b = batch(
+        root.path(),
+        &["Studio.pdf"],
+        [true, false, false, false, false, false, false],
+    );
+    let p = Progress::default();
+    b.scanner(None)
+        .run(&p, Err("ocr-language-missing"), |i, event| match event {
+            ScanEvent::Pages(count) => {
+                assert_eq!(count, 4);
+                b.files[i].set_count(count)
+            }
+            ScanEvent::Complete(n, result) => {
+                assert_eq!(n, 0);
+                let mut d = result.unwrap();
+                assert_eq!(d.hits.len(), 2);
+                d.hits[1].selected = false;
+                d.reviewed = true;
+                b.files[i].scanned(n, Ok(d));
+                p.cancel.store(true, Relaxed);
+            }
+            _ => (),
+        });
+    assert!(!b.can_apply());
+    assert_eq!(b.scanner(None).pending[0].next, 1);
+    p.cancel.store(false, Relaxed);
+    b.scan(&p, Ok(None));
+    let f = &b.files[0];
+    assert_eq!(f.error, None);
+    assert!(f.pages[0].as_ref().unwrap().reviewed);
+    assert_eq!(f.pages[0].as_ref().unwrap().selected(), 1);
+    let mut boxes = vec![];
+    for (n, item) in b.files[0].pages.iter_mut().enumerate() {
+        let d = item.as_mut().unwrap();
+        let picture = d.picture.as_ref().unwrap();
+        assert_eq!(
+            picture.size,
+            [[1150, 850], [1300, 940], [775, 1075], [1150, 850]][n]
+        );
+        if n < 3 {
+            assert_eq!(d.selected(), 1, "page {}", n + 1)
+        } else {
+            for hit in &mut d.hits {
+                hit.selected = false
+            }
+        }
+        boxes.push(
+            d.hits
+                .iter()
+                .filter(|h| h.selected)
+                .flat_map(|h| h.boxes.iter().copied())
+                .collect::<Vec<_>>(),
+        );
+        if n != 3 {
+            d.reviewed = true
+        }
+    }
+    b.apply(&p);
+    assert!(b.files[0].output.is_none());
+    b.files[0].pages[3].as_mut().unwrap().reviewed = true;
+    b.apply(&p);
+    assert_eq!(b.files[0].error, None);
+    let (out, _) = b.files[0].output.as_ref().unwrap();
+    assert_eq!(pdf::raster::count(&fs::read(out).unwrap()), Ok(4));
+    assert_eq!(fs::read(&path).unwrap(), PDF);
+    assert_eq!(fs::read_dir(&b.results).unwrap().count(), 1);
+    evidence(&path, out);
+    if let Some(dir) = std::env::var_os("RD_REVIEW") {
+        fs::write(
+            Path::new(&dir).join("boxes.json"),
+            serde_json::to_vec(&boxes).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn pdf_changed_source_invalidates_all_pages_and_retry_skips_successes() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let names = ["one.pdf", "two.pdf"];
+    for name in names {
+        fs::write(root.path().join(name), PDF).unwrap()
+    }
+    let mut b = batch(root.path(), &names, [false; 7]);
+    let dir = root.path().join("out");
+    fs::create_dir(&dir).unwrap();
+    b.destination = Delivery::Folder(dir.clone());
+    let p = Progress::default();
+    b.scan(&p, Ok(None));
+    let approve = |e: &mut Entry| {
+        assert_eq!(e.error, None);
+        e.pages[1]
+            .as_mut()
+            .unwrap()
+            .manual([20, 20, 90, 90])
+            .unwrap();
+        for d in e.pages.iter_mut().flatten() {
+            d.reviewed = true
+        }
+    };
+    for e in &mut b.files {
+        approve(e)
+    }
+    fs::write(root.path().join(names[1]), [PDF, b"\n%changed"].concat()).unwrap();
+    b.apply(&p);
+    let first = b.files[0].output.clone().unwrap();
+    assert_eq!(b.files[1].error, Some(CHANGED));
+    assert!(b.files[1].pages.iter().all(Option::is_none));
+    b.resume(&p, Ok(None), Some(1));
+    approve(&mut b.files[1]);
+    b.apply(&p);
+    assert_eq!(b.files[0].output, Some(first));
+    assert!(b.files[1].output.is_some());
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+}
+#[test]
+fn pdf_invalid_mapping_uses_ocr_and_no_selection_produces_no_copy() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("Repair.pdf");
+    fs::copy("tests/ocr/searchable/partial-map.pdf", &path).unwrap();
+    let mut b = batch(root.path(), &["Repair.pdf"], [true; 7]);
+    let p = Progress::default();
+    b.scan(&p, Err("ocr-language-missing"));
+    assert_eq!(b.files[0].error, Some("ocr-language-missing"));
+    b.resume(&p, Ok(None), Some(0));
+    let f = &mut b.files[0];
+    assert_eq!(f.error, None);
+    let doc = f.pages[0].as_mut().unwrap();
+    assert!(doc.text.contains("ReadyDrop"));
+    assert!(!doc.text.contains('\u{fffd}'));
+    doc.reviewed = true;
+    assert!(!b.can_apply());
+    b.apply(&p);
+    assert!(!b.results.exists());
+}
+
+#[test]
+fn pdf_cancel_during_export_never_publishes_a_prefix() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("Sample.pdf"), PDF).unwrap();
+    let mut b = batch(root.path(), &["Sample.pdf"], [false; 7]);
+    let p = Progress::default();
+    b.scan(&p, Ok(None));
+    let f = &mut b.files[0];
+    f.pages[0]
+        .as_mut()
+        .unwrap()
+        .manual([30, 40, 160, 80])
+        .unwrap();
+    for doc in f.pages.iter_mut().flatten() {
+        doc.reviewed = true
+    }
+    let p = Progress::default();
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| b.apply(&p));
+        while !worker.is_finished() && p.page.load(Relaxed) < 2 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        p.cancel.store(true, Relaxed);
+    });
+    assert_eq!(b.files[0].error, Some(job::STOP));
+    assert!(b.files[0].output.is_none() && b.files[0].reviewed());
+    assert_eq!(fs::read_dir(&b.results).unwrap().count(), 0);
+    b.apply(&Progress::default());
+    let path = &b.files[0].output.as_ref().unwrap().0;
+    assert_eq!(pdf::raster::count(&fs::read(path).unwrap()), Ok(4));
 }

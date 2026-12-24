@@ -7,21 +7,22 @@ function nativeWords(page) {
   const count = m._FPDFText_CountChars(text);
   if (count < 0 || count > 100000) throw new PageError(21);
   const words = [];
-  let word;
+  let word, row = 0;
   for (let i = 0; i < count; i++) {
     const code = m._FPDFText_GetUnicode(text, i);
     const ch = code > 0x10ffff ? '\uFFFD' : String.fromCodePoint(code);
     const broken = invalidUnicode.test(ch) || m._FPDFText_HasUnicodeMapError(text, i) !== 0;
     if (!broken && /\s/u.test(ch)) {
+      if (ch === '\n' || ch === '\r') row++;
       word = undefined;
       continue;
     }
     if (!word) {
-      word = {start: i, end: i, broken: false};
+      word = {row, start: i, end: i, broken: false};
       words.push(word);
     }
     word.end++;
-    if (documentMode) word.str = (word.str || "") + ch;
+    if (documentMode || output === 'redact-native') word.str = (word.str || "") + ch;
     word.broken ||= broken;
   }
   return {text, words, repair: words.some(word => word.broken)};
@@ -66,7 +67,7 @@ function geometry(page, width, height, native) {
         const left = Math.max(0, Math.min(x0, x1)), right = Math.min(width, Math.max(x0, x1));
         const top = Math.max(0, Math.min(y0, y1)), bottom = Math.min(height, Math.max(y0, y1));
         if (right <= left || bottom <= top) {
-          if (word.broken) throw new PageError(24);
+          if (word.broken || output === 'redact-native') throw new PageError(24);
           continue;
         }
         x = Math.min(x, left); y = Math.min(y, top);

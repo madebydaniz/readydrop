@@ -40,7 +40,32 @@ enum Page {
 }
 
 type Panel = TextForm<Model, Field>;
+struct FileView {
+    page: usize,
+    pages: Vec<Location>,
+}
+impl Default for FileView {
+    fn default() -> Self {
+        Self {
+            page: 0,
+            pages: vec![Location::default()],
+        }
+    }
+}
+impl std::ops::Deref for FileView {
+    type Target = Location;
+    fn deref(&self) -> &Location {
+        &self.pages[self.page]
+    }
+}
+impl std::ops::DerefMut for FileView {
+    fn deref_mut(&mut self) -> &mut Location {
+        &mut self.pages[self.page]
+    }
+}
+
 struct Model {
+    has_pdf: bool,
     sources: Vec<Source>,
     shelf: Defaults,
     overrides: Option<redact::Flags>,
@@ -62,7 +87,7 @@ struct Model {
     owner: gpui::WindowHandle<ShelfWindow>,
     host: Option<gpui::WindowHandle<Hosted>>,
     _close: Option<gpui::Subscription>,
-    locations: Vec<Location>,
+    locations: Vec<FileView>,
     compact_list: bool,
     search_hidden: bool,
     opening: bool,
@@ -77,12 +102,16 @@ impl Drop for Model {
 }
 pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>) {
     let selected = view.shelf.has_selection();
+    let mut has_pdf = false;
     let sources: Vec<_> = view
         .shelf
         .items
         .iter()
         .filter(|i| (!selected || i.selected) && i.redactable())
-        .map(|i| i.source())
+        .map(|i| {
+            has_pdf |= i.redaction_pdf();
+            i.source()
+        })
         .collect();
     if sources.is_empty() {
         return;
@@ -94,6 +123,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
     ShelfWindow::inline(w, cx, Panel::size, move |w, cx| {
         let panel = Panel::new(
             Model {
+                has_pdf,
                 sources,
                 shelf,
                 overrides: None,
@@ -165,14 +195,17 @@ impl Fields<Field> for Panel {
 
 fn preview_frame(event: ScanEvent<(image::RgbaImage, [u32; 2])>) -> ScanEvent<RegionPreview> {
     match event {
-        ScanEvent::Preview((image, size)) => ScanEvent::Preview(RegionPreview::new(image, size)),
-        ScanEvent::Complete(result) => ScanEvent::Complete(result),
+        ScanEvent::Pages(count) => ScanEvent::Pages(count),
+        ScanEvent::Preview(n, (image, size)) => {
+            ScanEvent::Preview(n, RegionPreview::new(image, size))
+        }
+        ScanEvent::Complete(n, result) => ScanEvent::Complete(n, result),
     }
 }
 
 impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
-        gpui::size(px(408.), px(526.))
+        gpui::size(px(408.), px(if self.has_pdf { 604. } else { 526. }))
     }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.task.is_some() {
@@ -292,7 +325,7 @@ impl Panel {
                         Some(present::Publication {
                             source: Some((
                                 e.source.path.clone(),
-                                e.review.as_ref()?.stamp.identity.clone(),
+                                e.pages[0].as_ref()?.stamp.identity.clone(),
                             )),
                             path: path.clone(),
                             bytes: *bytes,
@@ -312,7 +345,7 @@ impl Panel {
                 let pending = batch
                     .files
                     .iter()
-                    .any(|e| e.output.is_none() && (e.error.is_some() || e.review.is_none()));
+                    .any(|e| e.output.is_none() && (e.error.is_some() || e.pending()));
                 v.page = if !cancelled && !pending {
                     Page::Done
                 } else {
@@ -321,11 +354,13 @@ impl Panel {
                 let active = batch
                     .files
                     .iter()
-                    .position(|f| {
-                        f.output.is_none()
-                            && (f.error.is_some() || f.review.as_ref().is_some_and(|d| !d.reviewed))
-                    })
+                    .position(|f| f.output.is_none() && (f.error.is_some() || !f.reviewed()))
                     .unwrap_or(v.active);
+                for (view, e) in v.locations.iter_mut().zip(&batch.files) {
+                    if e.error == Some(CHANGED) {
+                        *view = FileView::default()
+                    }
+                }
                 v.batch = Some(batch);
                 if v.page == Page::Review {
                     v.load(active, cx);
@@ -362,7 +397,7 @@ impl Panel {
         let progress = Arc::new(Progress::default());
         self.progress = progress.clone();
         self.note = None;
-        self.locations.resize_with(count, Location::default);
+        self.locations.resize_with(count, FileView::default);
         // Scanned data moves into the editor once. The scan budget covers queued frames too.
         let (send, receive) = async_channel::unbounded();
         let work = cx.background_spawn(async move {
@@ -394,8 +429,10 @@ impl Panel {
                     let model = &mut v.model;
                     if let Some(batch) = &model.batch {
                         for (place, e) in model.locations.iter_mut().zip(&batch.files) {
-                            if e.review.is_none() {
-                                place.frame = None
+                            for (location, page) in place.pages.iter_mut().zip(&e.pages) {
+                                if page.is_none() {
+                                    location.frame = None
+                                }
                             }
                         }
                     }
@@ -419,30 +456,35 @@ impl Panel {
     }
 
     fn scanned(&mut self, i: usize, item: ScanEvent<RegionPreview>, cx: &mut Context<Self>) {
-        let Some(batch) = self.batch.as_mut() else {
+        let m = &mut self.model;
+        let Some(batch) = m.batch.as_mut() else {
             return;
         };
+        let file = &mut batch.files[i];
+        let view = &mut m.locations[i];
         match item {
-            ScanEvent::Preview(frame) => {
-                self.locations[i] = Location {
-                    frame: Some(frame),
-                    ..Default::default()
-                };
-                if self.active == i {
-                    cx.notify()
-                }
-                return;
+            ScanEvent::Pages(count) => {
+                m.has_pdf = true;
+                file.set_count(count);
+                view.pages.resize_with(count, Location::default);
+                view.page = view.page.min(count - 1);
             }
-            ScanEvent::Complete(result) => {
-                let reset = !result.as_ref().is_ok_and(|r| r.picture.is_some());
-                batch.files[i].scanned(result);
-                if reset {
-                    self.locations[i] = Location::default();
+            ScanEvent::Preview(n, frame) => {
+                view.pages[n].frame = Some(frame);
+                if m.active != i || view.page != n {
+                    return;
                 }
             }
-        }
-        if self.active == i {
-            self.load(i, cx);
+            ScanEvent::Complete(n, result) => {
+                let failed = result.is_err();
+                file.scanned(n, result);
+                if failed {
+                    *view = FileView::default();
+                }
+                if m.active == i && (failed || view.page == n) {
+                    self.load(i, cx)
+                }
+            }
         }
         cx.notify()
     }
@@ -455,7 +497,7 @@ impl Panel {
     }
 
     fn document(&self) -> Option<&Review> {
-        self.batch.as_ref()?.files[self.active].review.as_ref()
+        self.batch.as_ref()?.files[self.active].pages[self.locations[self.active].page].as_ref()
     }
     fn setup(&self, cx: &Context<Self>) -> Div {
         let prefs = &cx.global::<Store>().library.privacy;
@@ -466,6 +508,7 @@ impl Panel {
             });
         form::stack()
             .child(hint(tr("red-review-note")))
+            .when(self.has_pdf, |s| s.child(hint(tr("red-pdf-policy"))))
             .child(form::checklist(
                 "red-bulk",
                 CATEGORIES,
@@ -522,15 +565,17 @@ impl Panel {
                     .truncate(),
                 )
                 .child(small(tr(status)));
-            if let Some(review) = &file.review {
+            if let Some(review) = &file.pages[0] {
                 for (id, key) in CATEGORIES
                     .into_iter()
                     .chain(["red-custom", "red-manual"])
                     .enumerate()
                 {
-                    let count = review
-                        .hits
+                    let count = file
+                        .pages
                         .iter()
+                        .flatten()
+                        .flat_map(|d| &d.hits)
                         .filter(|h| h.category == id && h.selected)
                         .count();
                     if count > 0 {
@@ -540,10 +585,16 @@ impl Panel {
                 info = info
                     .child(small(format!(
                         "{} / {}",
-                        review.selected(),
-                        review.hits.len()
+                        file.selected(),
+                        file.pages
+                            .iter()
+                            .flatten()
+                            .map(|d| d.hits.len())
+                            .sum::<usize>()
                     )))
-                    .child(hint(tr(if review.picture.is_some() {
+                    .child(hint(tr(if file.pdf {
+                        "red-pdf-policy"
+                    } else if review.picture.is_some() {
                         "red-policy"
                     } else {
                         "red-assets"
@@ -604,6 +655,14 @@ impl Render for Panel {
                     self.progress.done.load(Relaxed),
                     self.sources.len()
                 )))
+                .when(self.has_pdf, |r| {
+                    r.child(small(format!(
+                        "{} {} / {}",
+                        tr("red-page"),
+                        self.progress.page.load(Relaxed),
+                        self.progress.pages.load(Relaxed)
+                    )))
+                })
                 .child(action("flow-cancel", false, cx, Self::back))
                 .into_any_element();
         }

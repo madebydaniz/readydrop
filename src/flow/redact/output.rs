@@ -50,9 +50,32 @@ fn staged(dir: &Path, results: &Path) -> std::io::Result<(NamedTempFile, NamedTe
     Ok((tmp, note))
 }
 
+fn mask(pixels: &mut image::RgbaImage, doc: &Review, p: &Progress) -> Result<()> {
+    let [w, h] = doc.picture.as_ref().ok_or(INVALID)?.size;
+    if pixels.dimensions() != (w, h) {
+        return Err(CHANGED);
+    }
+    for &[x, y, right, bottom] in doc
+        .hits
+        .iter()
+        .filter(|h| h.selected)
+        .flat_map(|h| &h.boxes)
+    {
+        if x >= right || y >= bottom || right > w || bottom > h {
+            return Err(INVALID);
+        }
+        for row in y..bottom {
+            p.check()?;
+            for col in x..right {
+                pixels.put_pixel(col, row, image::Rgba([0, 0, 0, 255]))
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn save(
-    path: &Path,
-    doc: &Review,
+    file: &Entry,
     marker: &str,
     destination: &Delivery,
     results: &Path,
@@ -61,31 +84,36 @@ pub(super) fn save(
     if !matches!(destination, Delivery::Results(_) | Delivery::Folder(_)) {
         return Err(INVALID);
     }
+    if !file.ready() {
+        return Err(INVALID);
+    }
+    let path = &file.source.path;
+    let doc = file.pages[0].as_ref().ok_or(INVALID)?;
     let _guard = p.acquire(false)?;
     let data = doc.stamp.checked(path).map_err(|_| CHANGED)?;
     let (dir, error) = destination.location(path)?;
-    let (bytes, kind, ext) = if let Some(pic) = &doc.picture {
+    p.pages.store(file.pages.len(), Relaxed);
+    p.page.store(1, Relaxed);
+    let (bytes, kind, ext) = if file.pdf {
+        let count = file.pages.len();
+        let mut source = ocr::Document::for_redaction(&data, count)?;
+        let mut book = pdf::Book::new();
+        for (n, d) in file.pages.iter().enumerate() {
+            p.page.store(n + 1, Relaxed);
+            let d = d.as_ref().ok_or(INVALID)?;
+            if d.stamp != doc.stamp {
+                return Err(CHANGED);
+            }
+            let spec = d.picture.as_ref().and_then(|pic| pic.page).ok_or(INVALID)?;
+            let mut pixels = spec.render(&mut source, n, p)?;
+            mask(&mut pixels, d, p)?;
+            book.raster(pixels, spec.points, p)?;
+        }
+        (book.finish()?, Kind::Pdf(count), "pdf")
+    } else if let Some(pic) = &doc.picture {
         let mut pixels = pixels::decode(&data)?.pixels.into_rgba8();
+        mask(&mut pixels, doc, p)?;
         let [w, h] = pic.size;
-        if pixels.dimensions() != (w, h) {
-            return Err(CHANGED);
-        }
-        for &[x, y, right, bottom] in doc
-            .hits
-            .iter()
-            .filter(|h| h.selected)
-            .flat_map(|h| &h.boxes)
-        {
-            if x >= right || y >= bottom || right > w || bottom > h {
-                return Err(INVALID);
-            }
-            for row in y..bottom {
-                p.check()?;
-                for col in x..right {
-                    pixels.put_pixel(col, row, image::Rgba([0, 0, 0, 255]))
-                }
-            }
-        }
         (
             pixels::clean_png(pixels)?,
             Kind::Image(Format::Png, w, h),

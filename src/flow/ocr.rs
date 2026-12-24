@@ -121,7 +121,7 @@ pub(super) struct Document {
     scaled: Option<image::GrayImage>,
     w: u32,
     h: u32,
-    count: usize,
+    pub(super) count: usize,
     root: PathBuf,
     langs: String,
     models: PathBuf,
@@ -136,9 +136,15 @@ fn runtime() -> Result<PathBuf> {
 fn binary() -> &'static str {
     if cfg!(windows) { "node.exe" } else { "node" }
 }
+pub(super) struct Raster {
+    pub points: [f32; 2],
+    pub pixels: image::RgbaImage,
+    pub placement: Option<Placement>,
+}
+
 enum PageInput<'a> {
     Encoded(&'a [u8], Kind),
-    Decoded(&'a pixels::Picture),
+    Gray(image::GrayImage),
 }
 
 impl Document {
@@ -157,8 +163,19 @@ impl Document {
         settings: Settings,
         models: Option<&Path>,
     ) -> Result<Self> {
+        Self::from_gray(
+            image::DynamicImage::ImageRgb8(picture.flatten(false)).into_luma8(),
+            settings,
+            models,
+        )
+    }
+    pub(super) fn from_gray(
+        gray: image::GrayImage,
+        settings: Settings,
+        models: Option<&Path>,
+    ) -> Result<Self> {
         let (root, dir) = Self::directories(models)?;
-        Self::prepare(root, dir, PageInput::Decoded(picture), Some(settings))
+        Self::prepare(root, dir, PageInput::Gray(gray), Some(settings))
     }
 
     fn directories(models: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
@@ -201,12 +218,14 @@ impl Document {
         }
         let mut input = tempfile::tempfile().map_err(|_| FAILED)?;
         let mut scaled = None;
-        let loaded;
-        let (picture, count) = match source {
-            PageInput::Decoded(pic) => (Some(pic), 1),
+        let (gray, count) = match source {
+            PageInput::Gray(pic) => (Some(pic), 1),
             PageInput::Encoded(data, Kind::Image(..)) => {
-                loaded = pixels::decode(data)?;
-                (Some(&loaded), 1)
+                let pic = pixels::decode(data)?;
+                (
+                    Some(image::DynamicImage::ImageRgb8(pic.flatten(false)).into_luma8()),
+                    1,
+                )
             }
             PageInput::Encoded(data, Kind::Pdf(n) | Kind::ReadPdf(n)) => {
                 input.write_all(data).map_err(|_| FAILED)?;
@@ -214,8 +233,7 @@ impl Document {
             }
             PageInput::Encoded(_, _) => return Err(UNSUPPORTED),
         };
-        let (w, h) = if let Some(picture) = picture {
-            let gray = image::DynamicImage::ImageRgb8(picture.flatten(false)).into_luma8();
+        let (w, h) = if let Some(gray) = gray {
             let (w, h) = gray.dimensions();
             // On large printed Persian glyphs the line segmenter can miss whole lines.
             if settings.languages.contains("fas") && w * h <= 2_000_000 && w.min(h) >= 100 {
@@ -316,6 +334,68 @@ impl Document {
         p: &Progress,
         started: Instant,
     ) -> Result<PageText> {
+        let output = self.execute(n, force, output_mode, p, started)?;
+        serde_json::from_reader(output.take(4 << 20)).map_err(|_| FAILED)
+    }
+
+    pub(super) fn for_redaction(data: &[u8], count: usize) -> Result<Self> {
+        let root = runtime()?;
+        Self::prepare(
+            root.clone(),
+            root,
+            PageInput::Encoded(data, Kind::Pdf(count)),
+            None,
+        )
+    }
+
+    pub(super) fn raster(&mut self, n: usize, native: bool, p: &Progress) -> Result<Raster> {
+        #[derive(Deserialize)]
+        struct Header {
+            points: [f32; 2],
+            size: [u32; 2],
+            placement: Option<Placement>,
+        }
+        let mode = if native {
+            "redact-native"
+        } else {
+            "redact-render"
+        };
+        let mut file = self.execute(n, false, mode, p, Instant::now())?;
+        let mut len = [0; 4];
+        file.read_exact(&mut len).map_err(|_| FAILED)?;
+        let len = u32::from_le_bytes(len);
+        if len > 4 << 20 {
+            return Err(LIMIT);
+        }
+        let Header {
+            points,
+            size: [w, h],
+            placement,
+        } = serde_json::from_reader((&mut file).take(len as u64)).map_err(|_| FAILED)?;
+        if w == 0
+            || h == 0
+            || w as u64 * h as u64 > 12_000_000
+            || points.iter().any(|v| !v.is_finite() || *v <= 0.)
+        {
+            return Err(LIMIT);
+        }
+        let mut pixels = image::RgbaImage::new(w, h);
+        file.read_exact(&mut pixels).map_err(|_| FAILED)?;
+        Ok(Raster {
+            points,
+            pixels,
+            placement,
+        })
+    }
+
+    fn execute(
+        &mut self,
+        n: usize,
+        force: bool,
+        output_mode: &str,
+        p: &Progress,
+        started: Instant,
+    ) -> Result<File> {
         p.check()?;
         self.input.rewind().map_err(|_| FAILED)?;
         let mut output = tempfile::tempfile().map_err(|_| FAILED)?;
@@ -343,6 +423,8 @@ impl Document {
                     include_str!("ocr/geometry.cjs"),
                     "\n",
                     include_str!("ocr/markdown.cjs"),
+                    "\n",
+                    include_str!("ocr/redact.cjs"),
                     "\n",
                     include_str!("ocr/page.cjs")
                 ),
@@ -382,7 +464,7 @@ impl Document {
         }
         p.check()?;
         output.rewind().map_err(|_| FAILED)?;
-        serde_json::from_reader(output.take(4 << 20)).map_err(|_| FAILED)
+        Ok(output)
     }
 }
 
