@@ -17,7 +17,9 @@ A copy uses the original stem followed by ` - Redacted` and a collision-safe suf
 
 ## Select text in Markdown and DOCX
 
-In **Original**, drag over document text. Right-click the selection, Control-click on macOS, or press **Shift+F10** with the preview focused. Use the arrow keys and Enter to choose an action. Escape closes the menu.
+In **Original**, every match has a yellow background as soon as the scan finishes. Unchecked matches are paler and the active match is darker. A text selection appears in blue.
+
+Drag over document text. Right-click the selection, Control-click on macOS, or press **Shift+F10** with the preview focused. Use the arrow keys and Enter to choose an action. Escape closes the menu.
 
 - **Copy** copies the selected text in the current view. In **Redacted preview**, only the displayed text is available. Section labels and line numbers stay out of the selection.
 - **Mark selection** affects this occurrence only. The button below the preview does the same thing. Marking a rejected finding selects it again. Marking an accepted finding reveals it and keeps your confirmation.
@@ -29,7 +31,7 @@ Use Command on macOS or Ctrl on Windows and Linux with A or C in the focused pre
 
 **Document text** shows paragraphs, headings, lists, table cells (including nested tables), headers, footers, footnotes and endnotes. Hidden text is included. Each label identifies the part and paragraph, with table, row and cell numbers where applicable. A header or footer shared by several sections is shown once. Editing it changes all its uses.
 
-![ReadyDrop on macOS showing two identical addresses with different decisions in the same document](images/smart-redaction-docx.png)
+![ReadyDrop on macOS highlighting all visible findings in the original document before a row is chosen](images/smart-redaction-docx.png)
 
 - **Add matches** searches the entire current document, including its headers and notes. Text can span different runs within a paragraph. A match cannot cross a paragraph, cell, story, tab or line break. For a single occurrence, drag across text in **Original** and choose **Mark selection**.
 - A new match clears the input, reveals the finding and reopens the file for review. A duplicate clears the input and preserves your previous decision. If no match is found, the phrase stays available to edit.

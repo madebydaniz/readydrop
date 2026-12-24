@@ -71,7 +71,11 @@ impl TextPreview {
         w.focus(&self.focus, cx);
         let token = self.snapshot();
         let entity = cx.weak_entity();
-        let choices = if self.mapped { ACTIONS } else { &ACTIONS[..1] };
+        let choices = if self.matches.is_some() {
+            ACTIONS
+        } else {
+            &ACTIONS[..1]
+        };
         self.menu.open(
             choices,
             position,
@@ -95,7 +99,7 @@ impl TextPreview {
     pub(crate) fn dispatch(&self, action: TextAction, w: &mut Window, cx: &mut App) {
         if action == TextAction::Copy && self.handler.is_none() {
             self.copy(false, cx);
-        } else if (action == TextAction::Copy || self.mapped)
+        } else if (action == TextAction::Copy || self.matches.is_some())
             && let Some(handler) = self.handler.clone()
         {
             let token = self.snapshot();

@@ -1,4 +1,5 @@
 mod actions;
+mod highlights;
 use super::form;
 use super::picker::ActionMenu;
 pub(crate) use actions::{Selection, TextAction};
@@ -6,6 +7,7 @@ use gpui::{
     ClipboardItem, Context, Entity, FocusHandle, HighlightStyle, MouseButton, Render, SharedString,
     StyledText, Window, div, prelude::*, rgba,
 };
+pub(crate) use highlights::Highlights;
 use std::ops::Range;
 
 pub(crate) struct TextPreview {
@@ -17,7 +19,7 @@ pub(crate) struct TextPreview {
     focus: FocusHandle,
     menu: ActionMenu<TextAction>,
     handler: Option<actions::Handler>,
-    mapped: bool,
+    matches: Option<Highlights>,
     revision: u64,
     viewport: Option<gpui::ScrollHandle>,
     mark: Option<Range<usize>>,
@@ -37,7 +39,7 @@ impl TextPreview {
             focus: cx.focus_handle().tab_index(0),
             menu: ActionMenu::default(),
             handler: None,
-            mapped: false,
+            matches: None,
             revision: 0,
             viewport: None,
             mark: None,
@@ -63,7 +65,7 @@ impl TextPreview {
         let entity = Self::new(text, cx);
         entity.update(cx, |v, _| {
             v.viewport = Some(Default::default());
-            v.mapped = true;
+            v.matches = Some(Highlights::default());
             v.lines = line_starts(&v.text);
         });
         entity
@@ -73,13 +75,13 @@ impl TextPreview {
         text: Option<String>,
         mark: Option<Range<usize>>,
         reveal: bool,
-        mapped: bool,
+        matches: Option<Highlights>,
         cx: &mut Context<Self>,
     ) {
-        if text.is_some() || reveal || self.mapped != mapped {
+        if text.is_some() || reveal || self.matches.is_some() != matches.is_some() {
             self.invalidate_actions();
         }
-        self.mapped = mapped;
+        self.matches = matches;
         if let Some(text) = text {
             self.starts = Self::pages(&text);
             self.lines = line_starts(&text);
@@ -284,19 +286,12 @@ impl TextPreview {
             let at = row.start;
             let number = self.lines.partition_point(|&i| i <= at);
             let part = self.text[row].trim_end_matches(['\n', '\r']);
-            let mark = self.mark.as_ref().and_then(|r| {
-                let a = r.start.max(at);
-                let b = r.end.min(at + part.len());
-                (a < b).then(|| a - at..b - at)
-            });
-            let selected = self.selection();
-            let a = selected.start.max(at);
-            let b = selected.end.min(at + part.len());
-            let (mark, color) = if a < b {
-                (Some(a - at..b - at), 0x398af35a)
-            } else {
-                (mark, if palette.dark { 0xe4ab375e } else { 0xffcd537c })
-            };
+            let spans = highlights::spans(
+                at..at + part.len(),
+                self.matches.as_ref(),
+                self.mark.as_ref(),
+                self.selection(),
+            );
             // Isolate each highlighted span so reordered bidi glyphs cannot extend
             // the highlight into adjacent text. Keep hit testing in source bytes.
             let rtl = unicode_bidi::BidiInfo::new(part, None)
@@ -304,27 +299,20 @@ impl TextPreview {
                 .first()
                 .is_some_and(|p| p.level.is_rtl());
             let mut line = div().min_w_0().flex_1();
-            if let Some(range) = mark {
+            if !spans.is_empty() {
                 line = line.flex().flex_wrap().when(rtl, |l| l.flex_row_reverse());
-                for (bytes, marked) in [
-                    (0..range.start, false),
-                    (range.clone(), true),
-                    (range.end..part.len(), false),
-                ] {
-                    if !bytes.is_empty() {
-                        let piece = &part[bytes.clone()];
-                        let span = div()
-                            .max_w_full()
-                            .min_w_0()
-                            .when(marked, |s| s.bg(rgba(color)).rounded(px(3.)));
-                        line = line.child(Self::selectable(
-                            span,
-                            StyledText::new(piece.to_owned()),
-                            at + bytes.start,
-                            piece.len(),
-                            cx,
-                        ));
-                    }
+                for (bytes, shade) in spans {
+                    let piece = &self.text[bytes.clone()];
+                    let span = div().max_w_full().min_w_0().when_some(shade, |s, tone| {
+                        s.bg(rgba(tone.color(palette.dark))).rounded(px(3.))
+                    });
+                    line = line.child(Self::selectable(
+                        span,
+                        StyledText::new(piece.to_owned()),
+                        bytes.start,
+                        piece.len(),
+                        cx,
+                    ));
                 }
             } else {
                 line = Self::selectable(

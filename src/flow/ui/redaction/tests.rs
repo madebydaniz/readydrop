@@ -838,6 +838,11 @@ fn redaction_docx_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
         assert!(w.debug_bounds("red-page-next").is_none());
         assert!(w.debug_bounds("red-confirm-page").is_none());
         let text = panel.read_with(w, |p, _| p.locations[0].text.clone().unwrap());
+        assert!(panel.read_with(w, |v, _| v.locations[0].active.is_none()));
+        assert!(
+            w.debug_bounds("source-row-18").is_some(),
+            "highlight the email after Studio brief and To before locating it"
+        );
         form::click(w, "match-0");
         text.read_with(w, |t, _| {
             let (s, _, range) = t.source_state();

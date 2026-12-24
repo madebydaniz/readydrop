@@ -5,7 +5,7 @@ use crate::ui::components::{
     finding::FindingRow,
     navigation,
     region::{Edit, Mode, RegionId},
-    text_preview::{isolate, line_starts},
+    text_preview::{Highlights, isolate, line_starts},
 };
 pub(super) fn compact(w: &Window) -> bool {
     w.viewport_size().width.as_f32() < 804.
@@ -63,6 +63,7 @@ impl Panel {
             }
         }
         self.resolve_detail(cx);
+        self.mark(false, false, cx);
         cx.notify();
     }
 
@@ -127,9 +128,21 @@ impl Panel {
                 }
             });
             let mark = hit.filter(|_| !self.after).map(|h| h.range.clone());
-            text.update(cx, |v, cx| {
-                v.update_source(next, mark, reveal, !self.after, cx)
+            let matches = (!self.after).then(|| {
+                let ranges = |checked| {
+                    redact::merged(
+                        doc.hits
+                            .iter()
+                            .filter(|h| h.selected == checked)
+                            .map(|h| h.range.clone()),
+                    )
+                };
+                Highlights {
+                    checked: ranges(true),
+                    unchecked: ranges(false),
+                }
             });
+            text.update(cx, |v, cx| v.update_source(next, mark, reveal, matches, cx));
         }
         if reveal
             && let Some(pic) = &self.image

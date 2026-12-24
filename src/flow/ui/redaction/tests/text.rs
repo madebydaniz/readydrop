@@ -160,7 +160,7 @@ fn redaction_text_stale_menu_does_not_apply_to_changed_file_or_selection(
         w.update(|w, cx| {
             text.update(cx, |v, cx| {
                 v.dispatch(crate::ui::components::text_preview::TextAction::Mark, w, cx);
-                v.update_source(None, None, true, true, cx);
+                v.update_source(None, None, true, Some(Default::default()), cx);
             });
         });
         w.run_until_parked();
@@ -237,5 +237,40 @@ fn redaction_text_narrow_keyboard_menu_and_expired_selection(cx: &mut gpui::Test
             assert_eq!(&*p.query, "same");
             assert!(p.document().unwrap().hits.is_empty());
         });
+    });
+}
+
+#[gpui::test]
+fn redaction_text_every_match_is_visible_before_click_and_after_navigation(
+    cx: &mut gpui::TestAppContext,
+) {
+    let source = "First qa@example.org and again qa@example.org";
+    review_text(cx, source, |w, panel, text, _| {
+        let visible = |w: &mut VisualTestContext| {
+            ["source-row-6", "source-row-31"]
+                .into_iter()
+                .filter(|key| w.debug_bounds(key).is_some())
+                .count()
+        };
+        assert!(panel.read_with(w, |p, _| p.locations[0].active.is_none()
+            && p.document().unwrap().hits.len() == 2));
+        assert_eq!(
+            visible(w),
+            2,
+            "all scan matches need individual highlights before a click"
+        );
+        form::click(w, "match-0");
+        assert_eq!(visible(w), 2);
+        form::click(w, "check-match-0");
+        assert_eq!(visible(w), 2);
+        form::click(w, "red-after");
+        assert_eq!(visible(w), 0);
+        text.read_with(w, |t, _| {
+            assert_eq!(t.source_state().0.matches("qa@example.org").count(), 1)
+        });
+        form::click(w, "red-original");
+        form::click(w, "red-next");
+        form::click(w, "red-prev");
+        assert_eq!(visible(w), 2);
     });
 }
