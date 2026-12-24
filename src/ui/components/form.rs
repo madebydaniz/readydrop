@@ -47,7 +47,6 @@ pub(crate) fn row() -> Div {
 #[derive(PartialEq)]
 pub(crate) enum SwitchStyle {
     Form,
-    #[cfg(any(target_os = "macos", all(test, debug_assertions)))]
     Preference,
 }
 pub(crate) fn switch(label: &'static str, checked: bool, style: SwitchStyle) -> Control {

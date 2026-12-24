@@ -800,7 +800,6 @@ impl Preferences {
     }
 
     fn modal(&self, sheet: &Sheet, colors: crate::ui::Palette, cx: &Context<Self>) -> Div {
-        #[cfg(target_os = "macos")]
         let dark = colors.dark;
         let (width, content) = match sheet {
             #[cfg(target_os = "macos")]
