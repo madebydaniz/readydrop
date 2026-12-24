@@ -49,7 +49,7 @@ fn live_video_defaults_drive_preview_workflow_encoder_and_real_output(cx: &mut T
     let (owner, quick) = open_video(cx, &file, Some(Tool::Convert));
     let (_, manual) = open_video(cx, &file, Some(Tool::Convert));
     let (_, preset) = open_video(cx, &file, None);
-    let (_, compress) = open_video(cx, &file, Some(Tool::Compress));
+    let (compress_owner, compress) = open_video(cx, &file, Some(Tool::Compress));
     let factory = Encoding::factory(Tool::Convert);
     assert_eq!(read(&quick, cx), factory);
     // An explicit choice can equal the factory value.
@@ -142,6 +142,27 @@ fn live_video_defaults_drive_preview_workflow_encoder_and_real_output(cx: &mut T
         info.bytes
     );
     assert_eq!(fs::read(&file).unwrap(), original);
+    compress_owner
+        .update(cx, |_, w, cx| {
+            compress.update(cx, |v, cx| v.start(false, w, cx));
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let reduced = compress.read_with(cx, |v, _| {
+        let report = &v.report[0];
+        assert!(report.error.is_none(), "{:?}", report.error);
+        report.files[0].path.clone()
+    });
+    let compressed = rt.probe(&reduced, &Progress::default()).unwrap();
+    assert_eq!(compressed.codec(), Some(Codec::H264));
+    assert_eq!(compressed.container, Container::Mp4);
+    assert!(compressed.bytes < original.len() as u64);
+    assert_eq!(fs::read(&file).unwrap(), original);
+    eprintln!(
+        "Quick Compress verified H264 quality 42 Small {} -> {} bytes",
+        original.len(),
+        compressed.bytes
+    );
     let latest = Encoding {
         quality: 88,
         ..factory

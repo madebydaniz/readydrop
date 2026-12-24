@@ -3,6 +3,7 @@ pub(crate) mod identity;
 mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+pub(crate) mod resources;
 pub(crate) mod shelf;
 #[cfg(windows)]
 mod windows;

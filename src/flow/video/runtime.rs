@@ -171,32 +171,50 @@ fn run(c: &mut Command, progress: &Progress, encode: bool, timeout: u64) -> Resu
     }
     output
 }
+fn pair(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let bin = |name: &str| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let (f, p) = (bin("ffmpeg"), bin("ffprobe"));
+    (dir.is_absolute() && f.is_file() && p.is_file()).then_some((f, p))
+}
+
+fn resolve(root: &Path, development: bool) -> Result<(PathBuf, PathBuf)> {
+    let bundled = root.join("video-runtime");
+    if !development || bundled.exists() || root.join("runtime.json").exists() {
+        return pair(&bundled).ok_or_else(|| UNAVAILABLE.to_owned());
+    }
+    if let Some(dir) = std::env::var_os("READYDROP_FFMPEG_DIR") {
+        return pair(Path::new(&dir)).ok_or_else(|| UNAVAILABLE.to_owned());
+    }
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = std::env::split_paths(&paths);
+    #[cfg(target_os = "macos")]
+    let dirs = dirs.chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    dirs.filter_map(|dir| pair(&dir))
+        .next()
+        .ok_or_else(|| UNAVAILABLE.to_owned())
+}
+
 impl Runtime {
     pub fn get() -> Result<&'static Self> {
         static R: OnceLock<Result<Runtime>> = OnceLock::new();
         R.get_or_init(Self::discover).as_ref().map_err(Clone::clone)
     }
     fn discover() -> Result<Self> {
-        let mut dirs = vec![];
-        if let Some(d) = std::env::var_os("READYDROP_FFMPEG_DIR") {
-            dirs.push(PathBuf::from(d))
-        }
-        if let Some(paths) = std::env::var_os("PATH") {
-            dirs.extend(std::env::split_paths(&paths))
-        }
-        #[cfg(target_os = "macos")]
-        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-        let (ffmpeg, ffprobe) = dirs
-            .into_iter()
-            .filter(|p| p.is_absolute())
-            .find_map(|dir| {
-                let bin = |name: &str| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-                let (f, p) = (bin("ffmpeg"), bin("ffprobe"));
-                (f.is_file() && p.is_file()).then_some((f, p))
-            })
-            .ok_or_else(|| UNAVAILABLE.to_string())?;
+        let root = crate::platform::resources::root().ok_or(UNAVAILABLE)?;
+        #[cfg(not(test))]
+        let development = cfg!(debug_assertions);
+        #[cfg(test)]
+        let development = !crate::platform::resources::installed_test();
+        let (ffmpeg, ffprobe) = resolve(&root, development)?;
+        #[cfg(test)]
+        eprintln!(
+            "Video executables: {} | {}",
+            ffmpeg.display(),
+            ffprobe.display()
+        );
         let p = Progress::default();
-        run(executable(&ffprobe).arg("-version"), &p, false, 6)?;
+        run(executable(&ffprobe).arg("-version"), &p, false, 6)
+            .map_err(|_| UNAVAILABLE.to_owned())?;
         let list =
             String::from_utf8_lossy(&run(executable(&ffmpeg).arg("-encoders"), &p, false, 6)?)
                 .into_owned();
@@ -239,6 +257,9 @@ impl Runtime {
                     hardware,
                 });
             }
+        }
+        if rt.encoders.is_empty() {
+            return Err(UNAVAILABLE.to_owned());
         }
         Ok(rt)
     }
@@ -368,4 +389,27 @@ impl Runtime {
         }
         Ok(info)
     }
+}
+
+#[test]
+fn installed_runtime_never_falls_back_to_another_pair() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("video-runtime");
+    assert_eq!(resolve(root.path(), false).unwrap_err(), UNAVAILABLE);
+    fs::create_dir(&dir).unwrap();
+    let file = |name: &str| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    fs::write(file("ffmpeg"), []).unwrap();
+    assert_eq!(resolve(root.path(), true).unwrap_err(), UNAVAILABLE);
+    fs::write(file("ffprobe"), []).unwrap();
+    assert_eq!(
+        resolve(root.path(), false).unwrap(),
+        (file("ffmpeg"), file("ffprobe"))
+    );
+}
+
+#[test]
+#[ignore = "Only in a disposable package copy with a damaged helper"]
+fn damaged_helper_is_unavailable() {
+    assert!(crate::platform::resources::installed_test());
+    assert_eq!(Runtime::get().err().as_deref(), Some(UNAVAILABLE));
 }

@@ -148,7 +148,15 @@ impl Render for About {
                             .child(tr(key))
                             .child(icon(if rtl() { LEFT } else { RIGHT }, 15., muted)),
                     )
-                    .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
+                    .on_click(move |_, _, cx| {
+                        if key == "acknowledgements"
+                            && let Some(url) = crate::platform::resources::notices()
+                        {
+                            cx.open_url(&url);
+                        } else {
+                            cx.open_url(env!("CARGO_PKG_REPOSITORY"));
+                        }
+                    })
             }))
         };
         let copy = crate::ui::components::button::secondary(

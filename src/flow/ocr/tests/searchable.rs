@@ -235,3 +235,40 @@ fn searchable_does_not_publish_when_damaged_word_is_obscured() {
     assert!(r.files.is_empty());
     assert_eq!(r.errors[0].2, "ocr-layout");
 }
+
+#[test]
+fn seed_model_recognizes_image_and_creates_searchable_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = models::Manager::open(dir.path());
+    assert!(manager.engine && !manager.error);
+    eprintln!(
+        "OCR executable: {}",
+        runtime().unwrap().join(binary()).display()
+    );
+    let run = |job: Job| {
+        let snapshot = manager
+            .acquire([job.plan.steps[0].options.ocr.languages])
+            .unwrap();
+        let report = job.execute(&Progress::default(), &[], Cache::default(), Some(snapshot));
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        report
+    };
+    let text = run(quick(dir.path(), &["en.png"])).text.preview.unwrap();
+    assert!(text.contains("ReadyDrop reads") && text.contains("4827"));
+    let job = searchable(dir.path(), &["scan.pdf"]);
+    let source = fs::read(dir.path().join("scan.pdf")).unwrap();
+    let before = pdf::read(&source).unwrap().0;
+    assert!(
+        !before
+            .extract_text(&[1])
+            .unwrap_or_default()
+            .contains("ReadyDrop")
+    );
+    let report = run(job);
+    let result = fs::read(&report.files[0].path).unwrap();
+    let book = pdf::read(&result).unwrap().0;
+    let layer = book.extract_text(&[1]).unwrap();
+    assert!(layer.contains("ReadyDrop"), "{layer:?}");
+    assert_eq!(source, fs::read(dir.path().join("scan.pdf")).unwrap());
+    eprintln!("Offline image: {text:?}, searchable PDF: {layer:?}");
+}

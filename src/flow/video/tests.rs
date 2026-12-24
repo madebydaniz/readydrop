@@ -98,6 +98,9 @@ fn codecs_and_size() {
     let path = fixture(rt, dir.path());
     let original = fs::read(&path).unwrap();
     assert!(rt.encoders.iter().any(|e| e.codec == Codec::H264));
+    if crate::platform::resources::installed_test() {
+        assert_eq!(rt.encoders.len(), 4, "{:?}", rt.encoders);
+    }
     for enc in &rt.encoders {
         let mut s = Step::new(Tool::Convert);
         s.output = enc.codec.into();

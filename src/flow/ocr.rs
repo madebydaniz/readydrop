@@ -124,23 +124,10 @@ pub(super) struct Document {
 }
 
 fn runtime() -> Result<PathBuf> {
-    #[cfg(not(test))]
-    let dir = std::env::current_exe()
-        .map_err(|_| RUNTIME)?
-        .parent()
-        .ok_or(RUNTIME)?
-        .to_owned();
-    #[cfg(test)]
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug");
-    let local = dir.join("ocr-runtime");
-    if local.is_dir() {
-        return Ok(local);
-    }
-    #[cfg(target_os = "macos")]
-    if let Some(contents) = dir.parent().filter(|p| p.ends_with("Contents")) {
-        return Ok(contents.join("Resources/ocr-runtime"));
-    }
-    Err(RUNTIME)
+    crate::platform::resources::root()
+        .map(|dir| dir.join("ocr-runtime"))
+        .filter(|dir| dir.is_dir())
+        .ok_or(RUNTIME)
 }
 fn binary() -> &'static str {
     if cfg!(windows) { "node.exe" } else { "node" }

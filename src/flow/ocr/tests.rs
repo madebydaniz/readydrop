@@ -11,17 +11,16 @@ fn scan_source(path: PathBuf) -> Original {
     })
 }
 fn plan(dir: &Path, names: &[&str]) -> Plan {
+    let fixtures = if crate::platform::resources::installed_test() {
+        std::env::current_exe().unwrap().with_file_name("fixtures")
+    } else {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr")
+    };
     let files = names
         .iter()
         .map(|name| {
             let path = dir.join(name);
-            fs::copy(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/ocr")
-                    .join(name),
-                &path,
-            )
-            .unwrap();
+            fs::copy(fixtures.join(name), &path).unwrap();
             scan_source(path)
         })
         .collect();
