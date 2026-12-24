@@ -507,3 +507,21 @@ fn offline_french(dir: &Path) {
     assert_eq!(next.status("fra"), Status::Missing);
     assert_eq!(Manager::open(dir).status("fra"), Status::Missing);
 }
+#[test]
+fn tsv_word_padding_preserves_layout_without_accepting_different_text() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let status = std::process::Command::new(runtime().unwrap().join(binary()))
+        .args(["-e", concat!(include_str!("layout.cjs"), "\n", r#"
+const assert = require('node:assert/strict');
+const api = {GetTSVText: () => '4\n5\t1\t1\t1\t1\t1\t10\t12\t40\t15\t95\tPanel\n5\t1\t1\t1\t1\t2\t60\t12\t75\t15\t90\t padding  \n'};
+const [row] = layout(api, 'Panel padding');
+assert.deepEqual(row.words.map(w => [w.word, w.x, w.w]), [['Panel',10,40], ['padding',60,75]]);
+for (const mismatch of ['Panel pad ding', 'Panel padded', 'padding Panel']) {
+  assert.equal(layout(api, mismatch)[0].words.length, 0);
+}
+"#)])
+        .status().unwrap();
+    assert!(status.success());
+}

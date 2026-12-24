@@ -9,7 +9,7 @@ function layout(api, text) {
     if (cols[0] === '4') lines.push([]);
     if (cols[0] !== '5' || !lines.length) continue;
     const [x, y, w, h, confidence] = cols.slice(6, 11).map(Number);
-    lines.at(-1).push({x, y, w, h, confidence, word: plain(cols[11] || '')});
+    lines.at(-1).push({x, y, w, h, confidence, word: plain(cols[11] || '').trim()});
   }
   let i = 0;
   return text.split('\n').map(line => {
