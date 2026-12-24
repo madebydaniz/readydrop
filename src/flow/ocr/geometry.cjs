@@ -21,6 +21,7 @@ function nativeWords(page) {
       words.push(word);
     }
     word.end++;
+    if (documentMode) word.str = (word.str || "") + ch;
     word.broken ||= broken;
   }
   return {text, words, repair: words.some(word => word.broken)};
@@ -48,12 +49,14 @@ function geometry(page, width, height, native) {
     // Suppress OCR words already covered by glyphs, including captions on scans.
     const mask = new Uint8Array(width * height);
     const damaged = [];
+    const boxes = [];
     const device = (x, y) => {
       if (!m._FPDF_PageToDevice(...viewport, x, y, ptr, ptr + 4)) throw new PageError(24);
       return [m.HEAP32[ptr / 4], m.HEAP32[ptr / 4 + 1]];
     };
     let budget = 8 * mask.length;
     for (const word of native.words) {
+      let x = width, y = height, xmax = 0, ymax = 0;
       for (let i = word.start; i < word.end; i++) {
         // Invisible OCR fonts can have zero ink bounds but a full selection box.
         if (!m._FPDFText_GetLooseCharBox(native.text, i, ptr)) throw new PageError(24);
@@ -66,6 +69,8 @@ function geometry(page, width, height, native) {
           if (word.broken) throw new PageError(24);
           continue;
         }
+        x = Math.min(x, left); y = Math.min(y, top);
+        xmax = Math.max(xmax, right); ymax = Math.max(ymax, bottom);
         budget -= (right - left) * (bottom - top);
         if (budget < 0) throw new PageError(21);
         if (word.broken) {
@@ -74,8 +79,10 @@ function geometry(page, width, height, native) {
           for (let y = top; y < bottom; y++) mask.fill(1, y * width + left, y * width + right);
         }
       }
+      if (word.str && !word.broken && xmax > x && ymax > y)
+        boxes.push({x, y, w: xmax-x, h: ymax-y, word:word.str});
     }
-    return {matrix, mask, damaged};
+    return {matrix, mask, damaged, boxes};
   } finally {
     m._free(ptr);
   }

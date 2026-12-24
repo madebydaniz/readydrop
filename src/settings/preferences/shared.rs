@@ -37,6 +37,7 @@ impl Preferences {
         let group = match page {
             Page::Pictures => Some(Group::Images),
             Page::Documents => Some(Group::Pdf),
+            Page::Markdown => Some(Group::Documents),
             Page::Ocr => Some(Group::Ocr),
             Page::Video => Some(Group::Video),
             _ => None,

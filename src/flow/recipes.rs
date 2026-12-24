@@ -63,6 +63,8 @@ struct Template {
     tool: Tool,
     options: Options,
     rules: Vec<Rule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sheets: Vec<(usize, Vec<String>)>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Recipe(Vec<Template>);
@@ -83,6 +85,12 @@ impl Plan {
                 tool: s.tool,
                 options: s.options,
                 rules,
+                sheets: s
+                    .inputs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, k)| s.sheets.get(k).map(|names| (i, names.clone())))
+                    .collect(),
             });
         }
         Recipe(templates)
@@ -102,6 +110,16 @@ impl Plan {
                 name: t.name.clone(),
                 tool: t.tool,
                 options: t.options,
+                sheets: t
+                    .sheets
+                    .iter()
+                    .map(|(i, names)| {
+                        (
+                            inputs.get(*i).copied().unwrap_or(Input::Slot(None, *i)),
+                            names.clone(),
+                        )
+                    })
+                    .collect(),
                 inputs,
             });
         }

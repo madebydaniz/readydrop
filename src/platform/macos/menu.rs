@@ -61,6 +61,7 @@ fn tool_symbols(key: &str) -> Option<(&'static str, &'static str)> {
         "flow-merge" => ("arrow.merge", "arrow.triangle.merge"),
         "flow-combine" => ("photo.on.rectangle.angled", "photo.on.rectangle"),
         "flow-extract" => ("text.viewfinder", "textformat.abc"),
+        "flow-markdown" => ("doc.richtext", "doc.text"),
         "flow-searchable" => ("doc.text.magnifyingglass", "magnifyingglass"),
         "flow-optimize" => ("doc.badge.gearshape", "wand.and.stars"),
         _ => return None,

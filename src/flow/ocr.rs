@@ -41,6 +41,10 @@ struct PageText {
     text: String,
     quality: Option<Quality>,
     placement: Option<Placement>,
+    #[serde(default)]
+    graphics: bool,
+    #[serde(default)]
+    skipped: bool,
 }
 
 #[derive(Deserialize)]
@@ -152,6 +156,16 @@ impl Document {
         kind: Kind,
         settings: Settings,
     ) -> Result<Self> {
+        Self::prepare(root, models, data, kind, Some(settings))
+    }
+    fn prepare(
+        root: PathBuf,
+        models: PathBuf,
+        data: &[u8],
+        kind: Kind,
+        ocr: Option<Settings>,
+    ) -> Result<Self> {
+        let settings = ocr.unwrap_or_default();
         // Node resolves CJS imports through junctions before checking read permissions.
         let root = dunce::canonicalize(root).map_err(|_| RUNTIME)?;
         let models = dunce::canonicalize(models).map_err(|_| "ocr-language-missing")?;
@@ -159,10 +173,11 @@ impl Document {
         if !root.join(binary()).is_file() {
             return Err(RUNTIME);
         }
-        if languages.is_empty()
-            || languages
-                .iter()
-                .any(|name| !models.join(format!("{name}.traineddata")).is_file())
+        if ocr.is_some()
+            && (languages.is_empty()
+                || languages
+                    .iter()
+                    .any(|name| !models.join(format!("{name}.traineddata")).is_file()))
         {
             return Err("ocr-language-missing");
         }
@@ -189,7 +204,7 @@ impl Document {
                 input.write_all(data).map_err(|_| FAILED)?;
                 (0, 0)
             }
-            Kind::Text => return Err(UNSUPPORTED),
+            Kind::Text | Kind::Docx | Kind::Xlsx | Kind::Markdown => return Err(UNSUPPORTED),
         };
         Ok(Self {
             input,
@@ -219,11 +234,52 @@ impl Document {
         }
         Ok(first)
     }
+    pub(super) fn for_markdown(
+        data: &[u8],
+        kind: Kind,
+        o: Options,
+        models: Option<&Path>,
+    ) -> Result<Self> {
+        if o.markdown.mode != markdown::Mode::Off {
+            return Self::open(data, kind, o.ocr, models);
+        }
+        let root = runtime()?;
+        Self::prepare(root.clone(), root, data, kind, None)
+    }
+    pub(super) fn markdown(
+        &mut self,
+        n: usize,
+        mode: markdown::Mode,
+        p: &Progress,
+    ) -> Result<(String, bool, bool, bool)> {
+        let output = if mode == markdown::Mode::Off {
+            "markdown-off"
+        } else {
+            "markdown"
+        };
+        let page = self.render(n, mode == markdown::Mode::Force, output, p, Instant::now())?;
+        Ok((
+            page.text,
+            page.status == Status::Ocr,
+            page.skipped || page.status == Status::Empty,
+            page.graphics,
+        ))
+    }
     fn at_scale(
         &mut self,
         n: usize,
         force: bool,
         layer: bool,
+        p: &Progress,
+        started: Instant,
+    ) -> Result<PageText> {
+        self.render(n, force, if layer { "layer" } else { "text" }, p, started)
+    }
+    fn render(
+        &mut self,
+        n: usize,
+        force: bool,
+        output_mode: &str,
         p: &Progress,
         started: Instant,
     ) -> Result<PageText> {
@@ -253,6 +309,8 @@ impl Document {
                     "\n",
                     include_str!("ocr/geometry.cjs"),
                     "\n",
+                    include_str!("ocr/markdown.cjs"),
+                    "\n",
                     include_str!("ocr/page.cjs")
                 ),
                 "--",
@@ -260,7 +318,7 @@ impl Document {
                 if force { "1" } else { "0" },
             ])
             .args([n, self.count, self.w as usize, self.h as usize].map(|v| v.to_string()))
-            .arg(if layer { "layer" } else { "text" })
+            .arg(output_mode)
             .arg(&self.models)
             .stdin(self.input.try_clone().map_err(|_| FAILED)?)
             .stdout(output.try_clone().map_err(|_| FAILED)?)

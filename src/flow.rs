@@ -1,4 +1,5 @@
 mod job;
+pub(crate) mod markdown;
 mod metadata;
 pub(crate) mod ocr;
 mod plan;
@@ -33,6 +34,7 @@ pub(crate) enum Tool {
     Optimize,
     Extract,
     Searchable,
+    Markdown,
 }
 use Tool::*;
 
@@ -53,6 +55,7 @@ impl Tool {
             Optimize => "flow-optimize",
             Extract => "flow-extract",
             Searchable => "flow-searchable",
+            Markdown => "flow-markdown",
         }
     }
     fn document(self) -> bool {
@@ -65,7 +68,7 @@ impl Tool {
         matches!(self, Extract | Searchable)
     }
     fn uses_results(self) -> bool {
-        self.combined() || self == Searchable
+        self.combined() || matches!(self, Searchable | Markdown)
     }
     fn can_update(self) -> bool {
         matches!(self, Resize | Compress | Strip | Optimize)
@@ -82,7 +85,7 @@ impl Tool {
 
     pub(crate) fn accepts_media(self, media: MediaKind) -> bool {
         match self {
-            Merge | Optimize | Searchable => media == MediaKind::Pdf,
+            Merge | Optimize | Searchable | Markdown => media == MediaKind::Pdf,
             Combine | Extract => true,
             _ => media == MediaKind::Image,
         }
@@ -92,7 +95,9 @@ impl Tool {
         match kind {
             Kind::Image(..) => self.accepts_media(MediaKind::Image),
             Kind::Pdf(_) => self.accepts_media(MediaKind::Pdf),
-            Kind::ReadPdf(_) => self == Extract,
+            Kind::ReadPdf(_) => matches!(self, Extract | Markdown),
+            Kind::Docx | Kind::Xlsx => self == Markdown,
+            Kind::Markdown => false,
             Kind::Text => false,
         }
     }
@@ -182,6 +187,8 @@ pub(crate) struct Options {
     metadata: metadata::Selection,
     #[serde(default)]
     ocr: ocr::Settings,
+    #[serde(default)]
+    markdown: markdown::Settings,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -198,6 +205,7 @@ impl Default for Options {
             margin: 0,
             metadata: Default::default(),
             ocr: Default::default(),
+            markdown: Default::default(),
         }
     }
 }
@@ -208,13 +216,16 @@ enum Kind {
     Pdf(usize),
     ReadPdf(usize),
     Text,
+    Markdown,
+    Docx,
+    Xlsx,
 }
 impl Kind {
     fn pages(self) -> usize {
         match self {
             Self::Image(..) => 1,
             Self::Pdf(n) | Self::ReadPdf(n) => n,
-            Self::Text => 0,
+            Self::Text | Self::Markdown | Self::Docx | Self::Xlsx => 0,
         }
     }
     fn ext(self) -> &'static str {
@@ -222,6 +233,9 @@ impl Kind {
             Self::Image(fmt, ..) => fmt.ext(),
             Self::Pdf(_) | Self::ReadPdf(_) => "pdf",
             Self::Text => "txt",
+            Self::Markdown => "md",
+            Self::Docx => "docx",
+            Self::Xlsx => "xlsx",
         }
     }
 }

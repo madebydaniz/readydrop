@@ -109,7 +109,7 @@ pub(super) const PNG: [(bool, &str); 2] = [(false, "flow-fast"), (true, "flow-be
 
 impl Panel {
     fn issue(&self) -> Option<&'static str> {
-        if self.step().tool == Searchable
+        if matches!(self.step().tool, Searchable | Markdown)
             && self.step().inputs.is_empty()
             && let Some((_, reason)) = self.scan_errors().next()
         {
@@ -154,6 +154,30 @@ impl Panel {
             rows(1 + usize::from(tool.quick_output(managed) == QuickOutput::CopyOrUpdate));
         let more = 35.;
         let settings = match tool {
+            Markdown => {
+                let has = |ext: &str| {
+                    sources.iter().any(|f| {
+                        !f.directory
+                            && !f.content.textual()
+                            && f.path
+                                .extension()
+                                .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+                    })
+                };
+                let pdf = has("pdf");
+                let excel = has("xlsx");
+                let count = usize::from(pdf) + usize::from(excel);
+                if count == 0 {
+                    16.
+                } else {
+                    rows(count)
+                        + if excel || (pdf && options.markdown.mode != markdown::Mode::Off) {
+                            more
+                        } else {
+                            0.
+                        }
+                }
+            }
             Resize => rows(2) + 26. + more,
             // PNG and WebP may need the JPEG background control once alpha is decoded.
             Convert if options.format == Format::Jpeg && formats().any(|f| f != Format::Jpeg) => {
@@ -204,7 +228,7 @@ impl Panel {
     fn count_label(&self) -> String {
         let step = self.step();
         let n = step.inputs.len();
-        if matches!(step.tool, Combine | Extract) {
+        if matches!(step.tool, Combine | Extract | Markdown) {
             return format!("{} {n}", tr("flow-inputs"));
         }
         if matches!(step.tool, Merge | Optimize | Searchable) {
@@ -258,7 +282,13 @@ impl Panel {
     }
 
     pub(super) fn toggle_language(&mut self, i: usize, cx: &mut Context<Self>) {
-        let settings = &mut self.options_mut().ocr;
+        let settings = if self.step().tool == Markdown {
+            let id = self.step().id;
+            self.document_edits.entry(id).or_default().language = true;
+            &mut self.step_mut().options.ocr
+        } else {
+            &mut self.options_mut().ocr
+        };
         settings.languages.toggle(ocr::models::CATALOG[i].id);
         let languages = settings.languages;
         self.note = None;
@@ -393,6 +423,7 @@ impl Panel {
             Compress => group.when(!step.inputs.is_empty(), |r| {
                 r.child(self.codecs(cx, section()))
             }),
+            Markdown => self.document_fields(cx),
             Extract | Searchable => group.child(self.languages(cx)),
             Strip => group.child(self.checklist(cx)),
             Optimize => group.child(form::hint(tr("flow-lossless"))),
@@ -412,6 +443,7 @@ impl Panel {
             ))
         };
         Some(match self.step().tool {
+            Markdown if self.document_extra_available() => self.document_extra(cx),
             Extract => self.force(cx),
             Resize => section()
                 .child(form::toggle_row("flow-upscale", o.upscale, cx, |v, cx| {
@@ -529,7 +561,7 @@ impl Panel {
                 r.child(divider()).child(self.save_in(cx))
             });
         let body = form::stack()
-            .when(tool.uses_ocr(), |b| {
+            .when(tool.uses_ocr() || tool == Markdown, |b| {
                 let skipped = self.scan_errors().count();
                 b.when(skipped > 0, |b| {
                     b.child(form::hint(format!("{} {skipped}", tr("flow-skipped"))))
@@ -556,5 +588,143 @@ impl Panel {
     }
     pub(super) fn set_show(&mut self, show: Show) {
         self.show = show;
+    }
+}
+
+#[derive(Default)]
+pub(super) struct DocumentEdits {
+    pub mode: bool,
+    pub sheets: bool,
+    pub language: bool,
+}
+pub(super) const MODES: [(markdown::Mode, &str); 3] = [
+    (markdown::Mode::Auto, "flow-auto"),
+    (markdown::Mode::Off, "md-off"),
+    (markdown::Mode::Force, "md-force"),
+];
+pub(super) const SHEETS: [(bool, &str); 2] = [(false, "md-visible"), (true, "md-all")];
+
+impl Panel {
+    fn workbooks(&self) -> impl Iterator<Item = &Original> {
+        self.plan
+            .files
+            .iter()
+            .filter(|f| !f.sheets.is_empty() && self.step().inputs.contains(&f.key))
+    }
+    pub(super) fn document_fields(&self, cx: &Context<Self>) -> Div {
+        let step = self.step();
+        let d = step.options.markdown;
+        let pdf = self.plan.has_pdf(step);
+        let excel = self.workbooks().next().is_some();
+        if !pdf && !excel {
+            return div().child(form::hint(tr("md-output")));
+        }
+        let id = step.id;
+        let mut fields = section();
+        if pdf {
+            fields = fields.child(field_row("md-mode").child(self.pickers.field(
+                "md-mode",
+                d.mode,
+                &MODES,
+                cx,
+                |v, mode| {
+                    let id = v.step().id;
+                    v.document_edits.entry(id).or_default().mode = true;
+                    v.step_mut().options.markdown.mode = mode
+                },
+            )));
+        }
+        if excel {
+            let custom = step.inputs.iter().any(|k| step.sheets.contains_key(k));
+            let weak = cx.weak_entity();
+            let current = if custom { 2 } else { usize::from(d.all) };
+            let choices: &'static [(usize, &str)] = if custom {
+                &[(0, "md-visible"), (1, "md-all"), (2, "md-custom")]
+            } else {
+                &[(0, "md-visible"), (1, "md-all")]
+            };
+            fields = fields.when(pdf, |f| f.child(divider())).child(
+                field_row("md-sheets").child(self.pickers.select(
+                    "md-sheets",
+                    current,
+                    choices,
+                    move |choice, cx| {
+                        if choice < 2 {
+                            let _ = weak.update(cx, |v, cx| {
+                                v.document_edits.entry(id).or_default().sheets = true;
+                                v.step_mut().options.markdown.all = choice == 1;
+                                v.step_mut().sheets.clear();
+                                cx.notify()
+                            });
+                        }
+                    },
+                )),
+            );
+        }
+        fields
+    }
+    pub(super) fn document_extra_available(&self) -> bool {
+        self.plan.needs_models(self.step()) || self.workbooks().next().is_some()
+    }
+    pub(super) fn document_extra(&self, cx: &Context<Self>) -> Div {
+        let mut body = form::stack();
+        if self.plan.needs_models(self.step()) {
+            body = body.child(self.languages(cx))
+        }
+        let mut index = 0;
+        for f in self.workbooks() {
+            let key = f.key;
+            let name = f
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let mut list = section().child(form::small(ltr(name)));
+            for (j, sheet) in f.sheets.iter().enumerate() {
+                let selected = self
+                    .step()
+                    .sheets
+                    .get(&key)
+                    .map_or(self.step().options.markdown.all || sheet.visible, |v| {
+                        v.contains(&sheet.name)
+                    });
+                let title = if sheet.visible {
+                    sheet.name.clone()
+                } else {
+                    format!("{} · {}", sheet.name, tr("md-hidden"))
+                };
+                list = list.child(
+                    form::check_row(("md-sheet", index), title, selected).on_click(cx.listener(
+                        move |v, _, _, cx| {
+                            v.toggle_sheet(key, j);
+                            cx.notify()
+                        },
+                    )),
+                );
+                index += 1usize;
+            }
+            body = body.child(list)
+        }
+        body
+    }
+    pub(super) fn toggle_sheet(&mut self, key: Input, j: usize) {
+        let Some(f) = self.plan.files.iter().find(|f| f.key == key) else {
+            return;
+        };
+        let all = self.step().options.markdown.all;
+        let names = f
+            .sheets
+            .iter()
+            .filter(|s| all || s.visible)
+            .map(|s| s.name.clone())
+            .collect();
+        let name = f.sheets[j].name.clone();
+        let set = self.step_mut().sheets.entry(key).or_insert(names);
+        if set.contains(&name) {
+            set.retain(|n| *n != name)
+        } else {
+            set.push(name)
+        }
     }
 }

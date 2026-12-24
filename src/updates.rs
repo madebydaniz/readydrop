@@ -130,6 +130,10 @@ pub(crate) fn work(cx: &App) -> Option<Arc<Work>> {
         None => Gate::default().enter(),
     }
 }
+#[cfg(test)]
+pub(crate) fn active_workers(cx: &App) -> usize {
+    cx.global::<Client>().gate.active.load(Ordering::Acquire)
+}
 pub(crate) fn installing(cx: &App) -> bool {
     cx.try_global::<Client>().is_some_and(|c| c.gate.installing)
 }

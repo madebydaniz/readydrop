@@ -14,6 +14,7 @@ use std::time::Duration;
 pub(crate) enum Group {
     Images,
     Pdf,
+    Documents,
     Video,
     Ocr,
 }
@@ -117,6 +118,7 @@ impl Tools {
         let tool = match group {
             Group::Images => Resize,
             Group::Pdf => Images,
+            Group::Documents => Markdown,
             _ => Extract,
         };
         let mut v = Self::new(
@@ -372,6 +374,24 @@ impl Render for Tools {
         let body = match self.group {
             Group::Video => self.video_page(cx),
             Group::Ocr => self.languages_page(cx),
+            Group::Documents => {
+                let d = self.current(cx).markdown;
+                form::stack()
+                    .child(
+                        section()
+                            .child(self.setting("md-mode", d.mode, &quick::MODES, cx, |o, t| {
+                                o.markdown.mode = t
+                            }))
+                            .child(divider())
+                            .child(
+                                self.setting("md-sheets", d.all, &quick::SHEETS, cx, |o, t| {
+                                    o.markdown.all = t
+                                }),
+                            ),
+                    )
+                    .child(form::hint(tr("md-language-note")))
+                    .child(self.reset(cx))
+            }
             _ => self.defaults_page(cx),
         };
         self.pickers
@@ -600,6 +620,48 @@ mod tests {
         .unwrap();
         cx.run_until_parked();
         h.update(cx, |v, _, _| v.panel::<Panel>()).unwrap()
+    }
+    #[gpui::test]
+    fn markdown_inherits_only_unedited_fields_and_freezes_run(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| install(cx, dir.path().join("flows.json")));
+        let settings = cx.new(|cx| Tools::settings(Group::Documents, cx));
+        let form = panel(Markdown, None, cx);
+        let mut override_options = Options::default();
+        override_options.markdown.mode = markdown::Mode::Force;
+        let shelf = panel(Markdown, Some(override_options), cx);
+        let recipe = panel(Markdown, None, cx);
+        recipe.update(cx, |v, _| {
+            let stored = v.plan.recipe();
+            v.load_recipe(&stored)
+        });
+        let job = form.update(cx, |v, _| {
+            let id = v.step().id;
+            v.document_edits.entry(id).or_default().mode = true;
+            v.step_mut().options.markdown.mode = markdown::Mode::Off;
+            v.job()
+        });
+        settings.update(cx, |v, cx| v.change(cx, |o| o.markdown.all = true));
+        cx.run_until_parked();
+        let now = form.read_with(cx, |v, _| v.step().options.markdown);
+        assert!(now.all && now.mode == markdown::Mode::Off);
+        assert_eq!(
+            shelf.read_with(cx, |v, _| v.step().options.markdown),
+            override_options.markdown
+        );
+        assert_eq!(
+            recipe.read_with(cx, |v, _| v.step().options.markdown),
+            markdown::Settings::default()
+        );
+        assert!(!job.plan.steps[0].options.markdown.all);
+        form.update(cx, |v, _| v.screen = Screen::Run);
+        settings.update(cx, |v, cx| v.change(cx, |o| o.markdown.all = false));
+        cx.run_until_parked();
+        form.update(cx, |v, _| v.screen = Screen::Done);
+        assert_eq!(
+            form.read_with(cx, |v, _| v.job().plan.steps[0].options.markdown),
+            now
+        );
     }
     #[gpui::test]
     fn live_defaults_reach_idle_windows_and_preserve_explicit_steps_and_jobs(

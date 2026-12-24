@@ -402,7 +402,8 @@ fn shelf_tools_are_unique_and_only_in_all_actions() {
             })
             .collect();
         let tools = [
-            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Searchable, Extract,
+            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Searchable,
+            Markdown, Extract,
         ];
         let expected: Vec<_> = tools
             .into_iter()
@@ -481,7 +482,7 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
             if let Some(tool) = tool {
                 assert_eq!(panel.step().tool, tool);
                 let count = match tool {
-                    Merge | Optimize | Searchable => 1,
+                    Merge | Optimize | Searchable | Markdown => 1,
                     Combine | Extract => 3,
                     _ => 2,
                 };
@@ -580,7 +581,12 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
     paths.push(d.path().join("More.pdf"));
     fs::copy(&paths[2], &paths[4]).unwrap();
     cx.update(|cx| install(cx, d.path().join("flows.json")));
-    for tool in Tool::GROUPS.into_iter().flatten().copied().chain([Extract]) {
+    for tool in Tool::GROUPS
+        .into_iter()
+        .flatten()
+        .copied()
+        .chain([Extract, Markdown])
+    {
         let (owner, w) = cx.add_window_view(ShelfWindow::new);
         w.update(|window, cx| {
             owner.update(cx, |v, cx| {
@@ -618,7 +624,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
                 p.step().inputs.len(),
                 match tool {
                     Combine | Extract => 3,
-                    Merge | Optimize | Searchable => 2,
+                    Merge | Optimize | Searchable | Markdown => 2,
                     _ => 1,
                 }
             );
@@ -1010,4 +1016,156 @@ fn language_manager_quick_loading_matches_measured_content(cx: &mut gpui::TestAp
         None,
         form::INLINE_CHROME + 4. + 25. + 99. + 10. + 44.,
     );
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn markdown_quick_geometry_preview_copy_and_delivery(cx: &mut gpui::TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| install(cx, dir.join("flows.json")));
+    let paths = ["Notes.docx", "Table.pdf", "Budget.xlsx"].map(|s| {
+        let p = dir.join(s);
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/markdown")
+                .join(s),
+            &p,
+        )
+        .unwrap();
+        p
+    });
+    assert_quick_scan_height(cx, &paths[..1], Markdown, None, 142.);
+    assert_quick_scan_height(cx, &paths[1..], Markdown, None, 246.);
+    for show in [Show::Current, Show::New, Show::Manager] {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|w, cx| {
+            owner.update(cx, |v, cx| {
+                v.collect(&paths, w, cx);
+            })
+        });
+        w.run_until_parked();
+        w.update(|w, cx| {
+            owner.update(cx, |v, cx| {
+                let mut groups = ShelfAction::all_actions(true, false, false, vec![]);
+                v.media_types().filter(&mut groups);
+                assert!(groups.iter().any(|g| g.title == "md-documents"));
+                v.perform(ShelfAction::Flow(Some(Markdown)), w, cx);
+            })
+        });
+        w.run_until_parked();
+        let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+        assert!(w.debug_bounds("flow-add").is_none());
+        form::click(w, "quick-more");
+        w.update(|_, cx| {
+            panel.update(cx, |v, cx| {
+                assert_eq!(v.size(cx).width, px(408.));
+                let key = v
+                    .plan
+                    .files
+                    .iter()
+                    .find(|f| !f.sheets.is_empty())
+                    .unwrap()
+                    .key;
+                v.toggle_sheet(key, 0);
+                v.toggle_sheet(key, 2);
+                assert!(!v.valid());
+                v.toggle_sheet(key, 1);
+                assert_eq!(v.step().sheets[&key], ["Internal"]);
+                v.show = show;
+                assert_eq!(v.save_row(), show == Show::Manager);
+                if show == Show::Manager {
+                    assert!(!v.valid());
+                    v.folder = Some(dir.to_owned());
+                    let r = v.job().run(&Progress::default(), &[]);
+                    assert!(
+                        r.errors.is_empty()
+                            && r.files.len() == 3
+                            && r.files.iter().all(|f| f.path.parent() == Some(dir))
+                    );
+                }
+                assert!(v.valid() && !v.in_place());
+                cx.notify();
+            })
+        });
+        w.run_until_parked();
+        if show == Show::Manager {
+            continue;
+        }
+        form::click(w, "quick-apply");
+        w.run_until_parked();
+        let expected = w.update(|_, cx| {
+            let p = panel.read(cx);
+            assert!(p.report.errors.is_empty(), "{:?}", p.report.errors);
+            assert!(p.screen == Screen::Done && p.preview.is_some());
+            assert_eq!(p.report.files.len(), 3);
+            let budget = p
+                .report
+                .files
+                .iter()
+                .find(|f| {
+                    f.path
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with("Budget")
+                })
+                .unwrap()
+                .preview_markdown()
+                .unwrap();
+            assert!(budget.starts_with("## Internal") && !budget.contains("Orders"));
+            let destinations = |s: &ShelfWindow| {
+                p.report.files.iter().all(|f| {
+                    s.shelf
+                        .items
+                        .iter()
+                        .any(|i| i.selected && i.path == f.path && i.available())
+                })
+            };
+            match show {
+                Show::Current => assert!(destinations(owner.read(cx))),
+                Show::New => assert!(
+                    cx.windows()
+                        .into_iter()
+                        .filter_map(|h| h.downcast::<ShelfWindow>())
+                        .filter_map(|h| h.read(cx).ok())
+                        .any(destinations)
+                ),
+                Show::Manager => {
+                    assert!(p.report.files.iter().all(|f| f.path.parent() == Some(dir)))
+                }
+            }
+            p.report.files[0].preview_markdown().unwrap()
+        });
+        form::click(w, "md-copy");
+        w.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), expected));
+    }
+}
+
+#[gpui::test]
+fn markdown_guard_outlives_the_form(cx: &mut gpui::TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        install(cx, temp.path().join("flows.json"));
+        crate::updates::install(cx);
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf
+                .add(&[Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/scan.pdf")]);
+            v.perform(ShelfAction::Flow(Some(Markdown)), w, cx)
+        })
+    });
+    w.run_until_parked();
+    w.update(|w, cx| {
+        let p = owner.read(cx).panel::<Panel>();
+        p.update(cx, |v, cx| v.start(false, w, cx));
+        owner.update(cx, |v, cx| v.restore_shelf(w, cx));
+        drop(p);
+        assert_eq!(crate::updates::active_workers(cx), 1);
+    });
+    w.run_until_parked();
+    w.update(|_, cx| assert_eq!(crate::updates::active_workers(cx), 0));
+    assert!(!temp.path().join("Results/scan.md").exists());
 }

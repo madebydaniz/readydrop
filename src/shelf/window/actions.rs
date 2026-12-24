@@ -39,6 +39,7 @@ pub(crate) struct ActionGroup {
 pub(crate) struct Media {
     image: bool,
     pdf: bool,
+    office: bool,
 }
 
 impl Media {
@@ -46,7 +47,8 @@ impl Media {
         groups.retain_mut(|group| {
             group.items.retain(|(action, _)| match action {
                 ShelfAction::Flow(Some(tool)) => {
-                    self.image && tool.accepts_media(MediaKind::Image)
+                    self.office && *tool == Tool::Markdown
+                        || self.image && tool.accepts_media(MediaKind::Image)
                         || self.pdf && tool.accepts_media(MediaKind::Pdf)
                 }
                 _ => true,
@@ -63,6 +65,7 @@ impl ShelfWindow {
             .batch_items()
             .filter(|i| !i.directory && !i.content.textual())
         {
+            media.office |= crate::flow::markdown::office(&item.path);
             match item.media.and_then(|m| m.kind) {
                 Some(MediaKind::Image) => media.image = true,
                 Some(MediaKind::Pdf) => media.pdf = true,
@@ -108,6 +111,10 @@ impl ShelfAction {
                         .collect(),
                 });
             }
+            groups.push(ActionGroup {
+                title: "md-documents",
+                items: vec![(Self::Flow(Some(Tool::Markdown)), Tool::Markdown.label())],
+            });
             general.insert(0, (Self::Flow(None), "flow-library"));
         }
         if nested_text || nonempty {
@@ -168,6 +175,7 @@ impl ShelfAction {
                 Tool::Merge => "M4 21q8-4 8-11V3m-4 4 4-4 4 4M20 21q-8-4-8-11",
                 Tool::Combine => "M7 6V3h14v14h-2M2 9h15v12H2zM2 19l5-5 4 4 2-2 4 4M13 12h.1",
                 Tool::Extract => "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6M7 8h10M7 12h10M7 16h6",
+                Tool::Markdown => "M2 5h20v14H2zM5 15V9l3 3 3-3v6m6-6v6m-3-3 3 3 3-3",
                 Tool::Searchable => {
                     "M13 21H4V3h10l5 5v4M14 3v5h5M7 11h5M7 15h3M20 17a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 20l3 3"
                 }

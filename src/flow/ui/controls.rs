@@ -60,6 +60,7 @@ pub(super) fn detail(kind: Kind) -> String {
     match kind {
         Kind::Image(_, w, h) => ltr(format!("{w} × {h}")),
         Kind::Text => "TXT · UTF-8".into(),
+        Kind::Docx | Kind::Xlsx | Kind::Markdown => kind.ext().to_ascii_uppercase(),
         Kind::Pdf(n) | Kind::ReadPdf(n) => format!(
             "{n} {}",
             tr(if n == 1 { "flow-page" } else { "flow-pages" })
@@ -146,6 +147,12 @@ impl Model {
             ),
             Merge | Optimize | Searchable => tr("flow-pdf"),
             Extract => tr("flow-extract"),
+            Markdown if !s.sheets.is_empty() => tr("md-custom"),
+            Markdown => format!(
+                "{} · {}",
+                tr(quick::MODES[o.markdown.mode as usize].1),
+                tr(quick::SHEETS[usize::from(o.markdown.all)].1)
+            ),
             Strip => tr("flow-strip"),
         }
     }
@@ -489,12 +496,14 @@ impl Panel {
                         })),
                 )
             }
+            Markdown => body = body.child(self.document_fields(cx)),
             Extract | Searchable => body = body.child(self.languages(cx)),
             Optimize => body = body.child(form::hint(tr("flow-lossless"))),
             Merge => body = body.child(form::hint(tr("flow-merge-note"))),
             Compress => (),
         }
-        if matches!(s.tool, Resize | Images | Combine | Extract)
+        if (s.tool == Markdown && self.document_extra_available())
+            || matches!(s.tool, Resize | Images | Combine | Extract)
             || (s.tool == Convert && o.format == Format::Jpeg)
         {
             body = body.child(row().child(action(
@@ -507,6 +516,9 @@ impl Panel {
                     cx.notify()
                 },
             )));
+        }
+        if self.more && s.tool == Markdown && self.document_extra_available() {
+            body = body.child(self.document_extra(cx))
         }
         if self.more && s.tool == Extract {
             body = body.child(self.force(cx));

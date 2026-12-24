@@ -143,12 +143,14 @@ pub(super) struct Original {
     pub path: PathBuf,
     pub info: Result<(Stamp, Kind)>,
     pub alpha: bool,
+    pub sheets: Vec<markdown::Sheet>,
 }
 impl Original {
     pub fn scan(source: Source) -> Self {
         let path = source.path;
         source.reference.remember(&path);
         let mut alpha = false;
+        let mut sheets = vec![];
         let info = if source.content.textual() {
             Err("flow-unsupported")
         } else if source.directory {
@@ -157,6 +159,8 @@ impl Original {
             Stamp::read(&path, source.reference.identity().as_ref()).and_then(|(stamp, data)| {
                 let kind = if is_pdf(&data) {
                     pdf::scan(&data)?
+                } else if markdown::office(&path) {
+                    markdown::scan(&path, &data, &mut sheets)?
                 } else {
                     let picture = pixels::decode(&data)?;
                     alpha = picture.has_alpha();
@@ -170,6 +174,7 @@ impl Original {
             managed: source.content.managed(),
             path,
             alpha,
+            sheets,
             info,
         }
     }
@@ -181,6 +186,7 @@ pub(super) struct Step {
     pub tool: Tool,
     pub options: Options,
     pub inputs: Vec<Input>,
+    pub sheets: HashMap<Input, Vec<String>>,
 }
 impl Step {
     pub fn new(tool: Tool, options: Options) -> Self {
@@ -195,6 +201,7 @@ impl Step {
             Optimize => "Optimized",
             Extract => "Extracted Text",
             Searchable => "Searchable",
+            Markdown => "Markdown",
         };
         Self {
             id: Uuid::new_v4(),
@@ -202,6 +209,7 @@ impl Step {
             tool,
             options,
             inputs: vec![],
+            sheets: Default::default(),
         }
     }
     pub fn validate(&self) -> Result<()> {
@@ -219,6 +227,14 @@ impl Step {
         self.validate_options()
     }
     pub(super) fn validate_options(&self) -> Result<()> {
+        if self.tool == Markdown
+            && self
+                .inputs
+                .iter()
+                .any(|k| self.sheets.get(k).is_some_and(Vec::is_empty))
+        {
+            return Err("md-no-sheets");
+        }
         if self.tool == Strip && self.options.metadata.empty() {
             return Err("quick-select-tags");
         }
@@ -235,7 +251,13 @@ impl Step {
     }
     fn output(&self, source: Option<&Item>, kind: Kind) -> Item {
         let key = Input::output(self.id, self.tool as u8, source.map(|i| i.key));
-        let stem = if let Some(source) = source.filter(|_| self.inputs.len() > 1) {
+        let stem = if let Some(i) = source.filter(|_| self.tool == Markdown) {
+            Path::new(&i.name)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        } else if let Some(source) = source.filter(|_| self.inputs.len() > 1) {
             let stem = Path::new(&source.name)
                 .file_stem()
                 .unwrap_or_default()
@@ -262,6 +284,15 @@ impl Step {
                     .ok_or(MISSING)
             })
             .collect::<Result<Vec<_>>>()?;
+        if self.tool == Markdown
+            && self.options.markdown.mode != markdown::Mode::Off
+            && self.options.ocr.languages.empty()
+            && items
+                .iter()
+                .any(|i| matches!(i.kind, Kind::Pdf(_) | Kind::ReadPdf(_)))
+        {
+            return Err("ocr-language");
+        }
         if self.tool.combined() {
             let pages = items.iter().map(|i| i.kind.pages()).sum();
             if pages > 1000 {
@@ -285,6 +316,7 @@ impl Step {
                         let (w, h) = pixels::dimensions(w, h, o)?;
                         Kind::Image(f, w, h)
                     }
+                    (Markdown, _) => Kind::Markdown,
                     (Convert, Kind::Image(_, w, h)) => Kind::Image(o.format, w, h),
                     _ => i.kind,
                 };
@@ -321,6 +353,20 @@ impl<F, S> Default for Graph<F, S> {
 }
 pub(super) type Plan = Graph<Original, Step>;
 impl Plan {
+    pub(super) fn has_pdf(&self, s: &Step) -> bool {
+        s.inputs.iter().any(|key| {
+            key.producer().is_some()
+                || self.files.iter().any(|f| {
+                    f.key == *key && matches!(f.info, Ok((_, Kind::Pdf(_) | Kind::ReadPdf(_))))
+                })
+        })
+    }
+    pub(super) fn needs_models(&self, s: &Step) -> bool {
+        s.tool.uses_ocr()
+            || (s.tool == Markdown
+                && s.options.markdown.mode != markdown::Mode::Off
+                && self.has_pdf(s))
+    }
     pub(super) fn quick_output(&self, step: &Step) -> QuickOutput {
         let managed = self
             .files

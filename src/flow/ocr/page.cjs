@@ -1,6 +1,7 @@
 // A fresh, offline process for one page. Input and output are private file descriptors.
 const fs = require('node:fs');
 const [langs, force, page, total, width, height, output, models] = process.argv.slice(1);
+const documentMode = output.startsWith('markdown');
 const cap = 12_000_000;
 
 class PageError extends Error {
@@ -13,13 +14,13 @@ class PageError extends Error {
 function finish(status, text = '', quality, placement) {
   text = text.replace(/\r\n?/g, '\n').trim();
   if (Buffer.byteLength(text) > 512 * 1024) throw new PageError(21);
-  fs.writeFileSync(1, JSON.stringify({ status, text, quality, placement }));
+  fs.writeFileSync(1, JSON.stringify({ status, text, quality, placement, graphics, skipped }));
 }
 
 async function recognize(data, w, h, view) {
   if (!data.some(x => x < 245)) {
     if (view?.damaged?.length) throw new PageError(24);
-    return finish('blank');
+    return documentMode ? documentResult('blank') : finish('blank');
   }
   const core = await require('./tesseract-core-simd-lstm.cjs')();
   for (const code of langs.split('+')) {
@@ -40,7 +41,7 @@ async function recognize(data, w, h, view) {
     return text;
   }
   const text = read();
-  if (!text) return finish('empty');
+  if (!text) return documentMode ? documentResult('empty') : finish('empty');
   const compare = langs.split('+').includes('fas') && +width && data.length <= 2_000_000;
   if (+width && !compare) return finish('ocr', text);
   let lines = layout(api, text);
@@ -53,6 +54,7 @@ async function recognize(data, w, h, view) {
     }
   }
   const ordered = lines.map(readingOrder).join('\n');
+  if (documentMode) return documentResult('ocr', lines, ordered, view, w, h);
   finish('ocr', ordered, quality, view ? placed(lines, view, w, h) : undefined);
 }
 
@@ -76,19 +78,23 @@ async function run() {
   const p = doc.getPage(+page);
   try {
     if (p.getObjectCount() > 20000) throw new PageError(21);
-    const native = output === 'layer' && nativeWords(p);
+    const native = (output === 'layer' || documentMode) && nativeWords(p);
     let text = '';
     if (force !== '1') {
       try { text = p.getText(); } catch { text = ''; }
-      if (!native.repair && usable(p, text)) return finish('native', text);
+      if (!documentMode && !native.repair && usable(p, text)) return finish('native', text);
     }
     const { originalWidth: w, originalHeight: h } = p.getOriginalSize();
     const scale = Math.min(300 / 72, 6000 / Math.max(w, h), Math.sqrt(cap / (w * h)));
     if (!(w > 0 && h > 0 && scale > 0 && w * scale >= 1 && h * scale >= 1))
       throw new PageError(21);
+    if (documentMode) {
+      const ocr = prepareDocument(p, native, text, Math.floor(w * scale), Math.floor(h * scale));
+      if (!ocr) return documentResult('native');
+    }
     const bitmap = await p.render({ scale, colorSpace: 'Gray', render: 'bitmap', transparent: false });
     if (bitmap.width * bitmap.height !== bitmap.data.length) throw new PageError(23);
-    const view = output === 'layer' && geometry(p, bitmap.width, bitmap.height, native);
+    const view = (output === 'layer' || (documentMode && force !== '1')) && geometry(p, bitmap.width, bitmap.height, native);
     await recognize(bitmap.data, bitmap.width, bitmap.height, view);
   } finally {
     p.close();

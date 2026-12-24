@@ -23,6 +23,7 @@ impl Panel {
         for (key, tools) in [
             ("flow-photo", Tool::GROUPS[0]),
             ("flow-pdf", Tool::GROUPS[1]),
+            ("md-documents", &[Markdown][..]),
             ("menu-text-actions", &[Extract][..]),
         ] {
             let mut list = card()
@@ -38,8 +39,10 @@ impl Panel {
                                 let step = v.step_mut();
                                 if step.tool != t {
                                     step.tool = t;
+                                    step.sheets.clear();
                                     step.options = opt;
                                     let id = step.id;
+                                    v.document_edits.remove(&id);
                                     v.inherited.insert(id);
                                 }
                                 v.edit(v.active, cx);
@@ -214,7 +217,9 @@ impl Panel {
                 .child(action("flow-reset-run", false, cx, move |v, _, cx| {
                     let options = v.defaults(cx).get(t);
                     v.step_mut().options = options;
+                    v.step_mut().sheets.clear();
                     let id = v.step().id;
+                    v.document_edits.remove(&id);
                     v.inherited.insert(id);
                     v.edit(v.active, cx)
                 })),
@@ -291,14 +296,53 @@ impl Panel {
                     }))
                 }),
         );
-        if self.is_quick() && self.step().tool.uses_ocr() && self.scan_errors().next().is_some() {
+        if self.is_quick()
+            && (self.step().tool.uses_ocr() || self.step().tool == Markdown)
+            && self.scan_errors().next().is_some()
+        {
             let skipped = self.scan_errors().fold(
                 card().child(heading(tr("flow-skipped"))),
                 |list, (path, reason)| list.child(Model::scan_warning(path, reason)),
             );
             body = body.child(skipped);
         }
-        if let Some(preview) = &self.preview {
+        for (i, f) in r.files.iter().enumerate() {
+            if let Some(notes) = &f.markdown {
+                let name = f
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                let mut file = card().child(
+                    row().child(label(ltr(name)).truncate()).child(
+                        crate::ui::components::button::secondary(("md-view", i), "md-preview")
+                            .on_click(cx.listener(move |v, _, _, cx| v.show_markdown(i, cx))),
+                    ),
+                );
+                for key in notes {
+                    file = file.child(form::hint(tr(key)))
+                }
+                if self.markdown_file == Some(i)
+                    && let Some(preview) = &self.preview
+                {
+                    file = file.child(preview.clone()).child(action(
+                        "md-copy",
+                        false,
+                        cx,
+                        |v, _, cx| {
+                            if let Some(p) = &v.preview {
+                                p.update(cx, |t, cx| t.copy(true, cx))
+                            }
+                        },
+                    ));
+                }
+                body = body.child(file);
+            }
+        }
+        if self.markdown_file.is_none()
+            && let Some(preview) = &self.preview
+        {
             body = body.child(
                 card()
                     .child(row().child(heading("TXT · UTF-8".into())).child(action(

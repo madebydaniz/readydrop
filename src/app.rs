@@ -113,6 +113,11 @@ fn build_window(
             }
             if let Some(saved) = saved {
                 view.restore(saved, window, cx);
+                if option_env!("RD_UPDATER_TEST_PROFILE").is_some()
+                    && std::env::args_os().any(|arg| arg == "--qa-markdown")
+                {
+                    crate::flow::ui::open(&view, Some(crate::flow::Tool::Markdown), window, cx);
+                }
             }
             if let Some(files) = files {
                 view.collect(files.paths(), window, cx);

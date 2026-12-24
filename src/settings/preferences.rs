@@ -162,6 +162,7 @@ enum Page {
     Archives,
     Pictures,
     Documents,
+    Markdown,
     Video,
     Ocr,
     Storage,
@@ -181,6 +182,7 @@ impl Page {
             Self::Archives => "archives",
             Self::Pictures => "flow-photo",
             Self::Documents => "flow-pdf",
+            Self::Markdown => "md-documents",
             Self::Video => "pref-video",
             Self::Ocr => "pref-ocr",
             Self::Storage => "pref-storage",
@@ -558,7 +560,7 @@ impl Preferences {
                     .child(self.updates(dark, cx)),
                 Page::Archives => div().child(self.archives.clone().unwrap()),
                 Page::Storage => unreachable!("storage routes through General"),
-                Page::Pictures | Page::Documents | Page::Ocr | Page::Video => {
+                Page::Pictures | Page::Documents | Page::Markdown | Page::Ocr | Page::Video => {
                     div().child(self.tools.clone().unwrap())
                 }
             })
@@ -612,6 +614,7 @@ impl Preferences {
                 (Page::Pictures,"M3 4h18v16H3zM4 16l5-6 5 5 3-3 4 5M16 8h1",0x42ae77),
                 (Page::Documents,"M5 2h10l4 4v16H5zM9 10h6m-6 4h6m-6 4h4",0xdd5255),
                 (Page::Video,"M3 6h12v12H3zM15 10l6-3v10l-6-3",0x2659a3),
+                (Page::Markdown,"M4 3h16v18H4zM7 8h10M7 12h10M7 16h6",0x3872b3),
                 (Page::Ocr,"M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8h8m-4 0v8",0x00979d),
                 (Page::Archives,"M3 4h18v5H3zM5 9v11h14V9M10 13h4",0xed9727)
             ].into_iter().enumerate().map(|(i,(page,path,color))| {

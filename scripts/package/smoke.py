@@ -15,6 +15,7 @@ WIN = os.name == 'nt'
 SUFFIX = '.exe' if WIN else ''
 QA = Path(__file__).resolve().parent
 FILTERS = [
+    'markdown_installed_documents',
     'resize_current', 'live_video_defaults_drive_preview', 'codecs_and_size',
     'rejects_bigger_copies', 'seed_model_recognizes', 'stop_a_live_child',
     'second_publication_failure_or_cancel', 'removal_survives_restart',

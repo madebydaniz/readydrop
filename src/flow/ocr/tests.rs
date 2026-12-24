@@ -155,6 +155,8 @@ fn ocr_scale_choice_requires_evidence_beyond_line_count() {
         status: Status::Ocr,
         text: text.into(),
         placement: None,
+        graphics: false,
+        skipped: false,
         quality: Some(Quality {
             confidence,
             coverage,

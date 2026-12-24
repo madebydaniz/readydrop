@@ -118,7 +118,9 @@ impl Book {
             return Err(LIMIT);
         }
         match kind {
-            Kind::ReadPdf(_) | Kind::Text => return Err(UNSUPPORTED),
+            Kind::ReadPdf(_) | Kind::Text | Kind::Docx | Kind::Xlsx | Kind::Markdown => {
+                return Err(UNSUPPORTED);
+            }
             Kind::Pdf(_) => {
                 let (mut part, n) = read(data)?;
                 if n != kind.pages() {

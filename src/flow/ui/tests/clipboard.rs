@@ -284,6 +284,7 @@ fn menu_uses_scanned_media_for_extensionless_files(cx: &mut TestAppContext) {
                     .flat_map(|g| &g.items)
                     .any(|(a, _)| matches!(a,ShelfAction::Flow(Some(t)) if *t==tool))
             };
+            assert_eq!(has(Markdown), pdf);
             let found = (has(Resize), has(Searchable), has(Extract));
             if found != (image, pdf, image || pdf) {
                 mismatches.push((index, found));

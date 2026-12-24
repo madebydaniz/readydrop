@@ -86,6 +86,7 @@ pub(super) struct Published {
     pub after: u64,
     pub replace: Option<Input>,
     pub unchanged: bool,
+    pub markdown: Option<Vec<&'static str>>,
     indexed_from: Option<([u8; 32], ocr::Settings)>,
 }
 #[derive(Default)]
@@ -194,11 +195,15 @@ impl Job {
                 } else {
                     &step.inputs[i..=i]
                 };
-                if step.tool == Searchable {
+                if matches!(step.tool, Searchable | Markdown) {
                     p.file.store(i + 1, Relaxed);
                     p.pages.store(0, Relaxed);
                 }
-                let gate = if step.tool.uses_ocr() { &OCR } else { &CODEC };
+                let gate = if step.tool.uses_ocr() || step.tool == Markdown {
+                    &OCR
+                } else {
+                    &CODEC
+                };
                 let _guard = loop {
                     use std::sync::TryLockError;
                     match gate.try_lock() {
@@ -220,7 +225,7 @@ impl Job {
                 // Searchable also verifies the exact parent bytes and OCR settings on retry.
                 let cached = previous.iter().find(|f| {
                     f.key == item.key
-                        && (step.tool == Searchable
+                        && (matches!(step.tool, Searchable | Markdown)
                             || inputs.iter().all(|k| matches!(k, Input::Shelf(_))))
                 });
                 if step.tool != Extract && run.temp.is_none() && cached.is_some() {
@@ -249,6 +254,11 @@ impl Job {
             }
         }
         run.report
+    }
+}
+impl Published {
+    pub fn preview_markdown(&self) -> Result<String> {
+        String::from_utf8(self.stamp.checked(&self.path)?).map_err(|_| INVALID)
     }
 }
 impl Artifact {
@@ -366,6 +376,33 @@ impl Run<'_> {
             let (text, before) = self.extract(idx, step)?;
             return self.store((idx, step), inputs, out, cached, text, before);
         }
+        if step.tool == Markdown {
+            let key = inputs[0];
+            let f = self.ready.get(&key).ok_or(MISSING)?;
+            let bytes = f.stamp.checked(&f.path)?;
+            if self.temp.is_some()
+                && let Some(old) = cached
+                    .filter(|old| old.markdown.is_some() && old.stamp.checked(&old.path).is_ok())
+            {
+                self.report.files.push(old.clone());
+                self.progress.done.fetch_add(1, Relaxed);
+                return Ok(());
+            }
+            let (md, notes) = markdown::convert(
+                &bytes,
+                f.kind,
+                step.options,
+                step.sheets.get(&key).map(Vec::as_slice),
+                self.models,
+                self.progress,
+            )?;
+            self.store((idx, step), inputs, out, cached, md, bytes.len() as u64)?;
+            if let Some(published) = self.report.files.last_mut().filter(|f| f.key == out.key) {
+                published.markdown = Some(notes)
+            }
+            self.progress.done.fetch_add(1, Relaxed);
+            return Ok(());
+        }
         let mut book = step.tool.document().then(pdf::Book::new);
         let mut data = vec![];
         let mut before = 0;
@@ -468,6 +505,7 @@ impl Run<'_> {
                     after,
                     replace,
                     unchanged,
+                    markdown: None,
                     indexed_from: None,
                 });
                 return Ok(());
@@ -494,6 +532,7 @@ impl Run<'_> {
                     path: path.clone(),
                     stamp: ready_stamp.clone(),
                     unchanged: false,
+                    markdown: None,
                     indexed_from: (step.tool == Searchable)
                         .then(|| (self.ready[&inputs[0]].stamp.hash, step.options.ocr)),
                     before,

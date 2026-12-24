@@ -21,7 +21,7 @@ pub(super) fn stage(
     tmp.as_file().sync_all().map_err(|_| error)?;
     let (stamp, bytes) = Stamp::read(tmp.path(), None)?;
     let valid = match kind {
-        Kind::Text => {
+        Kind::Text | Kind::Markdown => {
             std::str::from_utf8(&bytes).is_ok_and(|s| !s.trim().is_empty() && !s.contains('\0'))
         }
         _ => inspect(&bytes)? == kind,
@@ -133,7 +133,7 @@ impl Run<'_> {
             tmp.persist(path).map_err(|_| error)?;
             path.clone()
         } else {
-            let requested = if step.tool.combined() {
+            let requested = if step.tool.combined() || step.tool == Markdown {
                 dir.join(&out.name)
             } else {
                 let mut name = path.file_stem().ok_or(INVALID)?.to_owned();

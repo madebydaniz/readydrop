@@ -75,6 +75,7 @@ enum Screen {
 type Panel = TextForm<Model, Field>;
 struct Model {
     inherited: std::collections::HashSet<uuid::Uuid>,
+    document_edits: std::collections::HashMap<Uuid, quick::DocumentEdits>,
     _defaults: gpui::Subscription,
     screen: Screen,
     content_height: Option<f32>,
@@ -96,6 +97,7 @@ struct Model {
     task: Option<gpui::Task<()>>,
     picker: Option<gpui::Task<()>>,
     report: Report,
+    markdown_file: Option<usize>,
     preview: Option<gpui::Entity<crate::ui::components::text_preview::TextPreview>>,
     note: Option<&'static str>,
     selected: bool,
@@ -122,6 +124,9 @@ fn effective_defaults(shelf: &Defaults, cx: &App) -> Defaults {
         options.ocr.languages = defaults.get(Extract).ocr.languages;
         defaults.set(Searchable, Some(options));
     }
+    let mut documents = defaults.get(Markdown);
+    documents.ocr.languages = defaults.get(Extract).ocr.languages;
+    defaults.set(Markdown, Some(documents));
     defaults
 }
 pub(crate) fn open(
@@ -167,6 +172,7 @@ pub(crate) fn open(
         let panel = Panel::new(
             Model {
                 inherited: Default::default(),
+                document_edits: Default::default(),
                 _defaults: cx
                     .observe_global::<Store>(|this: &mut Panel, cx| this.refresh_defaults(cx)),
                 screen: Screen::Scan,
@@ -196,6 +202,7 @@ pub(crate) fn open(
                 picker: None,
                 report: Report::default(),
                 preview: None,
+                markdown_file: None,
                 note: None,
                 selected,
             },
@@ -219,7 +226,7 @@ impl Model {
     }
     fn model_problem(&self, cx: &App) -> Option<&'static str> {
         let m = cx.try_global::<ocr::models::Manager>()?;
-        for s in self.plan.steps.iter().filter(|s| s.tool.uses_ocr()) {
+        for s in self.plan.steps.iter().filter(|s| self.plan.needs_models(s)) {
             if !m.engine {
                 return Some(ocr::RUNTIME);
             }
@@ -391,6 +398,7 @@ impl Panel {
     }
     fn load_recipe(&mut self, recipe: &recipes::Recipe) {
         self.inherited.clear();
+        self.document_edits.clear();
         self.plan.load(recipe);
     }
     fn refresh_defaults(&mut self, cx: &mut Context<Self>) {
@@ -407,7 +415,20 @@ impl Panel {
             if !m.inherited.contains(&s.id) {
                 continue;
             }
-            let o = defaults.get(s.tool);
+            let mut o = defaults.get(s.tool);
+            if s.tool == Markdown
+                && let Some(edits) = m.document_edits.get(&s.id)
+            {
+                if edits.mode {
+                    o.markdown.mode = s.options.markdown.mode
+                }
+                if edits.sheets {
+                    o.markdown.all = s.options.markdown.all
+                }
+                if edits.language {
+                    o.ocr.languages = s.options.ocr.languages
+                }
+            }
             if s.options != o {
                 s.options = o;
                 if m.active == i {
@@ -506,7 +527,7 @@ impl Panel {
             .plan
             .steps
             .iter()
-            .filter(|s| s.tool.uses_ocr())
+            .filter(|s| job.plan.needs_models(s))
             .map(|s| s.options.ocr.languages);
         let models = match cx
             .try_global::<ocr::models::Manager>()
@@ -541,6 +562,7 @@ impl Panel {
             ocr::Cache::default()
         };
         self.preview = None;
+        self.markdown_file = None;
         let work = cx.background_spawn(async move {
             let result = job.execute(&p, &prior, cache, models);
             (result, work_guard)
@@ -566,7 +588,7 @@ impl Panel {
                             });
                         let close = success
                             && !save_failed
-                            && s.step().tool != Extract
+                            && !matches!(s.step().tool, Extract | Markdown)
                             && !(s.step().tool == Searchable && s.scan_errors().next().is_some());
                         view.update(cx, |v, cx| {
                             s.present(&report.files[previous.min(report.files.len())..], v, w, cx);
@@ -580,6 +602,11 @@ impl Panel {
                         }
                         if save_failed {
                             s.report = report;
+                            if let Some(i) =
+                                s.report.files.iter().position(|f| f.markdown.is_some())
+                            {
+                                s.show_markdown(i, cx);
+                            }
                             s.go(Screen::Done, cx);
                             s.note = Some("flow-store-error");
                             return;
@@ -592,9 +619,33 @@ impl Panel {
                     s.folder = None;
                 }
                 s.report = report;
+                if let Some(i) = s.report.files.iter().position(|f| f.markdown.is_some()) {
+                    s.show_markdown(i, cx);
+                }
                 s.go(Screen::Done, cx);
             });
         }));
+    }
+    fn show_markdown(&mut self, i: usize, cx: &mut Context<Self>) {
+        let file = self.report.files[i].clone();
+        self.markdown_file = Some(i);
+        self.preview = None;
+        let work = cx.background_spawn(async move { file.preview_markdown() });
+        self.picker = Some(cx.spawn(async move |this, cx| {
+            let text = work.await;
+            let _ = this.update(cx, |v, cx| {
+                v.picker = None;
+                match text {
+                    Ok(s) => {
+                        v.preview =
+                            Some(crate::ui::components::text_preview::TextPreview::new(s, cx))
+                    }
+                    Err(k) => v.note = Some(k),
+                }
+                cx.notify()
+            });
+        }));
+        cx.notify();
     }
     fn result_text(&self, report: &Report) -> String {
         if self.step().tool == Extract && !report.cancelled {
@@ -623,7 +674,7 @@ impl Panel {
             same,
             tr("flow-errors"),
             report.errors.len()
-                + if self.step().tool == Searchable {
+                + if matches!(self.step().tool, Searchable | Markdown) {
                     self.scan_errors().count()
                 } else {
                     0
