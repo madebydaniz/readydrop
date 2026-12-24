@@ -42,6 +42,10 @@ fn redaction_quick_uses_selection_review_delivery_and_snapshot(cx: &mut gpui::Te
         assert_eq!(batch.files.len(), 1);
         assert_eq!(v.document().unwrap().selected(), 1);
         assert!(!batch.can_apply());
+        assert_eq!(
+            labels::ReviewSummary::new(batch, false).blocked,
+            Some("red-check-files")
+        );
     });
     w.update(|_, cx| {
         cx.global_mut::<Store>()
@@ -127,7 +131,7 @@ fn redaction_draw_move_delete_zoom_and_publish_new_shelf(cx: &mut gpui::TestAppC
             assert!(panel.read_with(w, |p, _| p.document().unwrap().hits.is_empty()));
         }
     }
-    form::click(w, "video-after");
+    form::click(w, "red-after");
     form::click(w, "red-confirm");
     form::click(w, "red-batch");
     cx.update(|cx| {
@@ -177,7 +181,7 @@ fn redaction_occurrences_and_views_survive_navigation(cx: &mut gpui::TestAppCont
     w.run_until_parked();
     w.simulate_keystrokes("tab");
     w.run_until_parked();
-    assert!(panel.read_with(w, |p, _| p.field == Some(Field::Search)));
+    assert!(panel.read_with(w, |p, _| p.field == Some(Field::AddMatches)));
     form::click(w, "match-2");
     let text = panel.read_with(w, |p, _| p.locations[0].text.clone().unwrap());
     let idx = source.rfind("qa@example.org").unwrap();
@@ -193,7 +197,7 @@ fn redaction_occurrences_and_views_survive_navigation(cx: &mut gpui::TestAppCont
         assert_eq!(v.locations[0].active, Some(2));
         assert_eq!(v.locations[0].text.as_ref(), Some(&text));
     });
-    form::click(w, "video-after");
+    form::click(w, "red-after");
     text.read_with(w, |t, _| {
         assert_eq!(t.source_state().0.matches("qa@example.org").count(), 1)
     });
@@ -219,7 +223,7 @@ fn redaction_occurrences_and_views_survive_navigation(cx: &mut gpui::TestAppCont
     }
     form::click(w, "check-match-1");
     assert!(!panel.read_with(w, |v, _| v.document().unwrap().reviewed));
-    form::click(w, "flow-done");
+    form::click(w, "red-close");
     assert!(panel.read_with(w, |p, _| p.host.is_none() && p.page == Page::Setup));
 }
 #[gpui::test]
@@ -313,7 +317,7 @@ fn edit_individual_ocr_boxes_and_manual_regions(cx: &mut gpui::TestAppContext) {
     form::click(w, "red-delete");
     drag(w, (80., 80.), (140., 120.));
     drag(w, (80., 80.), (52., 70.));
-    form::click(w, "video-after");
+    form::click(w, "red-after");
     w.simulate_keystrokes("backspace");
     w.run_until_parked();
     panel.read_with(w, |p, _| {
@@ -401,7 +405,7 @@ fn redaction_later_page_keeps_first_page_edits_and_zoom(cx: &mut gpui::TestAppCo
     let first = w.debug_bounds("region-pending").unwrap();
     assert!(w.debug_bounds("region-editor").is_none());
     form::click(w, "@200%");
-    form::click(w, "video-after");
+    form::click(w, "red-after");
     assert_eq!(first, w.debug_bounds("region-pending").unwrap());
     panel.read_with(w, |v, _| assert!(!v.after));
     panel.update(w, |v, cx| {
@@ -559,12 +563,28 @@ fn redaction_pdf_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
             panel.read_with(w, |p, _| p.document().unwrap().selected()),
             1
         );
+        let actions = |w: &mut gpui::VisualTestContext| {
+            ["red-confirm-page", "red-batch"].map(|key| w.debug_bounds(key).unwrap())
+        };
+        let initial = actions(w);
+        assert!(w.debug_bounds("red-confirm").is_none());
         for n in [1, 2, 3, 0] {
             assert_eq!(get_page(w), n);
-            assert!(!panel.read_with(w, |v, _| v.batch.as_ref().unwrap().can_apply()));
-            form::click(w, "red-confirm");
+            panel.read_with(w, |v, _| {
+                let summary = labels::ReviewSummary::new(v.batch.as_ref().unwrap(), false);
+                assert_eq!(
+                    (summary.ready, summary.blocked),
+                    (0, Some("red-check-pages"))
+                );
+            });
+            assert_eq!(initial, actions(w));
+            form::click(w, "red-confirm-page");
         }
-        assert!(panel.read_with(w, |v, _| v.batch.as_ref().unwrap().can_apply()));
+        panel.read_with(w, |v, _| {
+            let summary = labels::ReviewSummary::new(v.batch.as_ref().unwrap(), false);
+            assert_eq!((summary.ready, summary.blocked), (1, None));
+        });
+        assert_eq!(initial, actions(w));
         form::click(w, "red-batch");
         w.update(|_, cx| {
             let p = panel.read(cx);
@@ -664,7 +684,7 @@ fn redaction_pdf_background_page_keeps_active_view_and_decisions(cx: &mut gpui::
     form::click(w, "match-0");
     form::click(w, "check-match-1");
     form::click(w, "@200%");
-    form::click(w, "red-confirm");
+    form::click(w, "red-confirm-page");
     assert!(w.debug_bounds("red-preview-busy").is_some());
     deliver(w);
     assert!(
@@ -677,6 +697,11 @@ fn redaction_pdf_background_page_keeps_active_view_and_decisions(cx: &mut gpui::
     w.simulate_resize(gpui::size(px(950.), px(670.)));
     w.run_until_parked();
     let resized = bounds(w);
+    form::click(w, "red-drag");
+    assert!(w.debug_bounds("help-details").is_some());
+    assert_eq!(bounds(w), resized);
+    form::click(w, "red-drag");
+    assert!(w.debug_bounds("help-details").is_none());
     form::click(w, "red-next");
     form::click(w, "red-prev");
     assert_eq!(bounds(w), resized);
@@ -692,6 +717,33 @@ fn redaction_pdf_background_page_keeps_active_view_and_decisions(cx: &mut gpui::
                 .as_ref()
                 .unwrap()
                 .reviewed
+        );
+    });
+
+    w.simulate_resize(gpui::size(px(490.), px(420.)));
+    w.run_until_parked();
+    assert!(w.debug_bounds("red-findings-pane").is_none());
+    let footer = w.debug_bounds("red-batch").unwrap();
+    let area = w.debug_bounds("red-preview-area").unwrap();
+    assert!(area.size.height > px(100.));
+    assert!(w.debug_bounds("red-page-next").unwrap().bottom() <= area.top());
+    assert!(footer.right() <= px(490.) && footer.bottom() <= px(420.));
+    form::click(w, "red-list-button");
+    assert!(w.debug_bounds("red-add-page").is_some());
+    assert_eq!(w.debug_bounds("red-batch").unwrap(), footer);
+    let list = w.debug_bounds("red-findings-pane").unwrap();
+    for key in ["bulk-select", "bulk-clear", "red-find", "match-0"] {
+        let control = w.debug_bounds(key).unwrap();
+        assert!(control.left() >= list.left() && control.right() <= list.right());
+        assert!(control.bottom() <= list.bottom());
+    }
+    form::click(w, "red-preview");
+    assert_eq!(w.debug_bounds("red-preview-area").unwrap(), area);
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.document().unwrap().selected(), 1);
+        assert_eq!(
+            labels::ReviewSummary::new(v.batch.as_ref().unwrap(), true).blocked,
+            Some("red-wait-scan")
         );
     });
 }

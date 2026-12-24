@@ -296,13 +296,51 @@ pub(crate) fn with_state(
     style: ButtonStyle,
     state: ButtonState,
 ) -> Button {
-    let title = if let Some(label) = key.strip_prefix('@') {
+    titled(id, key, title(key), style, state)
+}
+
+pub(super) fn title(key: &'static str) -> String {
+    if let Some(label) = key.strip_prefix('@') {
         label.to_owned()
     } else if matches!(key, "ZIP" | "7z" | "×" | "+" | "‹" | "›" | "✓") {
         key.into()
     } else {
         tr(key)
-    };
+    }
+}
+
+pub(crate) fn counted_submit<T: 'static>(
+    id: &'static str,
+    key: &'static str,
+    count: usize,
+    blocked: Option<&'static str>,
+    cx: &Context<T>,
+    f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Button {
+    let title = crate::i18n::counted(key, count);
+    let mut button = titled(
+        id,
+        id,
+        title.clone(),
+        ButtonStyle::Primary,
+        blocked.is_none().into(),
+    );
+    if let Some(reason) = blocked {
+        button.element = button
+            .element
+            .aria_label(format!("{title}. {}", tr(reason)))
+            .tooltip(move |_, cx| cx.new(|_| super::form::Tip(tr(reason))).into());
+    }
+    button.on_click(cx.listener(move |v, _, w, cx| f(v, w, cx)))
+}
+
+fn titled(
+    id: impl Into<gpui::ElementId>,
+    key: &'static str,
+    title: String,
+    style: ButtonStyle,
+    state: ButtonState,
+) -> Button {
     let enabled = state == ButtonState::Enabled;
     let id = id.into();
     let el = if enabled {

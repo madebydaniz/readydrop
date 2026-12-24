@@ -4,6 +4,7 @@ pub(crate) mod finding;
 pub(crate) mod form;
 pub(crate) mod frame;
 pub(crate) mod input;
+pub(crate) mod navigation;
 mod paragraph;
 pub(crate) mod picker;
 pub(crate) mod preferences;

@@ -9,6 +9,7 @@ use form::{divider, hint, section};
 use redact::{Batch, CATEGORIES, CUSTOM, MANUAL, Review, ScanEvent};
 use std::collections::HashSet;
 mod host;
+mod labels;
 mod review;
 use host::Hosted;
 #[derive(Default)]
@@ -26,10 +27,11 @@ struct Location {
 #[derive(Clone, Copy, PartialEq)]
 enum Field {
     Search,
+    AddMatches,
 }
 impl FieldKey for Field {
     fn left_aligned(self) -> bool {
-        true
+        self == Self::Search
     }
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -90,6 +92,7 @@ struct Model {
     locations: Vec<FileView>,
     compact_list: bool,
     search_hidden: bool,
+    help_open: bool,
     opening: bool,
     rescan: Option<usize>,
     new_shelf: Uuid,
@@ -148,6 +151,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
                 locations: vec![],
                 compact_list: false,
                 search_hidden: false,
+                help_open: false,
                 opening: false,
                 rescan: None,
                 new_shelf: Uuid::new_v4(),
@@ -170,11 +174,20 @@ impl Fields<Field> for Panel {
         if self.editing_disabled() {
             vec![]
         } else {
-            vec![Field::Search]
+            vec![if self.page == Page::Review {
+                Field::AddMatches
+            } else {
+                Field::Search
+            }]
         }
     }
     fn escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.back(w, cx)
+        if self.help_open {
+            self.help_open = false;
+            cx.notify();
+        } else {
+            self.back(w, cx)
+        }
     }
     fn submit(&mut self, _: Field, w: &mut Window, cx: &mut Context<Self>) {
         if self.page == Page::Setup {
@@ -229,6 +242,7 @@ impl Panel {
         self.detail = None;
         self.image = None;
         self.compact_list = false;
+        self.help_open = false;
         self.after = false;
     }
     fn choose(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -584,7 +598,8 @@ impl Panel {
                 }
                 info = info
                     .child(small(format!(
-                        "{} / {}",
+                        "{} · {} / {}",
+                        tr("red-file-selected"),
                         file.selected(),
                         file.pages
                             .iter()
@@ -651,11 +666,12 @@ impl Render for Panel {
                 .items_center()
                 .child(form::loading("red-applying"))
                 .child(small(format!(
-                    "{} / {}",
-                    self.progress.done.load(Relaxed),
+                    "{} {} / {}",
+                    tr("red-file"),
+                    self.progress.file.load(Relaxed),
                     self.sources.len()
                 )))
-                .when(self.has_pdf, |r| {
+                .when(self.has_pdf && self.progress.pages.load(Relaxed) > 0, |r| {
                     r.child(small(format!(
                         "{} {} / {}",
                         tr("red-page"),
@@ -681,7 +697,7 @@ impl Render for Panel {
                 self.setup(cx),
             )
         } else {
-            (action("flow-done", true, cx, Self::back), self.done(cx))
+            (action("red-close", true, cx, Self::back), self.done(cx))
         };
         self.pickers
             .scope(base)

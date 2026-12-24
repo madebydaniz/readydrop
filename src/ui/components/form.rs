@@ -95,6 +95,73 @@ pub(crate) fn card() -> Div {
         .rounded(px(12.))
         .bg(rgba(theme::CARD))
 }
+pub(crate) fn heading(text: impl Into<String>) -> Div {
+    label(text).font_weight(FontWeight::SEMIBOLD).truncate()
+}
+
+pub(crate) fn summary(text: String) -> ControlGroup {
+    ControlGroup(
+        div().flex_1().min_w_0().child(
+            small(text.clone())
+                .truncate()
+                .id("summary")
+                .aria_label(text.clone())
+                .tooltip(move |_, cx| cx.new(|_| Tip(text.clone())).into()),
+        ),
+    )
+}
+
+pub(super) struct Tip(pub String);
+impl gpui::Render for Tip {
+    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        bubble(&Palette::window(w))
+            .max_w(px(280.))
+            .child(self.0.clone())
+    }
+}
+
+fn bubble(colors: &Palette) -> Div {
+    card()
+        .p(px(9.))
+        .shadow_lg()
+        .border_1()
+        .border_color(rgba(colors.border))
+        .text_color(rgb(colors.text))
+        .bg(rgb(colors.surface))
+        .text_size(px(12.))
+        .line_height(px(17.))
+        .when(rtl(), |s| s.text_right())
+}
+
+pub(crate) fn help(
+    summary: &'static str,
+    details: &'static str,
+    open: bool,
+    dark: bool,
+    toggle: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> ControlGroup {
+    let info = super::button::info_button(details).on_click(toggle);
+    ControlGroup(
+        row()
+            .relative()
+            .flex_none()
+            .child(small(tr(summary)).min_w_0().flex_1().truncate())
+            .child(info)
+            .when(open, |r| {
+                r.child(
+                    bubble(&Palette::new(dark))
+                        .absolute()
+                        .bottom(px(26.))
+                        .w(px(288.))
+                        .when(rtl(), |s| s.right_0())
+                        .when(!rtl(), |s| s.left_0())
+                        .debug_selector(|| "help-details".into())
+                        .child(tr(details)),
+                )
+            }),
+    )
+}
+
 pub(crate) fn label(text: impl Into<String>) -> Div {
     div()
         .min_w_0()
@@ -147,11 +214,7 @@ fn back_button<T: 'static>(
     cx: &Context<T>,
 ) -> Stateful<Div> {
     let colors = Palette::new(dark);
-    let arrow = if rtl() {
-        "M9 5l7 7-7 7"
-    } else {
-        "M15 5l-7 7 7 7"
-    };
+    let arrow = super::navigation::chevron(false);
     control("arc-return")
         .debug_selector(|| "arc-return".into())
         .aria_label(tr("arc-return"))

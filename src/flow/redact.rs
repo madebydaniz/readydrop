@@ -76,6 +76,11 @@ pub(super) struct Picture {
     preview_bytes: usize,
     words: Vec<(Range<usize>, Rect)>,
 }
+impl Picture {
+    pub fn words(&self) -> &[(Range<usize>, Rect)] {
+        &self.words
+    }
+}
 pub(super) struct Review {
     pub stamp: Stamp,
     pub text: String,

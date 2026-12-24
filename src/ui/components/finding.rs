@@ -4,7 +4,7 @@ use super::{
     text_preview::isolate,
     theme::Palette,
 };
-use gpui::{FontWeight, prelude::*, px, rgb, rgba};
+use gpui::{prelude::*, px, rgb, rgba};
 
 pub(crate) struct FindingRow {
     pub index: usize,
@@ -46,7 +46,10 @@ impl FindingRow {
             .on_click(toggle);
         let body = control(("match", id))
             .debug_selector(move || format!("match-{id}"))
-            .aria_label(format!("{} {}", self.category, self.location))
+            .aria_label(format!(
+                "{} · {} · {}",
+                self.value, self.category, self.location
+            ))
             .flex()
             .flex_col()
             .flex_1()
@@ -55,25 +58,16 @@ impl FindingRow {
             .rounded(px(6.))
             .px(px(4.))
             .py(px(3.))
-            .child(
-                form::line()
-                    .gap(px(5.))
-                    .child(form::small((id + 1).to_string()).text_color(rgb(p.secondary)))
-                    .child(
-                        form::label(isolate(&self.value))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate(),
-                    ),
-            )
-            .child(
-                form::row()
-                    .justify_between()
-                    .child(form::small(self.category).min_w_0().truncate())
-                    .child(form::small(isolate(&self.location)).flex_none()),
-            )
+            .child(form::line().child(form::heading(isolate(&self.value))))
+            .child(form::small(self.category).truncate())
             .when(!self.context.is_empty(), |r| {
-                r.child(form::small(isolate(&self.context)).truncate())
+                r.child(
+                    form::small(isolate(&self.context))
+                        .text_color(rgb(p.secondary))
+                        .truncate(),
+                )
             })
+            .tooltip(move |_, cx| cx.new(|_| form::Tip(isolate(&self.location))).into())
             .on_click(locate);
         form::line()
             .flex_none()

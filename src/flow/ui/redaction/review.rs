@@ -1,11 +1,12 @@
+use super::labels::{ReviewSummary, context};
 use super::*;
-use crate::i18n::counted;
 use crate::ui::components::{
+    button,
     finding::FindingRow,
+    navigation,
     region::{Edit, Mode, RegionId},
     text_preview::{isolate, line_starts},
 };
-
 impl Panel {
     pub(super) fn leave(&mut self) {
         let after = self.after;
@@ -126,6 +127,7 @@ impl Panel {
     fn show_after(&mut self, after: bool, cx: &mut Context<Self>) {
         if self.after != after {
             self.after = after;
+            self.help_open = false;
             self.mark(true, false, cx);
         }
     }
@@ -201,22 +203,9 @@ impl Panel {
         } else {
             let first = h.range.start;
             let last = h.range.end;
-            let start = doc.text[..first]
-                .char_indices()
-                .rev()
-                .take_while(|(_, c)| *c != '\n')
-                .take(17)
-                .last()
-                .map_or(first, |(i, _)| i);
-            let stop = last
-                + doc.text[last..]
-                    .chars()
-                    .take_while(|c| *c != '\n')
-                    .take(17)
-                    .map(char::len_utf8)
-                    .sum::<usize>();
             let line = pos.lines.partition_point(|&offset| offset <= first);
-            let where_ = if let Some(r) = h.boxes.first() {
+            let part = if pos.active == Some(id) { pos.part } else { 0 };
+            let where_ = if let Some(r) = h.boxes.get(part) {
                 format!("x {} · y {}", r[0], r[1])
             } else {
                 let col = doc.text[pos.lines[line - 1]..first].chars().count() + 1;
@@ -227,14 +216,15 @@ impl Panel {
                 .take(96)
                 .collect::<String>()
                 .replace(['\n', '\r'], " ");
-            let context = format!(
-                "{}{}{}",
-                &doc.text[start..first],
+            (
                 value,
-                &doc.text[last..stop]
+                where_,
+                context(
+                    &doc.text,
+                    &h.range,
+                    doc.picture.as_ref().map_or(&[], |pic| pic.words()),
+                ),
             )
-            .replace(['\n', '\r'], " ");
-            (value, where_, context)
         };
         let row = FindingRow {
             index: id,
@@ -289,18 +279,17 @@ impl Panel {
     }
 
     fn findings(&self, doc: Option<&Review>, dark: bool, cx: &Context<Self>) -> Div {
-        let panel =
-            form::stack()
-                .size_full()
-                .min_w_0()
-                .min_h_0()
-                .child(row().justify_between().child(small(tr(
-                    if self.batch.as_ref().unwrap().files[self.active].pdf {
-                        "red-page-findings"
-                    } else {
-                        "red-findings"
-                    },
-                ))));
+        let panel = form::stack()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .child(row().flex_none().child(form::heading(tr(
+                if self.batch.as_ref().unwrap().files[self.active].pdf {
+                    "red-page-findings"
+                } else {
+                    "red-findings"
+                },
+            ))));
         let Some(doc) = doc else {
             return panel.child(
                 form::loading("red-scanning").debug_selector(|| "red-findings-busy".into()),
@@ -324,8 +313,12 @@ impl Panel {
                     row()
                         .flex_none()
                         .child(div().min_w_0().flex_1().child(self.input(
-                            "red-phrase",
-                            Field::Search,
+                            if self.batch.as_ref().unwrap().files[self.active].pdf {
+                                "red-add-page"
+                            } else {
+                                "red-add-file"
+                            },
+                            Field::AddMatches,
                             cx,
                         )))
                         .child(action("red-find", false, cx, Self::search)),
@@ -471,27 +464,12 @@ impl Panel {
         )
     }
 
-    fn preview_body(&self, doc: Option<&Review>, cx: &Context<Self>) -> Div {
+    fn preview_body(&self, doc: Option<&Review>, dark: bool, cx: &Context<Self>) -> Div {
         let view = form::stack()
             .size_full()
             .min_w_0()
             .min_h_0()
             .overflow_hidden();
-        let tool = |key: &'static str, active: bool| {
-            let style = if active {
-                ButtonStyle::Primary
-            } else {
-                ButtonStyle::Normal
-            };
-            crate::ui::components::button::with_state(key, key, style, doc.is_some().into())
-        };
-        let mut tools = row().flex_none();
-        for (key, after) in [("video-before", false), ("video-after", true)] {
-            tools = tools.child(
-                tool(key, self.after == after)
-                    .on_click(cx.listener(move |v, _, _, cx| v.show_after(after, cx))),
-            );
-        }
         // Keep the Fit viewport identical while the frame waits for its editable document.
         let pending = self.locations[self.active]
             .frame
@@ -501,22 +479,34 @@ impl Panel {
         let image = self.image.as_ref().or(pending.as_ref());
         let picture = image.is_some()
             || (doc.is_none() && !redact::markdown_file(&self.sources[self.active].path));
+        let mut tools = row()
+            .justify_between()
+            .flex_none()
+            .child(navigation::segments(
+                [("red-original", false), ("red-after", true)],
+                self.after,
+                doc.is_some(),
+                dark,
+                cx,
+                Self::show_after,
+            ));
         if picture {
-            let zoom = image.map_or(0, |img| img.position.zoom);
-            tools = tools.child(div().flex_1());
-            for (z, key) in [(0, "red-fit"), (1, "@100%"), (2, "@200%"), (4, "@400%")] {
-                tools = tools.child(tool(key, zoom == z).on_click(cx.listener(
-                    move |v, _, _, cx| {
-                        if let Some(img) = &mut v.image {
-                            img.position.zoom = z
-                        }
-                        v.resolve_detail(cx);
-                        v.mark(false, true, cx);
-                    },
-                )));
-            }
+            tools = tools.child(navigation::segments(
+                [("red-fit", 0), ("@100%", 1), ("@200%", 2), ("@400%", 4)],
+                image.map_or(0, |img| img.position.zoom),
+                doc.is_some(),
+                dark,
+                cx,
+                |v, z, cx| {
+                    if let Some(img) = &mut v.image {
+                        img.position.zoom = z
+                    }
+                    v.resolve_detail(cx);
+                    v.mark(false, true, cx);
+                },
+            ));
         } else {
-            tools = tools.child(div().flex_1()).child(small(tr("red-source")));
+            tools = tools.child(small(tr("red-source")));
         }
         let area = div()
             .relative()
@@ -537,18 +527,32 @@ impl Panel {
                         .debug_selector(|| "red-preview-busy".into()),
                 )
         };
-        let help = if !picture {
-            "red-assets"
-        } else if image.is_some_and(Regions::needs_detail) {
-            "red-detail"
+        let help = row()
+            .flex_none()
+            .h(px(22.))
+            .when(doc.is_none(), |s| s.opacity(0.));
+        let help = if !picture || self.after || image.is_some_and(Regions::needs_detail) {
+            let key = if !picture {
+                "red-assets"
+            } else if image.is_some_and(Regions::needs_detail) {
+                "red-detail"
+            } else {
+                "red-inspect"
+            };
+            help.child(small(tr(key)).truncate())
         } else {
-            "red-drag"
+            help.child(form::help(
+                "red-draw",
+                "red-drag",
+                self.help_open,
+                dark,
+                cx.listener(|v, _, _, cx| {
+                    v.help_open = !v.help_open;
+                    cx.notify()
+                }),
+            ))
         };
-        view.child(tools).child(area).child(
-            div()
-                .when(doc.is_none(), |s| s.opacity(0.))
-                .child(hint(tr(help))),
-        )
+        view.child(tools).child(area).child(help)
     }
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let m = &mut self.model;
@@ -593,18 +597,7 @@ impl Panel {
         let scanning = self.task.is_some();
         let current = self.document();
         let n = self.locations[i].page;
-        let pending = files.iter().any(|e| e.error.is_none() && e.pending());
-        let unfinished = files.iter().filter(|e| e.output.is_none());
-        let unreviewed = unfinished
-            .clone()
-            .filter(|e| e.error.is_none() && !e.reviewed())
-            .count();
-        let ready = unfinished.clone().filter(|e| e.ready()).count();
-        let selected = unfinished.clone().map(|e| e.selected()).sum();
-        let failed = unfinished.clone().filter(|e| e.error.is_some()).count();
-        let retry = unfinished
-            .clone()
-            .any(|e| e.error.is_some() && !e.pending());
+        let summary = ReviewSummary::new(batch, scanning);
         let state = if f.output.is_some() {
             "red-created"
         } else if f.error.is_some() {
@@ -635,37 +628,26 @@ impl Panel {
         };
         let mut nav = row()
             .flex_none()
-            .when(self.has_pdf, |r| r.child(small(tr("red-file"))))
+            .h(px(26.))
             .child(
-                crate::ui::components::button::with_state(
-                    "red-prev",
-                    "red-prev",
-                    ButtonStyle::Normal,
-                    (i > 0).into(),
-                )
-                .on_click(cx.listener(move |v, _, _, cx| v.visit(i - 1, cx))),
-            )
-            .child(small(isolate(&format!("{} / {}", i + 1, files.len()))))
-            .child(
-                crate::ui::components::button::with_state(
-                    "red-next",
-                    "red-next",
-                    ButtonStyle::Normal,
-                    (i + 1 < files.len()).into(),
-                )
-                .on_click(cx.listener(move |v, _, _, cx| v.visit(i + 1, cx))),
-            )
-            .child(
-                label(isolate(
+                form::heading(isolate(
                     &f.source
                         .path
                         .file_name()
                         .unwrap_or_default()
                         .to_string_lossy(),
                 ))
-                .truncate(),
-            );
-        if compact && current.is_some() {
+                .debug_selector(|| "red-filename".into()),
+            )
+            .child(navigation::pager(
+                ["red-file", "red-prev", "red-next"],
+                i,
+                files.len(),
+                dark,
+                cx,
+                Self::visit,
+            ));
+        if compact {
             nav = nav.child(action(
                 if self.compact_list {
                     "red-preview"
@@ -676,44 +658,34 @@ impl Panel {
                 cx,
                 |v, _, cx| {
                     v.compact_list ^= true;
+                    v.help_open = false;
                     cx.notify()
                 },
             ))
         }
         let mut info = row()
             .flex_none()
-            .min_h(px(if self.has_pdf { 26. } else { form::LINE_HEIGHT }))
+            .h(px(26.))
             .when(f.pdf && f.error.is_none() && f.output.is_none(), |r| {
-                let count = f.pages.len();
-                r.child(small(tr("red-page")))
-                    .child(
-                        crate::ui::components::button::with_state(
-                            "red-page-prev",
-                            "red-page-prev",
-                            ButtonStyle::Normal,
-                            (n > 0).into(),
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| v.visit_page(i, n - 1, cx))),
-                    )
-                    .child(small(isolate(&format!("{} / {}", n + 1, count))))
-                    .child(
-                        crate::ui::components::button::with_state(
-                            "red-page-next",
-                            "red-page-next",
-                            ButtonStyle::Normal,
-                            (n + 1 < count).into(),
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| v.visit_page(i, n + 1, cx))),
-                    )
+                r.child(navigation::pager(
+                    ["red-page", "red-page-prev", "red-page-next"],
+                    n,
+                    f.pages.len(),
+                    dark,
+                    cx,
+                    move |v, k, cx| v.visit_page(i, k, cx),
+                ))
             })
-            .child(small(tr(state)))
             .when(f.pdf && current.is_some_and(|d| d.reviewed), |r| {
-                r.child(small(tr("red-page-checked")))
+                r.child(small(tr("red-page-checked")).flex_none())
             })
-            .when_some(f.error.or(self.note), |r, n| {
-                r.child(label(tr(n)).truncate())
+            .when(f.error.or(self.note).is_none(), |r| {
+                r.child(small(tr(state)).min_w_0().truncate())
             })
-            .when(pending && !scanning, |r| {
+            .when_some(f.error.or(self.note), |r, key| {
+                r.child(label(tr(key)).truncate())
+            })
+            .when(summary.pending && !scanning, |r| {
                 r.child(action("red-rescan", false, cx, |v, w, cx| {
                     v.run(false, w, cx)
                 }))
@@ -739,7 +711,7 @@ impl Panel {
                 .h_full()
                 .overflow_hidden();
             main = main.child(if available {
-                pane.child(self.preview_body(doc, cx))
+                pane.child(self.preview_body(doc, dark, cx))
             } else {
                 pane.child(hint(tr(f.error.unwrap_or(state))))
             })
@@ -764,47 +736,55 @@ impl Panel {
                 .child(hint(tr(state)))
             })
         }
-        let summary = [
-            counted("red-ready-count", ready),
-            counted("red-selected-count", selected),
-            counted("red-unreviewed", unreviewed),
-        ]
-        .into_iter()
-        .chain((failed > 0).then(|| counted("red-failed-count", failed)))
-        .collect::<Vec<_>>()
-        .join("   ·   ");
         let check = doc.is_some_and(|r| !r.reviewed);
+        let reason = summary.blocked.unwrap_or("red-keep-originals");
+        let totals = row()
+            .flex_none()
+            .child(form::summary(summary.label()))
+            .when(width >= 950., |r| r.child(small(tr(reason)).truncate()));
         let controls = row()
             .flex_none()
             .child(action(
-                if scanning { "flow-cancel" } else { "flow-done" },
+                if scanning { "flow-cancel" } else { "red-close" },
                 false,
                 cx,
                 Self::back,
             ))
-            .when(scanning, |r| {
-                r.child(small(format!(
-                    "{} / {}",
-                    self.progress.done.load(Relaxed),
-                    files.len()
-                )))
-            })
-            .child(div().flex_1())
-            .when(check || waiting, |r| {
+            .when(scanning && !compact, |r| {
                 r.child(
-                    crate::ui::components::button::with_state(
-                        "red-confirm",
-                        "red-confirm",
-                        ButtonStyle::Normal,
-                        check.into(),
-                    )
-                    .on_click(cx.listener(|v, _, _, cx| v.confirm(cx))),
+                    small(format!(
+                        "{} {} / {}",
+                        tr("red-files-scanned"),
+                        self.progress.done.load(Relaxed),
+                        files.len()
+                    ))
+                    .min_w_0()
+                    .truncate(),
                 )
             })
-            .child(form::submit(
+            .child(div().flex_1())
+            .child(
+                button::with_state(
+                    "red-confirm",
+                    if f.pdf {
+                        "red-confirm-page"
+                    } else {
+                        "red-confirm"
+                    },
+                    ButtonStyle::Normal,
+                    check.into(),
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.confirm(cx))),
+            )
+            .child(button::counted_submit(
                 "red-batch",
-                if retry { "red-retry" } else { "red-batch" },
-                !scanning && batch.can_apply(),
+                if summary.retry {
+                    "red-retry"
+                } else {
+                    "red-batch"
+                },
+                summary.ready,
+                summary.blocked,
                 cx,
                 |v, w, cx| v.run(true, w, cx),
             ));
@@ -812,7 +792,13 @@ impl Panel {
             .child(info)
             .child(main)
             .child(divider())
-            .child(small(summary).flex_none())
+            .child(
+                form::stack()
+                    .gap(px(2.))
+                    .flex_none()
+                    .child(totals)
+                    .when(width < 950., |s| s.child(small(tr(reason)).truncate())),
+            )
             .child(controls)
     }
 }
