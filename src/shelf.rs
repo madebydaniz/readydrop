@@ -226,7 +226,6 @@ impl Shelf {
             self.next_id += 1;
         }
         if !added.is_empty() {
-            self.cleared = false;
             self.items.extend(added);
             if self.sort != Sort::Added {
                 self.sort_by(self.sort);

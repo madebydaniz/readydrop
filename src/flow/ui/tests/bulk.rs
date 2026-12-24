@@ -259,3 +259,89 @@ fn quick_bulk_only_uses_compatible_rows(cx: &mut gpui::TestAppContext) {
         });
     }
 }
+#[gpui::test]
+fn explicit_zero_survives_incoming_files_and_scan(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let paths = (0..102)
+        .map(|i| {
+            let path = dir.path().join(format!("{i:03}.png"));
+            fs::copy(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/en.png"),
+                &path,
+            )
+            .unwrap();
+            path
+        })
+        .collect::<Vec<_>>();
+    for grid in [false, true] {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|win, cx| {
+            owner.update(cx, |v, cx| {
+                v.shelf.add(&paths[..100]);
+                v.shelf.apply_scan(v.shelf.scan()());
+                assert_eq!(v.shelf.batch().len(), 100);
+                v.toggle(win, cx);
+                v.grid = grid;
+                cx.notify();
+            })
+        });
+        w.run_until_parked();
+        form::click(w, "bulk-select");
+        owner.read_with(w, |v, _| assert_eq!(v.shelf.selection_count(), 100));
+        form::click(w, "bulk-clear");
+        w.update(|win, cx| {
+            owner.update(cx, |v, cx| {
+                v.collect(&paths[100..101], win, cx);
+                v.shelf.sort_by(crate::shelf::Sort::Name);
+                v.shelf.apply_scan(v.shelf.scan()());
+                v.perform(ShelfAction::Flow(Some(Resize)), win, cx);
+            })
+        });
+        w.run_until_parked();
+        owner.read_with(w, |v, _| {
+            assert_eq!(v.shelf.selection_count(), 0);
+            assert_eq!(v.shelf.batch().len(), 0);
+            assert_eq!(crate::transfer::Batch::for_drag(&v.shelf).len(), 0);
+            assert!(v.action_panel.is_none());
+        });
+        let first = w.debug_bounds("shelf-item-0").unwrap().center();
+        let second = w.debug_bounds("shelf-item-1").unwrap().center();
+        w.simulate_click(first, Default::default());
+        w.simulate_click(
+            second,
+            gpui::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        w.update(|win, cx| {
+            owner.update(cx, |v, cx| {
+                v.collect(&paths[101..], win, cx);
+                v.shelf.apply_scan(v.shelf.scan()());
+                assert_eq!(v.shelf.selection_count(), 2);
+                assert_eq!(crate::transfer::Batch::for_drag(&v.shelf).len(), 2);
+                v.perform(ShelfAction::Flow(Some(Resize)), win, cx);
+            })
+        });
+        w.run_until_parked();
+        w.update(|win, cx| {
+            owner.update(cx, |v, cx| {
+                let p = v.panel::<Panel>();
+                assert_eq!(p.read(cx).step().inputs.len(), 2);
+                assert_eq!(
+                    p.read(cx)
+                        .plan
+                        .files
+                        .iter()
+                        .map(|f| f.path.clone())
+                        .collect::<Vec<_>>(),
+                    paths[..2]
+                );
+                v.restore_shelf(win, cx);
+                v.toggle(win, cx);
+                assert_eq!(v.shelf.batch().len(), 102);
+            })
+        });
+    }
+}
