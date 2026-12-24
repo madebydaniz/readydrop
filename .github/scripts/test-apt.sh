@@ -16,14 +16,15 @@ repo="$root/pages/updates/internal/linux-x64/apt"
 cp "$root"/base/delivery/*.deb "$root/old.deb"
 docker run --rm -u root --network none -v "$repo:/repo:ro" -v "$root/old.deb:/old.deb:ro" installed bash -ec '
   dpkg --install /old.deb
-  old=$(dpkg-query -W -f="${Version}" readydrop)
+  old=$(dpkg-query -W readydrop | cut -f2)
   echo "deb [signed-by=/repo/readydrop.gpg] file:/repo ./" >/tmp/lab.list
   function lab_apt {
     apt-get -o Dir::Etc::sourcelist=/tmp/lab.list -o Dir::Etc::sourceparts=- "$@"
   }
   lab_apt update
+  apt-cache -o Dir::Etc::sourcelist=/tmp/lab.list -o Dir::Etc::sourceparts=- policy readydrop:amd64 | grep -F " Packages"
   lab_apt -y --only-upgrade install readydrop
-  new=$(dpkg-query -W -f="${Version}" readydrop)
+  new=$(dpkg-query -W readydrop | cut -f2)
   dpkg --compare-versions "$new" gt "$old"
   echo "APT verified package upgrade $old to $new"
 '
