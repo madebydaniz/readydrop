@@ -1,6 +1,6 @@
 # Updates and app data
 
-[Choose your installer](../index.md)
+[Choose your installer](../index.md) · [Convert documents to Markdown](markdown.md)
 
 ## First upgrade
 
@@ -22,7 +22,7 @@ The operating system assesses first-install trust. For later direct downloads th
 
 ## Preserve your data
 
-Open **General → App data → Manage** to inspect space used by history, managed content, results and OCR models. Reopen Manage to refresh the measurement. Clearing history keeps pinned shelves, originals and backups. It does not purge managed content. The same sheet links to the data location and OCR languages.
+Open **General → App data → Manage** to inspect space used by history, managed content, results and OCR models. After **Clear History**, ReadyDrop measures the size again automatically. Reopening **Manage** also starts a fresh measurement. Clearing history keeps pinned shelves, originals and backups. It does not purge managed content. The same sheet links to the data location and OCR languages.
 
 | Profile entry | What to keep |
 | --- | --- |
