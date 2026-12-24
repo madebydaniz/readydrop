@@ -805,3 +805,78 @@ fn redaction_quick_uses_selection_review_delivery_and_snapshot(cx: &mut gpui::Te
         assert!(shelf.items.iter().any(|i| i.path == other));
     });
 }
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn redaction_draw_move_delete_zoom_and_publish_new_shelf(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseButton, point};
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("Source.png");
+    let bytes = include_bytes!("../../../tests/ocr/en.png");
+    std::fs::write(&path, bytes).unwrap();
+    cx.update(|cx| {
+        install(cx, d.path().join("flows.json"));
+        cx.set_global(crate::content::Store::new(d.path()));
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|win, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&path));
+            v.perform(crate::ShelfAction::Redact, win, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "bulk-clear");
+    panel.update(w, |p, cx| {
+        p.show = Show::Manager;
+        assert!(!p.ready());
+        p.show = Show::New;
+        cx.notify();
+    });
+    form::click(w, "red-scan");
+    for zoom in [1, 2, 4] {
+        w.run_until_parked();
+        let bounds = w.debug_bounds("region-editor").unwrap();
+        let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+        for (a, b) in [((45., 24.), (90., 40.)), ((60., 30.), (83., 33.))] {
+            w.simulate_mouse_down(at(a.0, a.1), MouseButton::Left, Default::default());
+            w.simulate_mouse_move(at(b.0, b.1), MouseButton::Left, Default::default());
+            w.simulate_mouse_up(at(b.0, b.1), MouseButton::Left, Default::default());
+            w.run_until_parked();
+        }
+        let rect = panel.read_with(w, |p, _| {
+            let doc = p.document().unwrap();
+            assert_eq!(doc.hits.len(), 1);
+            doc.hits[0].boxes[0]
+        });
+        eprintln!("zoom {zoom}x manual rectangle {rect:?}");
+        assert!((rect[0] as i32 * zoom - 160).abs() < 6);
+        if zoom != 4 {
+            form::click(w, "red-delete");
+            assert!(panel.read_with(w, |p, _| p.document().unwrap().hits.is_empty()));
+            form::click(w, "red-zoom");
+        }
+    }
+    form::click(w, "video-after");
+    form::click(w, "red-reviewed");
+    form::click(w, "quick-apply");
+    cx.update(|cx| {
+        let shelves: Vec<_> = cx
+            .windows()
+            .into_iter()
+            .filter_map(|h| h.downcast::<ShelfWindow>())
+            .filter_map(|h| h.read(cx).ok())
+            .collect();
+        assert_eq!(shelves.len(), 2);
+        let target = shelves
+            .iter()
+            .find(|s| s.history_id != owner.read(cx).history_id)
+            .unwrap();
+        assert_eq!(target.shelf.selection_count(), 1);
+        let output = &target.shelf.items[0].path;
+        assert!(output.exists());
+        let img = image::open(output).unwrap().to_rgba8();
+        assert_eq!(img.get_pixel(45, 19).0, [0, 0, 0, 255]);
+        assert_eq!(&std::fs::read(path).unwrap()[..], bytes);
+    })
+}

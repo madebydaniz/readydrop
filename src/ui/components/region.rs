@@ -83,6 +83,7 @@ impl Regions {
         let drag = start.clone();
         let mut area = div()
             .id("region-editor")
+            .debug_selector(|| "region-editor".into())
             .relative()
             .flex_none()
             .w(px(width))
@@ -92,6 +93,8 @@ impl Regions {
             .child(
                 canvas(move |b, _, _| measured.set(b), |_, _, _, _| {})
                     .absolute()
+                    .top_0()
+                    .left_0()
                     .size_full(),
             );
         for ([x, y, r, d], index) in &regions {
