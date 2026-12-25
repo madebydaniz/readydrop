@@ -748,6 +748,9 @@ fn shelf_video_actions_use_inline_panel_and_honor_selection(cx: &mut gpui::TestA
                 assert_eq!(fs::read(&second).unwrap(), fs::read(&path).unwrap());
             });
         }
+        w.update(|win, _| win.remove_window());
+        drop(owner);
+        cx.run_until_parked();
     }
 }
 
@@ -814,6 +817,112 @@ fn video_quick_delivery_picker_and_selected_new_shelf(cx: &mut gpui::TestAppCont
         );
     });
 }
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn desktop_last_invalid_result_is_not_an_implicit_drag(cx: &mut gpui::TestAppContext) {
+    check_last_result(cx, "video-compare");
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn desktop_show_file_only_result(cx: &mut gpui::TestAppContext) {
+    check_last_result(cx, "video-reveal");
+}
+
+#[cfg(all(test, debug_assertions))]
+fn check_last_result(cx: &mut gpui::TestAppContext, action: &'static str) {
+    let Some(rt) = super::tests::rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let source = super::tests::fixture(rt, d.path());
+    let original = fs::read(&source).unwrap();
+    cx.update(|cx| super::super::ui::install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&source));
+            open(v, Some(Tool::Mute), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.target = Show::New;
+            p.start(false, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let id = panel.read_with(w, |p, _| p.result_id);
+    let output = panel.read_with(w, |p, _| p.report[0].files[0].path.clone());
+    w.update(|_, cx| {
+        assert!(super::super::ui::present::with_shelf(id, cx, |v, _, _| {
+            assert_eq!(v.shelf.items.len(), 1);
+            assert_eq!(v.shelf.selection_count(), 1);
+            assert!(crate::transfer::Batch::for_drag(&v.shelf).contains(&output));
+        }));
+    });
+
+    // Keep length and file identity, change the bytes in the disposable result.
+    let mut edited = fs::read(&output).unwrap();
+    edited[0] ^= 1;
+    fs::write(&output, &edited).unwrap();
+    form::click(w, action);
+    w.run_until_parked();
+    panel.read_with(w, |p, _| {
+        assert!(p.report[0].files.is_empty());
+        assert_eq!(p.report[0].missing, vec![0]);
+    });
+    let assert_withdrawn = |cx: &mut App| {
+        assert!(super::super::ui::present::with_shelf(id, cx, |v, _, _| {
+            assert_eq!(v.shelf.selection_count(), 0);
+            let batch = v.shelf.batch().iter().any(|s| s.path == output);
+            let drag = crate::transfer::Batch::for_drag(&v.shelf).contains(&output);
+            assert!(
+                !batch && !drag,
+                "withdrawn result in batch={batch}, drag={drag}"
+            );
+        }));
+    };
+    w.update(|_, cx| assert_withdrawn(cx));
+
+    // Force a failed retry by changing the source title in place.
+    let mut changed = original.clone();
+    let at = changed.windows(4).rposition(|b| b == b"Demo").unwrap();
+    changed[at..at + 4].copy_from_slice(b"Edit");
+    fs::write(&source, &changed).unwrap();
+    form::click(w, "flow-retry");
+    w.run_until_parked();
+    panel.read_with(w, |p, _| {
+        assert_eq!(p.report[0].error.as_deref(), Some("transfer-changed"));
+        assert!(p.report[0].files.is_empty());
+    });
+    w.update(|_, cx| assert_withdrawn(cx));
+    assert_eq!(fs::read(&output).unwrap(), edited);
+
+    fs::write(&source, &original).unwrap();
+    form::click(w, "flow-retry");
+    w.run_until_parked();
+    let rebuilt = panel.read_with(w, |p, _| {
+        assert!(p.report[0].error.is_none());
+        assert_eq!(p.report[0].files.len(), 1);
+        p.report[0].files[0].path.clone()
+    });
+    assert_ne!(rebuilt, output);
+    w.update(|_, cx| {
+        assert!(super::super::ui::present::with_shelf(id, cx, |v, _, _| {
+            let drag = crate::transfer::Batch::for_drag(&v.shelf);
+            assert_eq!(drag.len(), 1);
+            assert!(drag.contains(&rebuilt));
+            assert!(!drag.contains(&output));
+        }));
+    });
+    assert_eq!(fs::read(&output).unwrap(), edited);
+    assert_eq!(fs::read(&source).unwrap(), original);
+    w.update(|win, _| win.remove_window());
+    drop(owner);
+    cx.run_until_parked();
+}
+
 #[cfg(all(test, debug_assertions))]
 #[gpui::test]
 fn retry_actions_only_target_verified_video_outputs(cx: &mut gpui::TestAppContext) {

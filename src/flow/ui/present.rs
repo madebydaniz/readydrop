@@ -30,6 +30,7 @@ impl Results {
             for item in &mut v.shelf.items {
                 if paths.contains(&item.path) {
                     item.selected = false;
+                    item.withdrawn = true;
                 }
             }
             cx.notify();
@@ -61,6 +62,7 @@ impl Results {
                 continue;
             }
             item.path = file.path.clone();
+            item.withdrawn = false;
             item.content = Default::default();
             item.reference = Default::default();
             item.reference.remember(&item.path);

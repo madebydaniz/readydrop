@@ -35,15 +35,7 @@ pub struct Batch(std::rc::Rc<Vec<crate::shelf::Source>>);
 
 impl Batch {
     pub fn for_drag(shelf: &crate::shelf::Shelf) -> Self {
-        let selection = shelf.has_selection();
-        Self::new(
-            shelf
-                .items
-                .iter()
-                .filter(|i| if selection { i.selected } else { i.available() })
-                .map(|i| i.source())
-                .collect(),
-        )
+        Self::new(shelf.drag_items().map(crate::shelf::Item::source).collect())
     }
 
     pub fn new(paths: Vec<crate::shelf::Source>) -> Self {

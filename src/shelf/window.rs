@@ -405,6 +405,7 @@ impl ShelfWindow {
         for item in &mut self.shelf.items {
             item.selected = selected.contains(&item.path);
             if item.selected && paths.contains(&item.path) {
+                item.withdrawn = false;
                 item.reference.remember(&item.path);
                 if let Ok(meta) = item.source().checked_metadata() {
                     item.bytes = Some(meta.len());

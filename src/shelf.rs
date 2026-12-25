@@ -64,6 +64,8 @@ pub struct Item {
     pub reference: crate::identity::Reference,
     pub directory: bool,
     pub selected: bool,
+    // A withdrawn result remains available for an explicit user selection.
+    pub(crate) withdrawn: bool,
     pub availability: Availability,
     pub bytes: Option<u64>,
     caption: Option<String>,
@@ -248,6 +250,7 @@ impl Shelf {
                 reference: Default::default(),
                 directory: false,
                 selected: false,
+                withdrawn: false,
                 availability: Availability::Checking,
                 bytes: None,
                 caption: None,
@@ -454,11 +457,19 @@ impl Shelf {
             .filter(|item| !item.directory && item.content != crate::content::Kind::Image)
     }
 
+    pub(crate) fn drag_items(&self) -> impl Iterator<Item = &Item> {
+        let explicit = self.has_selection();
+        self.items.iter().filter(move |item| {
+            if explicit {
+                item.selected
+            } else {
+                item.available() && !item.withdrawn
+            }
+        })
+    }
+
     pub fn batch_items(&self) -> impl Iterator<Item = &Item> {
-        let all = !self.has_selection();
-        self.items
-            .iter()
-            .filter(move |item| item.available() && (all || item.selected))
+        self.drag_items().filter(|item| item.available())
     }
 
     pub fn batch(&self) -> Vec<Source> {
@@ -474,6 +485,30 @@ mod tests {
         let skipped = shelf.add(paths);
         shelf.apply_scan(shelf.scan()());
         skipped
+    }
+
+    #[test]
+    fn withdrawn_products_require_explicit_selection_without_blocking_ordinary_items() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = ["result", "notes"].map(|name| d.path().join(name));
+        for path in &paths {
+            fs::write(path, "fixture").unwrap();
+        }
+        let mut shelf = Shelf::default();
+        add(&mut shelf, &paths);
+        let drag = crate::transfer::Batch::for_drag;
+        assert_eq!(drag(&shelf).len(), 2);
+        shelf.items[0].withdrawn = true;
+        assert_eq!(shelf.batch_paths(), vec![(paths[1].clone(), false)]);
+        assert!(!drag(&shelf).contains(&paths[0]));
+        assert!(drag(&shelf).contains(&paths[1]));
+        shelf.items[0].selected = true;
+        assert_eq!(shelf.batch_paths(), vec![(paths[0].clone(), false)]);
+        assert!(drag(&shelf).contains(&paths[0]));
+        shelf.set_selection(false);
+        assert_eq!(drag(&shelf).len(), 0);
+        shelf.cleared = false;
+        assert!(!drag(&shelf).contains(&paths[0]));
     }
 
     #[test]
