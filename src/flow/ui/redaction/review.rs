@@ -747,21 +747,7 @@ impl Panel {
                 r.child(small(tr("red-page-checked")).flex_none())
             })
             .when(f.error.or(self.note).is_none(), |r| {
-                r.child(small(tr(state)).min_w_0().truncate()).when(
-                    current.is_some() && (f.pdf || self.is_book()),
-                    |r| {
-                        let key = if f.pdf {
-                            "red-pdf-summary"
-                        } else {
-                            "red-sheet-format"
-                        };
-                        r.child(
-                            small(tr(key))
-                                .debug_selector(move || key.into())
-                                .flex_none(),
-                        )
-                    },
-                )
+                r.child(small(tr(state)).min_w_0().truncate())
             })
             .when_some(f.error.or(self.note), |r, key| {
                 r.child(label(tr(key)).truncate())
@@ -781,8 +767,21 @@ impl Panel {
         let doc = current.filter(|_| f.output.is_none());
         let waiting = doc.is_none() && scanning && f.error.is_none() && f.output.is_none();
         let available = doc.is_some() || waiting;
-        if !f.pdf && doc.is_some_and(|d| d.selected() == 0) && self.note.is_none() {
+        let unchanged = !f.pdf && doc.is_some_and(|d| d.selected() == 0);
+        if unchanged && self.note.is_none() {
             info = info.child(label(tr("red-unchanged")).truncate())
+        }
+        if doc.is_some() && f.error.or(self.note).is_none() && (f.pdf || self.is_book()) {
+            let key = if f.pdf {
+                "red-pdf-summary"
+            } else {
+                "red-sheet-format"
+            };
+            info = info.when(!unchanged, |r| r.child(div().flex_1())).child(
+                small(tr(key))
+                    .debug_selector(move || key.into())
+                    .flex_none(),
+            );
         }
         if !compact || !self.compact_list {
             let pane = card()
