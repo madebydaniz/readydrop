@@ -16,6 +16,33 @@ pub(in crate::flow) struct Results {
 }
 
 impl Results {
+    pub(in crate::flow) fn withdraw(
+        show: Show,
+        id: Option<Uuid>,
+        paths: Vec<PathBuf>,
+        view: &mut ShelfWindow,
+        cx: &mut Context<ShelfWindow>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let clear = move |v: &mut ShelfWindow, cx: &mut Context<ShelfWindow>| {
+            for item in &mut v.shelf.items {
+                if paths.contains(&item.path) {
+                    item.selected = false;
+                }
+            }
+            cx.notify();
+        };
+        match (show, id) {
+            (Show::Current, _) => clear(view, cx),
+            (Show::New, Some(id)) => cx.defer(move |cx| {
+                with_shelf(id, cx, |v, _, cx| clear(v, cx));
+            }),
+            _ => {}
+        }
+    }
+
     fn replace(&self, view: &mut ShelfWindow) -> bool {
         let changes: HashMap<_, _> = self
             .files
@@ -51,6 +78,22 @@ impl Results {
         w: &mut Window,
         cx: &mut Context<ShelfWindow>,
     ) {
+        self.publish_after(None, show, view, w, cx);
+    }
+
+    pub(in crate::flow) fn publish_after(
+        self,
+        previous: Option<Vec<PathBuf>>,
+        show: Show,
+        view: &mut ShelfWindow,
+        w: &mut Window,
+        cx: &mut Context<ShelfWindow>,
+    ) {
+        let retry = previous.is_some();
+        if let Some(mut paths) = previous {
+            paths.retain(|p| !self.prior.contains(p));
+            Self::withdraw(show, self.new_shelf, paths, view, cx);
+        }
         if self.files.is_empty() {
             return;
         }
@@ -58,28 +101,44 @@ impl Results {
         for path in &paths {
             gpui::ImageSource::from(path.clone()).remove_asset(cx);
         }
+        let selected = self.selection();
+        let collect = move |v: &mut ShelfWindow,
+                            w: &mut Window,
+                            cx: &mut Context<ShelfWindow>,
+                            paths: &[PathBuf],
+                            mut selected: Vec<PathBuf>| {
+            if retry {
+                selected.extend(
+                    v.shelf
+                        .items
+                        .iter()
+                        .filter(|i| i.selected)
+                        .map(|i| i.path.clone()),
+                );
+            }
+            v.collect_results(paths, &selected, w, cx);
+        };
         if show == Show::Current || self.in_place {
             let changed = self.replace(view);
             if show == Show::Current {
-                view.collect_results(&paths, &self.selection(), w, cx);
+                collect(view, w, cx, &paths, selected.clone());
             } else if changed {
                 refresh(view, w, cx);
             }
         }
         match show {
             Show::New => {
-                let selected = self.selection();
                 let id = self.new_shelf.unwrap_or_else(Uuid::new_v4);
-                let retry = self.new_shelf.is_some();
+                let reuse = self.new_shelf.is_some();
                 cx.defer(move |cx| {
-                    if retry
+                    if reuse
                         && with_shelf(id, cx, |v, w, cx| {
-                            v.collect_results(&paths, &selected, w, cx)
+                            collect(v, w, cx, &paths, selected.clone())
                         })
                     {
                         return;
                     }
-                    crate::app::open_results(cx, id, paths)
+                    crate::app::open_results(cx, id, selected)
                 });
             }
             Show::Manager => ShelfWindow::show_files(paths, cx),
@@ -141,32 +200,45 @@ impl Panel {
     pub(super) fn present(
         &self,
         files: &[job::Published],
+        retry: bool,
         view: &mut ShelfWindow,
         w: &mut Window,
         cx: &mut Context<ShelfWindow>,
     ) {
-        let files = files
+        let mut results = Results {
+            in_place: self.in_place(),
+            new_shelf: self.is_quick().then_some(self.result_id),
+            ..Default::default()
+        };
+        let previous = retry.then(|| self.report.files.iter().map(|f| f.path.clone()).collect());
+        results.files = files
             .iter()
-            .map(|f| {
+            .filter_map(|f| {
+                if retry
+                    && self
+                        .report
+                        .files
+                        .iter()
+                        .any(|old| old.key == f.key && old.path == f.path && old.stamp == f.stamp)
+                {
+                    results.prior.push(f.path.clone());
+                    return None;
+                }
                 let source = self
                     .plan
                     .files
                     .iter()
                     .find(|i| Some(i.key) == f.replace)
                     .and_then(|i| Some((i.path.clone(), i.info.as_ref().ok()?.0.identity.clone())));
-                Publication {
+                Some(Publication {
                     source,
                     path: f.path.clone(),
                     bytes: f.after,
-                }
+                })
             })
             .collect();
-        Results {
-            files,
-            in_place: self.in_place(),
-            ..Default::default()
-        }
-        .publish(
+        results.publish_after(
+            previous,
             if self.is_quick() {
                 self.show
             } else {

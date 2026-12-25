@@ -7,6 +7,82 @@ mod bulk;
 #[cfg(debug_assertions)]
 mod clipboard;
 
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn retry_guard_quick_delivers_rebuilt_once(cx: &mut gpui::TestAppContext) {
+    let d = tempfile::tempdir().unwrap();
+    let paths = ["A.png", "B.png", "C.png"].map(|n| d.path().join(n));
+    for path in &paths {
+        fs::write(path, include_bytes!("../../../tests/ocr/en.png")).unwrap();
+    }
+    cx.update(|cx| install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&paths);
+            v.perform(ShelfAction::Flow(Some(Compress)), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    panel.update(w, |p, cx| {
+        p.set_show(Show::New);
+        p.copy = true;
+        cx.notify();
+    });
+    w.run_until_parked();
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&paths[2])
+        .unwrap();
+    lock.lock().unwrap();
+    form::click(w, "quick-apply");
+    drop(lock);
+    let (id, first, retained) = panel.read_with(w, |p, _| {
+        assert_eq!((p.report.files.len(), p.report.errors.len()), (2, 1));
+        (
+            p.result_id,
+            p.report.files[0].clone(),
+            p.report.files[1].clone(),
+        )
+    });
+    let moved = d.path().join("moved.png");
+    let original = first.stamp.checked(&first.path).unwrap();
+    fs::rename(&first.path, &moved).unwrap();
+    form::click(w, "flow-retry");
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert_eq!(p.result_id, id);
+        assert_eq!((p.report.files.len(), p.report.errors.len()), (3, 0));
+        let mut shelves = cx
+            .windows()
+            .into_iter()
+            .filter_map(|h| h.downcast::<ShelfWindow>())
+            .filter_map(|h| h.read(cx).ok())
+            .filter(|s| s.history_id == id);
+        let shelf = &shelves.next().unwrap().shelf;
+        assert!(shelves.next().is_none());
+        assert_eq!(shelf.selection_count(), 3);
+        for file in &p.report.files {
+            file.stamp.checked(&file.path).unwrap();
+            assert_ne!(file.path, first.path);
+            assert_eq!(
+                shelf
+                    .items
+                    .iter()
+                    .filter(|i| i.path == file.path && i.selected && i.available())
+                    .count(),
+                1
+            );
+        }
+        assert!(p.report.files.iter().any(|f| f.key == first.key));
+        assert!(p.report.files.iter().any(|f| f.path == retained.path));
+        retained.stamp.checked(&retained.path).unwrap();
+    });
+    assert_eq!(fs::read(moved).unwrap(), original);
+}
+
 #[gpui::test]
 fn explicit_selection_and_replacement_keep_original_and_skip_late_files(
     cx: &mut gpui::TestAppContext,

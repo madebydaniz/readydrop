@@ -527,6 +527,12 @@ impl Panel {
             self.report.clear();
             vec![]
         };
+        let previous = retry.then(|| {
+            prior
+                .iter()
+                .flat_map(|r| r.files.iter().map(|f| f.path.clone()))
+                .collect()
+        });
         let delivery = self
             .target
             .delivery(self.folder.as_deref(), false, None, false);
@@ -543,7 +549,9 @@ impl Panel {
                 if let Some(view) = w.root::<ShelfWindow>().flatten() {
                     let mut results = publications(&reports, v.quick);
                     results.new_shelf = Some(v.result_id);
-                    view.update(cx, |owner, cx| results.publish(v.target, owner, w, cx))
+                    view.update(cx, |owner, cx| {
+                        results.publish_after(previous, v.target, owner, w, cx)
+                    })
                 }
                 v.report = reports;
                 v.show(Page::Results, cx)
@@ -595,6 +603,17 @@ impl Panel {
                 }
                 let file = &v.report[n].files[index];
                 if validated.is_err() || !file.receipt.matches_path(&file.path) {
+                    if let Some(view) = w.root::<ShelfWindow>().flatten() {
+                        view.update(cx, |owner, cx| {
+                            Results::withdraw(
+                                v.target,
+                                Some(v.result_id),
+                                vec![file.path.clone()],
+                                owner,
+                                cx,
+                            )
+                        });
+                    }
                     v.report[n].invalidate(index);
                 } else if compare {
                     let source = v.report[n].source.clone();
@@ -820,6 +839,19 @@ fn retry_actions_only_target_verified_video_outputs(cx: &mut gpui::TestAppContex
     });
     w.run_until_parked();
     let id = panel.read_with(w, |p, _| p.result_id);
+    let extra = d.path().join("unrelated.txt");
+    fs::write(&extra, "keep selected").unwrap();
+    w.update(|_, cx| {
+        assert!(super::super::ui::present::with_shelf(id, cx, |v, _, _| {
+            v.shelf.add(std::slice::from_ref(&extra));
+            v.shelf
+                .items
+                .iter_mut()
+                .find(|i| i.path == extra)
+                .unwrap()
+                .selected = true;
+        }));
+    });
     form::click(w, "video-compare");
     w.update(|w, cx| {
         panel.update(cx, |p, cx| {
@@ -841,6 +873,48 @@ fn retry_actions_only_target_verified_video_outputs(cx: &mut gpui::TestAppContex
             assert!(p.report[0].files.is_empty());
             assert_eq!(p.report[0].missing, vec![0]);
         });
+        // Check before Retry. A later successful rebuild can mask a stale selection.
+        let check_selection = |cx: &mut App| {
+            assert!(super::super::ui::present::with_shelf(
+                id,
+                cx,
+                |shelf, _, _| {
+                    assert!(
+                        !shelf
+                            .shelf
+                            .items
+                            .iter()
+                            .any(|i| i.path == output && i.selected),
+                        "an invalidated output is still selected and available"
+                    );
+                    assert_eq!(shelf.shelf.selection_count(), 1);
+                    assert!(
+                        shelf
+                            .shelf
+                            .items
+                            .iter()
+                            .any(|i| i.path == extra && i.selected)
+                    );
+                }
+            ));
+        };
+        w.run_until_parked();
+        w.update(|_, cx| check_selection(cx));
+        if action == "video-compare" {
+            let mut changed = original.clone();
+            let at = changed.windows(4).rposition(|b| b == b"Demo").unwrap();
+            changed[at..at + 4].copy_from_slice(b"Edit");
+            fs::write(&source, &changed).unwrap();
+            form::click(w, "flow-retry");
+            panel.read_with(w, |p, _| {
+                assert_eq!(p.report[0].error.as_deref(), Some("transfer-changed"));
+                assert!(p.report[0].files.is_empty());
+                assert_eq!(p.report[0].missing, vec![0]);
+            });
+            w.update(|_, cx| check_selection(cx));
+            assert_eq!(fs::read(&output).unwrap(), foreign);
+            fs::write(&source, &original).unwrap();
+        }
         form::click(w, "flow-retry");
         w.update(|_, cx| {
             let p = panel.read(cx);
@@ -859,7 +933,8 @@ fn retry_actions_only_target_verified_video_outputs(cx: &mut gpui::TestAppContex
                 .collect();
             assert_eq!(shelves.len(), 1);
             let shelf = &shelves[0].shelf;
-            assert_eq!(shelf.selection_count(), 1);
+            assert_eq!(shelf.selection_count(), 2);
+            assert!(shelf.items.iter().any(|i| i.path == extra && i.selected));
             assert!(shelf.items.iter().any(|i| i.selected
                 && i.path == rebuilt.path
                 && i.source().checked_metadata().is_ok()));

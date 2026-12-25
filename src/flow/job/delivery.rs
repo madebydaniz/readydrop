@@ -181,7 +181,13 @@ impl Run<'_> {
                 name.push(format!(" - {}.{}", step.name, out.kind.ext()));
                 dir.join(name)
             };
-            publish_new(tmp, &requested, || self.progress.check(), error)?
+            publish_new_avoiding(
+                tmp,
+                &requested,
+                || self.progress.check(),
+                error,
+                |name| self.previous.iter().any(|file| file.path == name),
+            )?
         };
         Ok((output, stamp))
     }

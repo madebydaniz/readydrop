@@ -121,6 +121,7 @@ struct Artifact {
 struct Run<'a> {
     models: Option<&'a Path>,
     job: &'a Job,
+    previous: &'a [Published],
     progress: &'a Progress,
     ready: HashMap<Input, Artifact>,
     temp: Option<tempfile::TempDir>,
@@ -165,7 +166,14 @@ impl Job {
                     report.errors.push((0, String::new(), INVALID));
                     return report;
                 }
-                report.files.extend_from_slice(previous);
+                // Only carry forward live products. A prior publication key on
+                // its own says nothing about the file currently at its path.
+                for file in previous {
+                    let _guard = CODEC.lock().unwrap_or_else(|e| e.into_inner());
+                    if file.stamp.checked(&file.path).is_ok() {
+                        report.files.push(file.clone());
+                    }
+                }
                 None
             }
             Destination::Flow { dir, .. } => match tempfile::Builder::new()
@@ -197,6 +205,7 @@ impl Job {
         let mut run = Run {
             models: models.as_ref().map(|m| m.directory()),
             job: self,
+            previous,
             progress: p,
             ready,
             temp,
@@ -229,9 +238,23 @@ impl Job {
                         && (matches!(step.tool, Searchable | Markdown)
                             || inputs.iter().all(|k| matches!(k, Input::Shelf(_))))
                 });
-                if step.tool != Extract && run.temp.is_none() && cached.is_some() {
-                    p.done.fetch_add(1, Relaxed);
-                    continue;
+                if step.tool != Extract
+                    && run.temp.is_none()
+                    && let Some(old) = cached
+                {
+                    if run.report.files.iter().any(|file| file.key == old.key) {
+                        p.done.fetch_add(1, Relaxed);
+                        continue;
+                    }
+                    // A previous in-place publication consumed its input.
+                    if run
+                        .ready
+                        .get(&inputs[0])
+                        .is_some_and(|input| input.path == old.path)
+                    {
+                        run.report.errors.push((idx, item.name, CHANGED));
+                        continue;
+                    }
                 }
                 match run.make(idx, step, inputs, &item, cached) {
                     Ok(()) => (),

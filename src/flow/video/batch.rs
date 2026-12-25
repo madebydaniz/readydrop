@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::time::SystemTime;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Receipt {
     identity: Identity,
     hash: [u8; 32],
@@ -20,16 +20,30 @@ impl Receipt {
             .is_ok_and(|(id, m)| id == self.identity && m.is_file() && m.len() == self.bytes)
     }
 
-    pub fn verify(&self, path: &Path, p: &Progress) -> Result<()> {
-        if !self.matches_path(path) {
+    fn read(path: &Path, p: &Progress) -> Result<Self> {
+        let (identity, meta) = Identity::at(path).map_err(io)?;
+        if !meta.is_file() {
             return Err("transfer-changed".into());
         }
         let file = fs::File::open(path).map_err(io)?;
-        if Identity::of(&file).map_err(io)? != self.identity {
+        if Identity::of(&file).map_err(io)? != identity {
             return Err("transfer-changed".into());
         }
-        let digest = transfer(file, std::io::sink(), self.bytes, p)?;
-        if digest != self.hash || !self.matches_path(path) {
+        let bytes = meta.len();
+        let hash = transfer(file, std::io::sink(), bytes, p)?;
+        let receipt = Self {
+            identity,
+            bytes,
+            hash,
+        };
+        if !receipt.matches_path(path) {
+            return Err("transfer-changed".into());
+        }
+        Ok(receipt)
+    }
+
+    pub fn verify(&self, path: &Path, p: &Progress) -> Result<()> {
+        if !self.matches_path(path) || *self != Self::read(path, p)? {
             return Err("transfer-changed".into());
         }
         Ok(())
@@ -57,6 +71,7 @@ pub(super) struct ResultFile {
 }
 pub(super) struct Report {
     pub source: Source,
+    source_version: Option<Receipt>,
     pub files: Vec<ResultFile>,
     pub missing: Vec<usize>,
     // Keep unverified receipts across cancellation, out of Results and delivery.
@@ -174,12 +189,12 @@ fn save_to(
 fn render(
     rt: &Runtime,
     task: &Task,
+    id: (u64, SystemTime),
     dir: &Path,
     p: &Progress,
 ) -> Result<(Info, Vec<Option<Product>>)> {
     let source = &task.source;
     let steps = &task.steps;
-    let id = stamp(source)?;
     let initial = rt.probe(&source.path, p)?;
     let mut products: Vec<Option<Product>> = (0..steps.len()).map(|_| None).collect();
     let mut n = 0;
@@ -242,6 +257,18 @@ fn one(
     mut publish: impl FnMut(&Product, usize) -> Result<(PathBuf, Receipt)>,
 ) -> Result<()> {
     let _guard = permit(p)?;
+    // Validate the input before admitting any retained output to this attempt.
+    let path = &task.source.path;
+    let id = stamp(&task.source)?;
+    if let Some(version) = &report.source_version {
+        version.verify(path, p)?;
+    } else {
+        let version = Receipt::read(path, p)?;
+        if id != stamp(&task.source)? {
+            return Err("transfer-changed".into());
+        }
+        report.source_version = Some(version);
+    }
     while let Some(file) = report.unchecked.last() {
         let valid = file.receipt.verify(&file.path, p).is_ok();
         p.check()?;
@@ -263,7 +290,7 @@ fn one(
         return Ok(());
     }
     let dir = tempfile::tempdir().map_err(io)?;
-    let (before, products) = render(rt, task, dir.path(), p)?;
+    let (before, products) = render(rt, task, id, dir.path(), p)?;
     for (link, product) in task.links.iter().zip(products) {
         if !link.publish || report.files.iter().any(|f| f.key == link.key) {
             continue;
@@ -326,6 +353,7 @@ pub(super) fn execute(
             p.item.store((i + 1) as u64, Relaxed);
             let mut report = Report {
                 source: task.source.clone(),
+                source_version: None,
                 files: vec![],
                 missing: vec![],
                 unchecked: vec![],
@@ -333,6 +361,7 @@ pub(super) fn execute(
                 error: None,
             };
             if let Some(old) = previous.remove(&task.source.path) {
+                report.source_version = old.source_version;
                 report.retired = old.retired;
                 report.unchecked = old
                     .files
@@ -395,7 +424,7 @@ pub(super) fn preview(
             plan.append(s.clone());
         }
         let task = plan.tasks()?.pop().ok_or(INVALID)?;
-        let (_, mut output) = render(rt, &task, dir.path(), p)?;
+        let (_, mut output) = render(rt, &task, stamp(source)?, dir.path(), p)?;
         let r = output.pop().flatten().ok_or(INVALID)?;
         (r.path, r.info)
     };

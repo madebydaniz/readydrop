@@ -187,3 +187,120 @@ fn compress_compares_the_immediate_step_and_continues() {
         assert_eq!(fs::read(&path).unwrap(), src);
     }
 }
+
+fn check_quick_retry_after_output_change(replaced: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["first.jpg", "second.jpg"].map(|n| dir.path().join(n));
+    let originals = [jpeg(25), jpeg(100)];
+    for (path, data) in paths.iter().zip(&originals) {
+        fs::write(path, data).unwrap();
+    }
+    let job = single_job(&paths, Compress, Delivery::Beside);
+    // Same second-input lock as retry_into_alternate_directory_only_writes_failed_files.
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&paths[1])
+        .unwrap();
+    lock.lock().unwrap();
+    let first = job.run(&Progress::default(), &[]);
+    drop(lock);
+    assert_eq!((first.files.len(), first.errors.len()), (1, 1));
+    let saved = &first.files[0];
+    assert_eq!(saved.replace, Some(job.plan.files[0].key));
+    assert_ne!(saved.path, paths[0]);
+    let moved = dir.path().join("moved.jpg");
+    fs::rename(&saved.path, &moved).unwrap();
+    let retained = fs::read(&moved).unwrap();
+    assert_eq!(retained, originals[0]);
+    let mut foreign = retained.clone();
+    if replaced {
+        assert_eq!(&foreign[6..11], b"JFIF\0");
+        foreign[13] ^= 1;
+        assert_eq!(inspect(&foreign).unwrap(), inspect(&retained).unwrap());
+        fs::write(&saved.path, &foreign).unwrap();
+    }
+
+    let report = job.run(&Progress::default(), &first.files);
+    assert!(!report.cancelled);
+    assert_eq!(fs::read(&moved).unwrap(), retained);
+    if replaced {
+        assert_eq!(fs::read(&saved.path).unwrap(), foreign);
+    }
+    for (path, original) in paths.iter().zip(&originals) {
+        assert_eq!(&fs::read(path).unwrap(), original);
+    }
+    for f in &report.files {
+        assert!(
+            f.stamp.checked(&f.path).is_ok(),
+            "stale result {:?}",
+            f.path
+        );
+        assert_ne!(f.path, moved);
+        assert!(!paths.contains(&f.path));
+        if replaced {
+            assert_ne!(f.path, saved.path);
+        }
+    }
+    let second_key = job.plan.files[1].key;
+    let second = report
+        .files
+        .iter()
+        .filter(|f| f.replace == Some(second_key));
+    assert_eq!(second.count(), 1, "the unaffected input must still finish");
+    let recovered = report.files.iter().find(|f| f.key == saved.key);
+    if let Some(f) = recovered {
+        assert!(report.errors.is_empty());
+        assert_eq!(report.files.len(), 2);
+        assert_ne!(report.files[0].path, report.files[1].path);
+        assert_eq!(fs::read(&f.path).unwrap(), retained);
+    } else {
+        assert_eq!((report.files.len(), report.errors.len()), (1, 1));
+        assert!(report.errors[0].1.contains("first"));
+    }
+}
+
+#[test]
+fn retry_guard_quick_moved_copy() {
+    check_quick_retry_after_output_change(false);
+}
+
+#[test]
+fn retry_guard_quick_equal_size_replacement() {
+    check_quick_retry_after_output_change(true);
+}
+
+#[test]
+fn retry_guard_quick_in_place_never_reencodes_a_published_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["first.jpg", "second.jpg"].map(|n| dir.path().join(n));
+    let source = jpeg(100);
+    for path in &paths {
+        fs::write(path, &source).unwrap();
+    }
+    let job = single_job(&paths, Compress, Delivery::InPlace);
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&paths[1])
+        .unwrap();
+    lock.lock().unwrap();
+    let first = job.run(&Progress::default(), &[]);
+    drop(lock);
+    assert_eq!((first.files.len(), first.errors.len()), (1, 1));
+    let saved = &first.files[0];
+    assert_eq!(saved.path, paths[0]);
+    let bytes = saved.stamp.checked(&paths[0]).unwrap();
+    assert!(bytes.len() < source.len());
+    let second = job.run(&Progress::default(), &first.files);
+    assert_eq!((second.files.len(), second.errors.len()), (2, 0));
+    assert_eq!(saved.stamp.checked(&paths[0]).unwrap(), bytes);
+
+    let foreign = jpeg(95);
+    fs::write(&paths[0], &foreign).unwrap();
+    let retry = job.run(&Progress::default(), &second.files);
+    assert_eq!((retry.files.len(), retry.errors.len()), (1, 1));
+    assert_eq!(retry.files[0].path, paths[1]);
+    assert_eq!(retry.errors[0].2, CHANGED);
+    assert_eq!(fs::read(&paths[0]).unwrap(), foreign);
+}

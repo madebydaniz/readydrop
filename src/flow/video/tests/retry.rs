@@ -237,3 +237,120 @@ fn retry_checks_read_access_even_when_product_identity_is_unchanged() {
     assert!(recovered[0].files.iter().all(|f| f.path != blocked));
     eprintln!("Permission denied at open verified, one rebuilt product");
 }
+
+#[test]
+fn retry_guard_video_uses_one_source_version() {
+    let Some(rt) = rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let src = fixture(rt, d.path());
+    let plan = chain(std::slice::from_ref(&src));
+    let p = Progress::default();
+    let prior = batch::execute(rt, plan.tasks().unwrap(), &p, vec![], |s, item, n| {
+        if n == 1 {
+            return Err("flow-write".into());
+        }
+        batch::save(s, item, n, &p, &Delivery::Beside)
+    });
+    assert_eq!(prior.len(), 1);
+    assert_eq!(prior[0].error.as_deref(), Some("flow-write"));
+    assert_eq!(prior[0].files.len(), 1);
+    let old = prior[0].files[0].path.clone();
+    let kept = fs::read(&old).unwrap();
+    assert_eq!(rt.probe(&old, &p).unwrap().tags["title"], "Demo");
+
+    // Change the fixture's retained title without changing the file identity or length.
+    let mut edit = fs::read(&src).unwrap();
+    let at = edit.windows(4).rposition(|b| b == b"Demo").unwrap();
+    edit[at..at + 4].copy_from_slice(b"Edit");
+    let identity = crate::identity::Identity::at(&src).unwrap().0;
+    let modified = fs::metadata(&src).unwrap().modified().unwrap();
+    fs::write(&src, &edit).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&src)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(crate::identity::Identity::at(&src).unwrap().0, identity);
+    assert_eq!(rt.probe(&src, &p).unwrap().tags["title"], "Edit");
+
+    let result = batch::run(rt, plan.tasks().unwrap(), &Delivery::Beside, &p, prior);
+    assert_eq!(result.len(), 1);
+    assert_eq!(fs::read(&src).unwrap(), edit);
+    assert_eq!(fs::read(&old).unwrap(), kept);
+    assert_eq!(result[0].error.as_deref(), Some("transfer-changed"));
+    assert!(result[0].files.is_empty());
+    assert_eq!(result[0].missing, vec![0, 1]);
+    assert!(ui::publications(&result, false).files.is_empty());
+    let again = batch::run(rt, plan.tasks().unwrap(), &Delivery::Beside, &p, result);
+    assert_eq!(again[0].error.as_deref(), Some("transfer-changed"));
+    assert!(again[0].files.is_empty());
+    assert_eq!(fs::read(old).unwrap(), kept);
+}
+
+#[gpui::test]
+fn retry_reopens_new_shelf_with_the_retained_and_new_product(cx: &mut gpui::TestAppContext) {
+    use crate::{ShelfWindow, flow::ui::quick::Show};
+    let Some(rt) = rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let path = fixture(rt, d.path());
+    let plan = chain(std::slice::from_ref(&path));
+    let p = Progress::default();
+    let prior = batch::execute(rt, plan.tasks().unwrap(), &p, vec![], |s, item, n| {
+        if n == 1 {
+            return Err("flow-write".into());
+        }
+        batch::save(s, item, n, &p, &Delivery::Beside)
+    });
+    let old = prior[0].files[0].path.clone();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    let id = uuid::Uuid::new_v4();
+    let publish = |reports: &[batch::Report], w: &mut gpui::Window, cx: &mut gpui::App| {
+        let mut results = ui::publications(reports, false);
+        results.new_shelf = Some(id);
+        owner.update(cx, |v, cx| results.publish(Show::New, v, w, cx))
+    };
+    let destination = |cx: &gpui::App| {
+        cx.windows()
+            .into_iter()
+            .filter_map(|h| h.downcast::<ShelfWindow>())
+            .filter(|h| h.read(cx).is_ok_and(|s| s.history_id == id))
+            .collect::<Vec<_>>()
+    };
+    w.update(|win, cx| publish(&prior, win, cx));
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let dest = destination(cx);
+        assert_eq!(dest.len(), 1);
+        assert_eq!(dest[0].read(cx).unwrap().shelf.items[0].path, old);
+        dest[0].update(cx, |_, win, _| win.remove_window()).unwrap();
+    });
+    w.run_until_parked();
+    w.update(|_, cx| assert!(destination(cx).is_empty()));
+    let retried = batch::run(rt, plan.tasks().unwrap(), &Delivery::Beside, &p, prior);
+    verify(rt, &plan, &retried);
+    assert_eq!(retried[0].files[0].path, old);
+    assert_eq!(ui::publications(&retried, false).files.len(), 1);
+    w.update(|win, cx| publish(&retried, win, cx));
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let dest = destination(cx);
+        assert_eq!(dest.len(), 1);
+        let shelf = &dest[0].read(cx).unwrap().shelf;
+        assert_eq!(
+            shelf.items.len(),
+            2,
+            "reopened shelf lost the retained Strip"
+        );
+        for product in &retried[0].files {
+            assert_eq!(
+                shelf
+                    .items
+                    .iter()
+                    .filter(|i| i.path == product.path && i.selected && i.available())
+                    .count(),
+                1
+            );
+        }
+    });
+}

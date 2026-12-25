@@ -93,6 +93,7 @@ struct Model {
     shelf: Defaults,
     dir: PathBuf,
     results: PathBuf,
+    result_id: Uuid,
     folder: Option<PathBuf>,
     more: bool,
     keep: bool,
@@ -208,6 +209,7 @@ pub(crate) fn open(
                 task: Some(task),
                 picker: None,
                 report: Report::default(),
+                result_id: Uuid::new_v4(),
                 preview: None,
                 markdown_file: None,
                 note: None,
@@ -551,12 +553,12 @@ impl Panel {
         let prior = if retry {
             self.report.files.clone()
         } else {
+            self.result_id = Uuid::new_v4();
             vec![]
         };
         self.progress = Arc::new(Progress::default());
         let p = self.progress.clone();
         self.go(Screen::Run, cx);
-        let previous = prior.len();
         let remember = match &job.destination {
             job::Destination::Quick(job::Delivery::Folder(dir)) if self.step().tool.document() => {
                 Some(dir.clone())
@@ -598,7 +600,7 @@ impl Panel {
                             && !matches!(s.step().tool, Extract | Markdown | Compress)
                             && !(s.step().tool == Searchable && s.scan_errors().next().is_some());
                         view.update(cx, |v, cx| {
-                            s.present(&report.files[previous.min(report.files.len())..], v, w, cx);
+                            s.present(&report.files, retry, v, w, cx);
                             if close {
                                 v.notify_result(s.result_text(&report), cx);
                                 v.restore_shelf(w, cx);
@@ -699,7 +701,7 @@ impl Panel {
         w: &mut Window,
         cx: &mut Context<ShelfWindow>,
     ) {
-        self.present(&r.files, v, w, cx);
+        self.present(&r.files, false, v, w, cx);
     }
 }
 
