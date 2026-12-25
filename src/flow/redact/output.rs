@@ -121,6 +121,8 @@ pub(super) fn save(
             Kind::Image(Format::Png, w, h),
             "png",
         )
+    } else if doc.plain {
+        (doc.after(marker).into_bytes(), Kind::Text, "txt")
     } else {
         (doc.after(marker).into_bytes(), Kind::Markdown, "md")
     };

@@ -10,9 +10,11 @@ use redact::{Batch, CATEGORIES, CUSTOM, MANUAL, Review, ScanEvent};
 use std::collections::HashSet;
 mod host;
 mod labels;
+mod matches;
 mod review;
 mod selection;
 use host::Hosted;
+use redact::pattern::Mode as SearchMode;
 #[derive(Default)]
 struct Location {
     active: Option<usize>,
@@ -82,6 +84,7 @@ struct Model {
     task: Option<gpui::Task<()>>,
     applying: bool,
     pending_mark: Option<Uuid>,
+    matches: matches::Search,
     #[cfg(test)]
     mark_gate: Option<async_channel::Receiver<()>>,
     page: Page,
@@ -146,6 +149,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
                 task: None,
                 applying: false,
                 pending_mark: None,
+                matches: Default::default(),
                 #[cfg(test)]
                 mark_gate: None,
                 page: Page::Setup,
@@ -192,7 +196,10 @@ impl Fields<Field> for Panel {
         }
     }
     fn escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.help_open {
+        if self.matches.help {
+            self.matches.help = false;
+            cx.notify();
+        } else if self.help_open {
             self.help_open = false;
             cx.notify();
         } else {
@@ -212,6 +219,8 @@ impl Fields<Field> for Panel {
             || (self.page == Page::Review && self.search_hidden)
     }
     fn on_edit(&mut self, _: &mut Context<Self>) {
+        self.matches.clear();
+        self.matches.show_scan_counts = false;
         self.note = None
     }
 }
@@ -230,7 +239,7 @@ impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
         gpui::size(
             px(408.),
-            px(526. + if self.has_pdf { 78. } else { 0. } + if self.has_word { 108. } else { 0. }),
+            px(558. + if self.has_pdf { 78. } else { 0. } + if self.has_word { 108. } else { 0. }),
         )
     }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -248,6 +257,7 @@ impl Panel {
         cx.notify()
     }
     fn reset(&mut self) {
+        self.matches.clear();
         self.pending_mark = None;
         self.note = None;
         self.field = None;
@@ -281,7 +291,7 @@ impl Panel {
         self.picker.is_none() && (!self.show.save_row(false) || self.folder.is_some())
     }
     fn run(&mut self, apply: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.pending_mark.is_some() || self.task.is_some() || !self.ready() {
+        if self.mutation_pending() || self.task.is_some() || !self.ready() {
             return;
         }
         let Some(guard) = crate::updates::work(cx) else {
@@ -312,6 +322,13 @@ impl Panel {
             ));
         }
         if !apply {
+            if self.page == Page::Setup
+                && self.matches.mode == SearchMode::Regex
+                && !self.query.is_empty()
+            {
+                self.prepare_pattern(guard, w, cx);
+                return;
+            }
             self.scan(guard, w, cx);
             return;
         }
@@ -413,19 +430,16 @@ impl Panel {
             batch.files[i].error = None;
         }
         let needs_ocr = batch.files.iter().any(|f| {
-            f.pending()
-                && !redact::word_file(&f.source.path)
-                && !redact::markdown_file(&f.source.path)
+            f.pending() && !redact::word_file(&f.source.path) && !redact::text_file(&f.source.path)
         });
-        let models = if needs_ocr
-            && (batch.preferences.enabled.contains(&true) || !batch.query.trim().is_empty())
-        {
-            cx.try_global::<ocr::models::Manager>()
-                .map(|m| m.acquire([batch.settings.languages]))
-                .transpose()
-        } else {
-            Ok(None)
-        };
+        let models =
+            if needs_ocr && (batch.preferences.enabled.contains(&true) || !batch.query.empty()) {
+                cx.try_global::<ocr::models::Manager>()
+                    .map(|m| m.acquire([batch.settings.languages]))
+                    .transpose()
+            } else {
+                Ok(None)
+            };
         let count = batch.files.len();
         let scan = batch.scanner(only);
         let progress = Arc::new(Progress::default());
@@ -525,7 +539,10 @@ impl Panel {
 
     fn begin_review(&mut self, i: usize, w: &Window, cx: &mut Context<Self>) {
         self.page = Page::Review;
-        self.query = Editor::default();
+        self.matches.show_scan_counts = self.matches.mode == SearchMode::Regex;
+        if self.matches.mode == SearchMode::Plain {
+            self.query = Editor::default();
+        }
         self.load(i, cx);
         self.open_review(w, cx);
     }
@@ -533,7 +550,7 @@ impl Panel {
     fn document(&self) -> Option<&Review> {
         self.batch.as_ref()?.files[self.active].pages[self.locations[self.active].page].as_ref()
     }
-    fn setup(&self, cx: &Context<Self>) -> Div {
+    fn setup(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = &cx.global::<Store>().library.privacy;
         let places = self
             .pickers
@@ -554,13 +571,7 @@ impl Panel {
                     cx.notify()
                 },
             ))
-            .child(
-                form::field_row("red-phrase").child(div().w(px(182.)).child(self.input(
-                    "red-phrase",
-                    Field::Search,
-                    cx,
-                ))),
-            )
+            .child(self.setup_matches(dark, cx))
             .child(
                 section()
                     .child(form::wide_picker("quick-show", places))
@@ -603,7 +614,7 @@ impl Panel {
             if let Some(review) = &file.pages[0] {
                 for (id, key) in CATEGORIES
                     .into_iter()
-                    .chain(["red-custom", "red-manual"])
+                    .chain(["red-custom", "red-manual", "red-regex"])
                     .enumerate()
                 {
                     let count = file
@@ -721,10 +732,14 @@ impl Render for Panel {
         }
         let (submit, body) = if self.page == Page::Setup {
             (
-                form::submit("red-scan", "red-scan", self.ready(), cx, |v, w, cx| {
-                    v.run(false, w, cx)
-                }),
-                self.setup(cx),
+                form::submit(
+                    "red-scan",
+                    "red-scan",
+                    self.ready() && !self.mutation_pending(),
+                    cx,
+                    |v, w, cx| v.run(false, w, cx),
+                ),
+                self.setup(dark, cx),
             )
         } else {
             (action("red-close", true, cx, Self::back), self.done(cx))

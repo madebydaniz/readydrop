@@ -62,6 +62,11 @@ impl Panel {
                 place.text = Some(text);
             }
         }
+        if self.matches.show_scan_counts
+            && let Some(doc) = self.document()
+        {
+            self.matches.feedback = doc.initial.map(Ok);
+        }
         self.resolve_detail(cx);
         self.mark(false, false, cx);
         cx.notify();
@@ -187,40 +192,6 @@ impl Panel {
         }
     }
 
-    pub(super) fn search(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.page != Page::Review || self.applying {
-            return;
-        }
-        let m = &mut self.model;
-        let Some(doc) = m
-            .batch
-            .as_mut()
-            .and_then(|b| b.files[m.active].pages[m.locations[m.active].page].as_mut())
-        else {
-            return;
-        };
-        let phrase = m.query.to_string();
-        m.note = None;
-        let id = doc.hits.len();
-        match doc.search(&phrase) {
-            Ok(0) if phrase.trim().is_empty() => (),
-            Ok(0) if !doc.text.contains(&phrase) => self.note = Some("red-not-found"),
-            Ok(added) => {
-                self.query.clear();
-                if added == 0 {
-                    self.note = Some("red-duplicate");
-                } else {
-                    self.locations[self.active]
-                        .scroll
-                        .scroll_to_item(id, gpui::ScrollStrategy::Center);
-                    self.locate(id, cx)
-                }
-            }
-            Err(err) => self.note = Some(err),
-        }
-        cx.notify();
-    }
-
     fn decision_row(&self, id: usize, dark: bool, cx: &Context<Self>) -> gpui::AnyElement {
         let doc = self.document().unwrap();
         let h = &doc.hits[id];
@@ -271,6 +242,7 @@ impl Panel {
             category: tr(match h.category {
                 MANUAL => "red-manual",
                 CUSTOM => "red-custom",
+                redact::pattern::REGEX => "red-regex",
                 k => CATEGORIES[k],
             }),
         };
@@ -306,10 +278,8 @@ impl Panel {
         };
         let file = &batch.files[self.active];
         file.output.is_none()
-            && self.document().is_some_and(|doc| {
-                doc.picture.is_none()
-                    || batch.preferences.enabled.contains(&true)
-                    || !batch.query.trim().is_empty()
+            && self.document().is_some_and(|d| {
+                !d.text.is_empty() && d.picture.as_ref().is_none_or(|pic| !pic.words().is_empty())
             })
     }
 
@@ -321,6 +291,8 @@ impl Panel {
             "red-word-findings"
         } else if self.batch.as_ref().unwrap().files[self.active].pdf {
             "red-page-findings"
+        } else if self.document().is_some_and(|d| d.picture.is_some()) {
+            "red-image-findings"
         } else {
             "red-findings"
         }
@@ -336,6 +308,17 @@ impl Panel {
                 form::loading("red-scanning").debug_selector(|| "red-findings-busy".into()),
             );
         };
+        let panel = if self.search_hidden {
+            panel.child(hint(tr("red-regex-no-text")))
+        } else {
+            panel.child(self.match_controls(doc, dark, cx))
+        };
+        if self.matches.help {
+            return panel.child(
+                form::scroll("red-regex-guide", &self.matches.help_scroll)
+                    .child(self.pattern_help(doc.word.is_some())),
+            );
+        }
         let entity = cx.weak_entity();
         let list = gpui::uniform_list("red-list", doc.hits.len(), move |range, _, cx| {
             entity
@@ -349,24 +332,6 @@ impl Panel {
         .min_h_0()
         .flex_1();
         panel
-            .when(!self.search_hidden, |s| {
-                s.child(
-                    row()
-                        .flex_none()
-                        .child(div().min_w_0().flex_1().child(self.input(
-                            if self.is_word() {
-                                "red-word-add"
-                            } else if self.batch.as_ref().unwrap().files[self.active].pdf {
-                                "red-add-page"
-                            } else {
-                                "red-add-file"
-                            },
-                            Field::AddMatches,
-                            cx,
-                        )))
-                        .child(action("red-find", false, cx, Self::search)),
-                )
-            })
             .when(doc.hits.is_empty(), |s| s.child(hint(tr("red-none"))))
             .when(!doc.hits.is_empty(), |s| {
                 s.child(
@@ -523,7 +488,7 @@ impl Panel {
         let picture = image.is_some()
             || (doc.is_none()
                 && !self.is_word()
-                && !redact::markdown_file(&self.sources[self.active].path));
+                && !redact::text_file(&self.sources[self.active].path));
         let mut tools = row()
             .justify_between()
             .flex_none()
@@ -621,8 +586,8 @@ impl Panel {
         };
         view.child(tools).child(area).child(help)
     }
-    fn confirm(&mut self, cx: &mut Context<Self>) {
-        if self.pending_mark.is_some() {
+    pub(super) fn confirm(&mut self, cx: &mut Context<Self>) {
+        if self.mutation_pending() {
             return;
         }
         let m = &mut self.model;
@@ -800,9 +765,14 @@ impl Panel {
                     .child(hint(tr(state)))
             })
         }
-        let checking = self.pending_mark.is_some();
+        let checking = self.mutation_pending();
         let check = !checking && doc.is_some_and(|r| !r.reviewed);
-        let blocked = checking.then_some("flow-scan").or(summary.blocked);
+        let blocked = self
+            .matches
+            .pending()
+            .then_some("red-regex-running")
+            .or_else(|| checking.then_some("flow-scan"))
+            .or(summary.blocked);
         let reason = blocked.unwrap_or("red-keep-originals");
         let totals = row()
             .flex_none()

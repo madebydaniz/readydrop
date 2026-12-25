@@ -155,6 +155,9 @@ impl Panel {
                             .filter(|s| !s.contains(['\n', '\r', '\t']))
                         {
                             panel.query = phrase.to_owned().into();
+                            panel.matches.clear();
+                            panel.matches.show_scan_counts = false;
+                            panel.matches.mode = SearchMode::Plain;
                             panel.note = None;
                             panel.compact_list = review::compact(w);
                             panel.search_hidden = false;

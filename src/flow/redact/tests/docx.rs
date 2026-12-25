@@ -34,6 +34,31 @@ fn replace_part(from: &str, to: &str) -> Vec<u8> {
     })
 }
 #[test]
+fn redaction_regex_docx_anchors_are_per_text_unit() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = replace_part(
+        "Studio brief",
+        "one</w:t><w:tab/><w:t>two</w:t><w:br/><w:t>three",
+    );
+    fs::write(dir.path().join("Letter.docx"), data).unwrap();
+    let mut b = batch(dir.path(), &["Letter.docx"], [false; 7]);
+    b.scan(&Progress::default(), Ok(None));
+    let doc = b.files[0].pages[0].as_mut().unwrap();
+    assert_eq!(
+        super::patterns::search(doc, r"(?s)one.*two|two.*three|three.*To")
+            .unwrap()
+            .matched,
+        0
+    );
+    assert_eq!(
+        super::patterns::search(doc, r"^(one|two|three)$")
+            .unwrap()
+            .added,
+        3
+    );
+    assert_eq!(&doc.text[doc.hits[1].range.clone()], "two");
+}
+#[test]
 fn redaction_docx_run_mapping_independent_hits_and_clean_export() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();

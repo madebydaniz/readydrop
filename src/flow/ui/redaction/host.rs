@@ -85,6 +85,7 @@ impl Panel {
                             let _ = weak.update(cx, |v, cx| {
                                 if v.host.is_some_and(|h| h.window_id() == id) {
                                     v.pending_mark = None;
+                                    v.matches.clear();
                                     v.host = None;
                                     v._close = None;
                                     cx.notify();
@@ -120,6 +121,10 @@ impl Panel {
         self._close = None;
         self.active = 0;
         self.page = Page::Setup;
+        if self.matches.mode == SearchMode::Regex {
+            self.query.clear();
+            self.matches.mode = SearchMode::Plain;
+        }
         self.reset();
         preview::close(w, cx);
         let owner = self.owner;

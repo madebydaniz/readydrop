@@ -1,5 +1,6 @@
 use super::*;
 use gpui::{MouseButton, VisualTestContext};
+mod patterns;
 mod pending;
 
 fn review_text(

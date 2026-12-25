@@ -7,6 +7,7 @@ mod detect;
 mod docx;
 mod markdown;
 mod output;
+pub(super) mod pattern;
 #[cfg(test)]
 mod tests;
 pub(super) use detect::{CATEGORIES, CUSTOM, MANUAL};
@@ -82,6 +83,14 @@ impl Picture {
         &self.words
     }
 }
+fn word_boxes(words: &[(Range<usize>, Rect)], range: &Range<usize>) -> Vec<Rect> {
+    let first = words.partition_point(|(word, _)| word.end <= range.start);
+    words[first..]
+        .iter()
+        .take_while(|(word, _)| word.start < range.end)
+        .map(|(_, b)| *b)
+        .collect()
+}
 pub(super) struct Review {
     pub stamp: Stamp,
     pub text: String,
@@ -89,6 +98,8 @@ pub(super) struct Review {
     pub word: Option<docx::Index>,
     pub hits: Vec<Finding>,
     pub reviewed: bool,
+    pub initial: Option<pattern::Counts>,
+    plain: bool,
 }
 
 fn transcribe(
@@ -214,7 +225,7 @@ impl Review {
                 words,
             })
         } else {
-            if !markdown_file(path) {
+            if !text_file(path) {
                 return Err(UNSUPPORTED);
             }
             if data.len() > MAX_TEXT {
@@ -233,6 +244,8 @@ impl Review {
             word,
             hits: vec![],
             reviewed: false,
+            initial: None,
+            plain: plain_file(path),
         })
     }
     fn pdf_page(
@@ -272,6 +285,8 @@ impl Review {
             }),
             hits: vec![],
             reviewed: false,
+            initial: None,
+            plain: false,
         })
     }
 
@@ -281,15 +296,7 @@ impl Review {
         }
         let mut boxes = vec![];
         if let Some(pic) = &self.picture {
-            let first = pic
-                .words
-                .partition_point(|(word, _)| word.end <= range.start);
-            boxes.extend(
-                pic.words[first..]
-                    .iter()
-                    .take_while(|(word, _)| word.start < range.end)
-                    .map(|(_, b)| *b),
-            );
+            boxes = word_boxes(pic.words(), &range);
             if boxes.is_empty() {
                 return Ok(());
             }
@@ -302,32 +309,12 @@ impl Review {
         });
         Ok(())
     }
-    pub fn search(&mut self, phrase: &str) -> Result<usize> {
-        if phrase.trim().is_empty() || self.word.is_some() && phrase.contains(['\n', '\r', '\t']) {
-            return Ok(0);
-        }
-        let remaining = MAX_FINDINGS - self.hits.len();
-        let known: std::collections::HashSet<_> =
-            self.hits.iter().map(|h| h.range.clone()).collect();
-        let matches: Vec<_> = self
-            .text
-            .match_indices(phrase)
-            .map(|(i, _)| i..i + phrase.len())
-            .filter(|r| !known.contains(r))
-            .take(remaining + 1)
-            .collect();
-        if matches.len() > remaining {
-            return Err(LIMIT);
-        }
-        let count = self.hits.len();
-        for r in matches {
-            self.suggest(CUSTOM, r)?
-        }
-        let added = self.hits.len() - count;
-        if added > 0 {
-            self.reviewed = false;
-        }
-        Ok(added)
+    #[cfg(test)]
+    fn search(&mut self, phrase: &str) -> Result<usize> {
+        pattern::Input::snapshot(self)?
+            .find(&phrase.into(), &Default::default())?
+            .append(self)
+            .map(|c| c.added)
     }
     pub fn mark_selection(&mut self, range: Range<usize>) -> Result<usize> {
         if self.picture.is_some()
@@ -384,7 +371,7 @@ impl Review {
         )
     }
     pub fn after(&self, marker: &str) -> String {
-        if self.word.is_some() {
+        if self.word.is_some() || self.plain {
             docx::preview(&self.text, self.ranges(), marker)
         } else {
             markdown::replace(&self.text, self.ranges(), marker)
@@ -413,10 +400,17 @@ pub(crate) fn word_file(path: &Path) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("docx") || s.eq_ignore_ascii_case("docm"))
 }
 
-pub(crate) fn markdown_file(path: &Path) -> bool {
+fn plain_file(path: &Path) -> bool {
     path.extension()
-        .and_then(|v| v.to_str())
-        .is_some_and(|s| s.eq_ignore_ascii_case("md") || s.eq_ignore_ascii_case("markdown"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+}
+
+pub(crate) fn text_file(path: &Path) -> bool {
+    plain_file(path)
+        || path
+            .extension()
+            .and_then(|v| v.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("md") || s.eq_ignore_ascii_case("markdown"))
 }
 
 pub(super) struct Entry {
@@ -431,7 +425,7 @@ pub(super) struct Batch {
     pub files: Vec<Entry>,
     pub preferences: Preferences,
     pub settings: ocr::Settings,
-    pub query: String,
+    pub query: pattern::Query,
     pub results: PathBuf,
     pub destination: Delivery,
 }
@@ -499,7 +493,7 @@ pub(super) struct Scan {
     pending: Vec<Pending>,
     enabled: Flags,
     settings: ocr::Settings,
-    query: String,
+    query: pattern::Query,
     budget: usize,
     completed: usize,
 }
@@ -511,7 +505,7 @@ impl Scan {
         models: Result<Option<&Path>>,
         mut ready: impl FnMut(usize, ScanEvent<(image::RgbaImage, [u32; 2])>),
     ) {
-        let read = self.enabled.contains(&true) || !self.query.trim().is_empty();
+        let read = self.enabled.contains(&true) || !self.query.empty();
         let settings = read.then_some(self.settings);
         for (
             n,
@@ -532,7 +526,7 @@ impl Scan {
             let mut page = next;
             let result = (|| -> Result<()> {
                 let path = &source.path;
-                let text_input = markdown_file(path) || word_file(path);
+                let text_input = text_file(path) || word_file(path);
                 let (stamp, data) = {
                     let _lock = p.acquire(read && !text_input)?;
                     Stamp::read(path, source.reference.identity().as_ref())
@@ -592,7 +586,10 @@ impl Scan {
                             doc.suggest(id, r)?
                         }
                     }
-                    doc.search(&self.query)?;
+                    if !self.query.empty() {
+                        let found = pattern::Input::snapshot(&doc)?.find(&self.query, &p.cancel)?;
+                        doc.initial = Some(found.append(&mut doc)?);
+                    }
                     doc.hits.sort_by_key(|h| h.category);
                     self.budget = self.budget.checked_sub(doc.memory()).ok_or(LIMIT)?;
                     p.check()?;
@@ -634,7 +631,7 @@ impl Batch {
                 .collect(),
             preferences,
             settings,
-            query,
+            query: pattern::Query::Plain(query),
             results,
             destination,
         }

@@ -1,21 +1,31 @@
 # Smart Redaction
 
-Use **All Actions → Smart Redaction** to review text-based Word documents (`.docx`), PDFs, static JPEG, PNG or WebP images and UTF-8 Markdown files (`.md`, `.markdown`). Select specific items first to limit the batch. With no explicit selection the action uses eligible shelf items. After **Deselect all**, choose at least one item to continue.
+Use **All Actions → Smart Redaction** to review text-based Word documents (`.docx`), PDFs, static JPEG, PNG or WebP images and UTF-8 plain text (`.txt`) or Markdown files (`.md`, `.markdown`). Select specific items first to limit the batch. With no explicit selection the action uses eligible shelf items. After **Deselect all**, choose at least one item to continue.
 
 ![Review on macOS with one occurrence highlighted in Markdown and seven suggestions beside the source](images/smart-redaction.png)
 
 ## Review a copy
 
-1. Choose categories and optionally enter an exact phrase. Set **Show result** to this shelf, a new shelf or the file manager. Only the file manager needs a folder.
+1. Choose categories and optionally enter plain text or a regular expression. Set **Show result** to this shelf, a new shelf or the file manager. Only the file manager needs a folder.
 2. Choose **Scan**. The app scans locally and never tests credentials against a service. Recognition on images and scanned PDF pages uses the installed languages from **OCR & Languages**. To mark images or PDF pages by hand without running OCR, clear all categories and leave the phrase empty.
-3. Resize the review window to inspect the active file. On a narrow window switch between **Findings** and **Preview**. Choose a row to locate a match in **Original**. Hover over the value for the DOCX location, the Markdown line and column or the box coordinates in oriented image pixels. Use the checkbox to change only that occurrence. **Select all** and **Deselect all** affect the current PDF page or the current image, DOCX or Markdown file. Enter an exact phrase and choose **Add matches** to add case-sensitive occurrences to that scope. Existing findings stay visible and keep their decisions. Use **Tab** to move focus and **F6** to switch between editing and actions.
+3. Resize the review window to inspect the active file. On a narrow window switch between **Findings** and **Preview**. Choose a row to locate a match in **Original**. Hover over the value for the DOCX location, the Markdown line and column or the box coordinates in oriented image pixels. Use the checkbox to change only that occurrence. **Select all** and **Deselect all** affect the current PDF page or the current image, DOCX, text or Markdown file. Enter a phrase or pattern and choose **Add matches** to add case-sensitive occurrences to that scope. Existing findings stay visible and keep their decisions. Use **Tab** to move focus and **F6** to switch between editing and actions.
 4. Switch to **Redacted preview** to check the current decisions. Scroll and use the page controls for long Markdown, including links, comments, code and front matter. On images **Fit** uses the available space. **100%** shows one source pixel per logical point. Scroll at higher magnification. In **Original**, drag on empty space to draw a box. Open the info button below the preview for editing tips. Select any manual or OCR box, drag inside it to move it, or drag one of its four handles to resize it. Use **Delete** on the active row or press **Delete** or **Backspace** to remove that box. For a multiword OCR match, the checkbox controls the whole finding. Editing one box leaves its neighbors in place. Check the entire value again in **Redacted preview**.
-5. Choose **Confirm file** for each image, DOCX or Markdown file and **Confirm page** for each PDF page, including pages without suggestions. A file with nothing selected produces no copy. Changing a decision requires a fresh confirmation. Check the batch totals before choosing **Create redacted copies**. The number on the button counts output files. The footer explains what still needs attention. **Close** leaves the review without creating more copies.
+5. Choose **Confirm file** for each image, DOCX, text or Markdown file and **Confirm page** for each PDF page, including pages without suggestions. A file with nothing selected produces no copy. Changing a decision requires a fresh confirmation. Check the batch totals before choosing **Create redacted copies**. The number on the button counts output files. The footer explains what still needs attention. **Close** leaves the review without creating more copies.
 6. Reopen each saved copy and inspect it before sharing. A successful export confirms file creation. Recognition can miss content or select the wrong words, including when there are no matches. Check filenames and linked files too.
 
 A copy uses the original stem followed by ` - Redacted` and a collision-safe suffix if needed. Current Shelf replaces the matching shelf reference. The original stays on disk. After a cancelled scan, review completed pages and files and use **Scan remaining files** to continue. **Rescan this file** applies only to the affected input. Cancellation retains already published copies. Retry skips those copies and uses the original settings snapshot. A changed input requires a new scan and review. For a replaced file with a different identity, add the replacement again.
 
-## Select text in Markdown and DOCX
+## Search the original
+
+Choose Plain text (the default) for literal characters such as `.+(`, or Regex for patterns. Scan applies the optional query separately to each input and page. **Add matches** always searches the active original file, PDF page or recognized image text, even while viewing the redacted copy. Changing modes and pasting never run a search. **Use selection as phrase** returns to Plain text.
+
+The [Rust regex 1.13.2 syntax](https://docs.rs/regex/1.13.2/regex/#syntax) supports Unicode classes, alternation, repetition, groups and inline flags such as `(?i)`. Lookaround and backreferences are unsupported. Try `[\w.+-]+@example\.org\b` or `CASE-(\d{4})`. Each nonempty, nonoverlapping full match becomes one candidate, including the prefix outside the capture group. Anchors `^` and `$` refer to the search unit. This is the entire text for Markdown and TXT, one page for PDF and the OCR text for an image. In Word each unit may span runs but stops at a paragraph, cell, document part, tab or break. Use `(?m)` for line anchors. Image and PDF matches cover whole mapped words.
+
+Regex keeps the pattern available after a search. Counts distinguish matches, additions and exact source ranges already listed. Only new findings require reconfirmation. Repeating a search keeps unchecked decisions intact. An error, cancellation or limit failure adds nothing.
+
+Per search, allow up to 1,024 UTF-8 bytes of pattern, nesting depth 64, 1 MiB compiled size and a 1 MiB DFA cache limit. A unit group (file, page or image) allows 2 MiB of text, 65,536 word boxes and 2,048 total findings. Regex checks at most 8,192 matches including empty ones, charging each remaining suffix searched against a 128 MiB budget.
+
+## Select text in Markdown, TXT and DOCX
 
 In **Original**, every match has a yellow background as soon as the scan finishes. Unchecked matches are paler and the active match is darker. A text selection appears in blue.
 
@@ -34,7 +44,7 @@ Use Command on macOS or Ctrl on Windows and Linux with A or C in the focused pre
 ![ReadyDrop on macOS highlighting all visible findings in the original document before a row is chosen](images/smart-redaction-docx.png)
 
 - **Add matches** searches the entire current document, including its headers and notes. Text can span different runs within a paragraph. A match cannot cross a paragraph, cell, story, tab or line break. For a single occurrence, drag across text in **Original** and choose **Mark selection**.
-- A new match clears the input, reveals the finding and reopens the file for review. A duplicate clears the input and preserves your previous decision. If no match is found, the phrase stays available to edit.
+- In Plain text mode a new match clears the input, reveals the finding and reopens the file for review. A duplicate clears the input and preserves your previous decision. If no match is found, the phrase stays available to edit.
 - Long previews use **Section** for navigation. These are display chunks. Word can lay out the document differently. Inspect each occurrence and choose **Confirm file** once for the whole document.
 - The new editable DOCX replaces selected characters across their original text runs. Overlapping ranges receive one marker. The original stays on disk. Tables, paragraph structure, section order and formatting of remaining text are retained. The change in text length can shift Word page breaks.
 

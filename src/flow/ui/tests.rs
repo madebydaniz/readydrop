@@ -477,7 +477,7 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
         w.run_until_parked();
         w.update(|_, cx| {
             if matches!(action, ShelfAction::Redact) {
-                redaction::check_inputs(owner.read(cx), cx, 3);
+                redaction::check_inputs(owner.read(cx), cx, 4);
                 return;
             }
             let ShelfAction::Flow(tool) = action else {

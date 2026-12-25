@@ -117,9 +117,9 @@ impl Item {
 
     pub(crate) fn redactable(&self) -> bool {
         !self.directory
-            && !self.content.textual()
+            && self.content != crate::content::Kind::Link
             && (crate::flow::redact::word_file(&self.path)
-                || crate::flow::redact::markdown_file(&self.path)
+                || crate::flow::redact::text_file(&self.path)
                 || self.redaction_pdf()
                 || self.media.and_then(|m| m.kind) == Some(crate::flow::MediaKind::Image)
                 || (self.media.is_none()
