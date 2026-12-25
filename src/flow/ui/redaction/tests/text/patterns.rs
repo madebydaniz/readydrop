@@ -261,3 +261,71 @@ fn redaction_regex_setup_validates_before_scanning_utf8_text(cx: &mut gpui::Test
         );
     });
 }
+
+#[gpui::test]
+fn redaction_xlsx_regex_review_and_delivery(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("Cases.xlsx");
+    let bytes = std::fs::read("tests/redaction/Cases.xlsx").unwrap();
+    std::fs::write(&input, &bytes).unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&input));
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "bulk-clear");
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |p, _| p.host.unwrap());
+    let w = &mut VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    enter(w, "red-sheet-add", "CASE-1001");
+    form::click(w, "red-find");
+    assert_counts(w, &panel, 2, 2);
+    form::click(w, "red-regex");
+    enter(w, "red-regex-pattern", r"^CASE-(\d{4})$");
+    form::click(w, "red-find");
+    assert_counts(w, &panel, 4, 2);
+    form::click(w, "bulk-clear");
+    assert_eq!(
+        panel.read_with(w, |p, _| p.document().unwrap().selected()),
+        0
+    );
+    form::click(w, "bulk-select");
+    form::click(w, "check-match-1");
+    form::click(w, "red-confirm");
+    let gate = pause(w, &panel);
+    panel.update(w, |p, cx| {
+        p.confirm(cx);
+        assert!(p.document().unwrap().reviewed);
+    });
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.run(true, w, cx);
+            assert!(!p.applying && p.task.is_none());
+        })
+    });
+    resume(w, gate);
+    assert_counts(w, &panel, 4, 0);
+    panel.read_with(w, |p, _| {
+        let doc = p.document().unwrap();
+        assert_eq!(doc.selected(), 3);
+        assert!(doc.reviewed && !doc.hits[1].selected);
+        assert!(doc.after("[REDACTED]").contains("CASE-1001"));
+    });
+    form::click(w, "red-batch");
+    panel.read_with(w, |p, _| {
+        let output = &p.batch.as_ref().unwrap().files[0]
+            .output
+            .as_ref()
+            .unwrap()
+            .0;
+        assert_eq!(output.extension().unwrap(), "xlsx");
+        assert_ne!(std::fs::read(output).unwrap(), bytes);
+        assert_eq!(std::fs::read(input).unwrap(), bytes);
+    });
+}

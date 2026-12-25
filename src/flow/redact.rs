@@ -6,10 +6,12 @@ use std::{ops::Range, sync::atomic::Ordering::Relaxed};
 mod detect;
 mod docx;
 mod markdown;
+mod office;
 mod output;
 pub(super) mod pattern;
 #[cfg(test)]
 mod tests;
+mod xlsx;
 pub(super) use detect::{CATEGORIES, CUSTOM, MANUAL};
 pub(super) use output::recover;
 
@@ -96,6 +98,7 @@ pub(super) struct Review {
     pub text: String,
     pub picture: Option<Picture>,
     pub word: Option<docx::Index>,
+    pub book: Option<xlsx::Index>,
     pub hits: Vec<Finding>,
     pub reviewed: bool,
     pub initial: Option<pattern::Counts>,
@@ -198,7 +201,13 @@ impl Review {
         let (stamp, data) = input;
         let mut text = String::new();
         let mut word = None;
-        let picture = if word_file(path) {
+        let mut book = None;
+        let picture = if workbook_file(path) {
+            let (index, source) = xlsx::read(&data, p)?;
+            book = Some(index);
+            text = source;
+            None
+        } else if word_file(path) {
             let (index, source) = docx::read(&data, p, false)?;
             word = Some(index);
             text = source;
@@ -242,6 +251,7 @@ impl Review {
             text,
             picture,
             word,
+            book,
             hits: vec![],
             reviewed: false,
             initial: None,
@@ -277,6 +287,7 @@ impl Review {
             stamp,
             text,
             word: None,
+            book: None,
             picture: Some(Picture {
                 page,
                 size,
@@ -317,6 +328,9 @@ impl Review {
             .map(|c| c.added)
     }
     pub fn mark_selection(&mut self, range: Range<usize>) -> Result<usize> {
+        if self.book.as_ref().is_some_and(|b| !b.contains(&range)) {
+            return Err("red-sheet-select");
+        }
         if self.picture.is_some()
             || self.text.get(range.clone()).is_none_or(|t| {
                 t.trim().is_empty() || self.word.is_some() && t.contains(['\n', '\r', '\t'])
@@ -371,12 +385,24 @@ impl Review {
         )
     }
     pub fn after(&self, marker: &str) -> String {
-        if self.word.is_some() || self.plain {
-            docx::preview(&self.text, self.ranges(), marker)
+        if self.word.is_some() || self.book.is_some() || self.plain {
+            replace_text(&self.text, self.ranges(), marker)
         } else {
             markdown::replace(&self.text, self.ranges(), marker)
         }
     }
+}
+
+fn replace_text(text: &str, ranges: Vec<Range<usize>>, marker: &str) -> String {
+    let mut out = String::new();
+    let mut pos = 0;
+    for r in ranges {
+        out.push_str(&text[pos..r.start]);
+        out.push_str(marker);
+        pos = r.end;
+    }
+    out.push_str(&text[pos..]);
+    out
 }
 
 pub(super) fn merged(ranges: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
@@ -395,12 +421,21 @@ pub(super) fn merged(ranges: impl Iterator<Item = Range<usize>>) -> Vec<Range<us
     merged
 }
 
+pub(crate) fn text_source(path: &Path) -> bool {
+    text_file(path) || word_file(path) || workbook_file(path)
+}
+
+pub(crate) fn workbook_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("xlsx"))
+}
+
 pub(crate) fn word_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|s| s.eq_ignore_ascii_case("docx") || s.eq_ignore_ascii_case("docm"))
 }
 
-fn plain_file(path: &Path) -> bool {
+pub(super) fn plain_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
 }
@@ -433,6 +468,7 @@ pub(super) struct Batch {
 impl Review {
     fn memory(&self) -> usize {
         self.text.len()
+            + self.book.as_ref().map_or(0, xlsx::Index::memory)
             + self.word.as_ref().map_or(0, docx::Index::memory)
             + self
                 .hits
@@ -526,7 +562,7 @@ impl Scan {
             let mut page = next;
             let result = (|| -> Result<()> {
                 let path = &source.path;
-                let text_input = text_file(path) || word_file(path);
+                let text_input = text_source(path);
                 let (stamp, data) = {
                     let _lock = p.acquire(read && !text_input)?;
                     Stamp::read(path, source.reference.identity().as_ref())
@@ -535,7 +571,7 @@ impl Scan {
                 if previous.is_some_and(|s| s != stamp) {
                     return Err(CHANGED);
                 }
-                let pdf = !word_file(path) && is_pdf(&data);
+                let pdf = !word_file(path) && !workbook_file(path) && is_pdf(&data);
                 let mut input = Some(data);
                 let mut document = if pdf {
                     let _lock = p.acquire(true)?;
@@ -581,9 +617,19 @@ impl Scan {
                             preview,
                         )?
                     };
-                    for (id, r) in detect::find(&doc.text, self.enabled, p)? {
-                        if doc.word.is_none() || !doc.text[r.clone()].contains(['\n', '\r', '\t']) {
-                            doc.suggest(id, r)?
+                    if let Some(book) = &doc.book {
+                        for unit in book.units() {
+                            for (id, r) in detect::find(&doc.text[unit.clone()], self.enabled, p)? {
+                                doc.suggest(id, unit.start + r.start..unit.start + r.end)?;
+                            }
+                        }
+                    } else {
+                        for (id, r) in detect::find(&doc.text, self.enabled, p)? {
+                            if doc.word.is_none()
+                                || !doc.text[r.clone()].contains(['\n', '\r', '\t'])
+                            {
+                                doc.suggest(id, r)?
+                            }
                         }
                     }
                     if !self.query.empty() {

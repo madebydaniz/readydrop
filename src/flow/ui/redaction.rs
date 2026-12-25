@@ -72,6 +72,7 @@ impl std::ops::DerefMut for FileView {
 struct Model {
     has_pdf: bool,
     has_word: bool,
+    has_book: bool,
     sources: Vec<Source>,
     shelf: Defaults,
     overrides: Option<redact::Flags>,
@@ -127,6 +128,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
     if sources.is_empty() {
         return;
     }
+    let has_book = sources.iter().any(|s| redact::workbook_file(&s.path));
     let has_word = sources.iter().any(|s| redact::word_file(&s.path));
     let shelf = view.media.clone();
     let Some(owner) = w.window_handle().downcast::<ShelfWindow>() else {
@@ -137,6 +139,7 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
             Model {
                 has_pdf,
                 has_word,
+                has_book,
                 sources,
                 shelf,
                 overrides: None,
@@ -239,7 +242,10 @@ impl Panel {
     fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
         gpui::size(
             px(408.),
-            px(558. + if self.has_pdf { 78. } else { 0. } + if self.has_word { 108. } else { 0. }),
+            px(558.
+                + if self.has_pdf { 78. } else { 0. }
+                + if self.has_word { 108. } else { 0. }
+                + if self.has_book { 108. } else { 0. }),
         )
     }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -429,9 +435,10 @@ impl Panel {
         if let Some(i) = only {
             batch.files[i].error = None;
         }
-        let needs_ocr = batch.files.iter().any(|f| {
-            f.pending() && !redact::word_file(&f.source.path) && !redact::text_file(&f.source.path)
-        });
+        let needs_ocr = batch
+            .files
+            .iter()
+            .any(|f| f.pending() && !redact::text_source(&f.source.path));
         let models =
             if needs_ocr && (batch.preferences.enabled.contains(&true) || !batch.query.empty()) {
                 cx.try_global::<ocr::models::Manager>()
@@ -560,6 +567,7 @@ impl Panel {
         form::stack()
             .child(hint(tr("red-review-note")))
             .when(self.has_pdf, |s| s.child(hint(tr("red-pdf-policy"))))
+            .when(self.has_book, |s| s.child(hint(tr("red-sheet-policy"))))
             .when(self.has_word, |s| s.child(hint(tr("red-word-policy"))))
             .child(form::checklist(
                 "red-bulk",
@@ -641,10 +649,14 @@ impl Panel {
                     )))
                     .child(hint(tr(if file.pdf {
                         "red-pdf-policy"
+                    } else if review.book.is_some() {
+                        "red-sheet-policy"
                     } else if review.word.is_some() {
                         "red-word-policy"
                     } else if review.picture.is_some() {
                         "red-policy"
+                    } else if redact::plain_file(&file.source.path) {
+                        "red-text-policy"
                     } else {
                         "red-assets"
                     })))
@@ -708,7 +720,7 @@ impl Render for Panel {
                 .when(
                     self.sources
                         .get(self.progress.file.load(Relaxed).wrapping_sub(1))
-                        .is_some_and(|s| !redact::word_file(&s.path))
+                        .is_some_and(|s| !redact::text_source(&s.path))
                         && self.has_pdf
                         && self.progress.pages.load(Relaxed) > 0,
                     |r| {

@@ -1,102 +1,12 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Cursor, Read, Write};
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use std::io::{Cursor, Write};
+use zip::{ZipWriter, write::SimpleFileOptions};
 
-const TYPES: &str = "[Content_Types].xml";
+use office::{Files, PACKAGE, PART, TYPES};
 const CT: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
 const REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const REL_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
-const PACKAGE: usize = 32 << 20;
-const UNPACKED: u64 = 48 << 20;
-const PART: u64 = 12 << 20;
-const ENTRIES: usize = 512;
-
-type Files = BTreeMap<String, Vec<u8>>;
-
-fn path(name: &str) -> Result<()> {
-    if name.len() > 512
-        || !name.split('/').all(|s| {
-            !s.is_empty()
-                && !s.ends_with('.')
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        })
-    {
-        return Err(BAD);
-    }
-    Ok(())
-}
-
-fn unpack(data: &[u8], p: &Progress) -> Result<Files> {
-    if data.starts_with(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1") {
-        return Err(LOCKED);
-    }
-    if data.len() > PACKAGE {
-        return Err(LIMIT);
-    }
-    let mut zip = ZipArchive::new(Cursor::new(data)).map_err(|_| BAD)?;
-    if zip.len() > ENTRIES {
-        return Err(LIMIT);
-    }
-    if zip.offset() != 0 || zip.has_duplicate_names() {
-        return Err(BAD);
-    }
-    let mut left = UNPACKED;
-    let mut files = Files::new();
-    let mut seen = BTreeSet::new();
-    for i in 0..zip.len() {
-        p.check()?;
-        let meta = zip.by_index_data(i).map_err(|_| BAD)?;
-        if meta.encrypted() {
-            return Err(LOCKED);
-        }
-        if meta.size() > PART || meta.size() > left {
-            return Err(LIMIT);
-        }
-        let decoded = meta.name().map_err(|_| BAD)?;
-        if meta.name_raw() != decoded.as_bytes() || meta.is_symlink() {
-            return Err(BAD);
-        }
-        let name = decoded.trim_end_matches('/').to_owned();
-        if name != TYPES {
-            path(&name)?;
-        }
-        let key = name.to_ascii_lowercase();
-        if key.starts_with("_xmlsignatures/") {
-            return Err(SIGNED);
-        }
-        if key.starts_with("customxml/") {
-            return Err(CUSTOM_XML);
-        }
-        if key.contains("vbaproject") {
-            return Err(MACRO);
-        }
-        if !seen.insert(key) {
-            return Err(BAD);
-        }
-        if meta.is_dir() {
-            if meta.size() != 0 || decoded.ends_with("//") {
-                return Err(BAD);
-            }
-            continue;
-        }
-        let size = meta.size();
-        let file = zip.by_index(i).map_err(|_| BAD)?;
-        let mut bytes = Vec::new();
-        file.take(size + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| BAD)?;
-        if bytes.len() as u64 != size {
-            return Err(BAD);
-        }
-        left -= size;
-        files.insert(name, bytes);
-    }
-    zip.validate_header_consistency().map_err(|_| BAD)?;
-    Ok(files)
-}
-
 fn parse_types(files: &Files) -> Result<BTreeMap<String, String>> {
     let doc = xml(files.get(TYPES).ok_or(BAD)?)?;
     let root = doc.root_element();
@@ -168,7 +78,7 @@ fn resolve(source: &str, target: &str) -> Result<String> {
             &source[..source.rfind('/').map_or(0, |i| i + 1)]
         )
     };
-    path(&name)?;
+    office::path(&name).map_err(|_| BAD)?;
     if name.ends_with(".rels") {
         return Err(BAD);
     }
@@ -278,7 +188,17 @@ pub(super) struct Package {
 
 impl Package {
     pub fn read(data: &[u8], p: &Progress) -> Result<Self> {
-        let mut files = unpack(data, p)?;
+        let mut files = office::unpack(
+            data,
+            p,
+            office::Errors {
+                invalid: BAD,
+                locked: LOCKED,
+                signed: SIGNED,
+                custom_xml: CUSTOM_XML,
+                macros: MACRO,
+            },
+        )?;
         let types = parse_types(&files)?;
         files.remove(TYPES);
         let mut parts = BTreeMap::new();

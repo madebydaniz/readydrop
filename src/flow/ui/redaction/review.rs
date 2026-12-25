@@ -53,6 +53,11 @@ impl Panel {
                 m.image = Some(image);
             } else if place.text.is_none() {
                 let text = TextPreview::source(doc.text.clone(), cx);
+                if let Some(book) = &doc.book {
+                    text.update(cx, |v, _| {
+                        v.annotate(book.labels(doc, false), "red-sheet-section")
+                    });
+                }
                 if let Some(word) = &doc.word {
                     text.update(cx, |v, _| {
                         v.annotate(word.labels(&doc.text), "red-word-section")
@@ -147,7 +152,12 @@ impl Panel {
                     unchecked: ranges(false),
                 }
             });
-            text.update(cx, |v, cx| v.update_source(next, mark, reveal, matches, cx));
+            text.update(cx, |v, cx| {
+                if refresh && let Some(book) = &doc.book {
+                    v.annotate(book.labels(doc, self.after), "red-sheet-section");
+                }
+                v.update_source(next, mark, reveal, matches, cx)
+            });
         }
         if reveal
             && let Some(pic) = &self.image
@@ -209,7 +219,9 @@ impl Panel {
             let last = h.range.end;
             let line = pos.lines.partition_point(|&offset| offset <= first);
             let part = if pos.active == Some(id) { pos.part } else { 0 };
-            let where_ = if let Some(word) = &doc.word {
+            let where_ = if let Some(book) = &doc.book {
+                book.location(first)
+            } else if let Some(word) = &doc.word {
                 word.location(first)
             } else if let Some(r) = h.boxes.get(part) {
                 format!("x {} · y {}", r[0], r[1])
@@ -283,11 +295,16 @@ impl Panel {
             })
     }
 
+    fn is_book(&self) -> bool {
+        redact::workbook_file(&self.sources[self.active].path)
+    }
     fn is_word(&self) -> bool {
         redact::word_file(&self.sources[self.active].path)
     }
     fn findings_title(&self) -> &'static str {
-        if self.is_word() {
+        if self.is_book() {
+            "red-sheet-findings"
+        } else if self.is_word() {
             "red-word-findings"
         } else if self.batch.as_ref().unwrap().files[self.active].pdf {
             "red-page-findings"
@@ -316,7 +333,7 @@ impl Panel {
         if self.matches.help {
             return panel.child(
                 form::scroll("red-regex-guide", &self.matches.help_scroll)
-                    .child(self.pattern_help(doc.word.is_some())),
+                    .child(self.pattern_help(doc.word.is_some(), doc.book.is_some())),
             );
         }
         let entity = cx.weak_entity();
@@ -487,6 +504,7 @@ impl Panel {
         let image = self.image.as_ref().or(pending.as_ref());
         let picture = image.is_some()
             || (doc.is_none()
+                && !self.is_book()
                 && !self.is_word()
                 && !redact::text_file(&self.sources[self.active].path));
         let mut tools = row()
@@ -517,8 +535,12 @@ impl Panel {
             ));
         } else {
             tools = tools.child(
-                small(tr(if self.is_word() {
+                small(tr(if self.is_book() {
+                    "red-sheet-title"
+                } else if self.is_word() {
                     "red-word-title"
+                } else if redact::plain_file(&self.sources[self.active].path) {
+                    "red-text-title"
                 } else {
                     "red-source"
                 }))
@@ -552,10 +574,18 @@ impl Panel {
             !picture && doc.is_some() && !self.after && self.task.is_none(),
             |h| h.child(action("red-word-mark", false, cx, Self::use_selection)),
         );
-        let help = if self.is_word() {
+        let help = if self.is_book() || self.is_word() {
             help.child(form::help(
-                "red-word-summary",
-                "red-word-details",
+                if self.is_book() {
+                    "red-sheet-summary"
+                } else {
+                    "red-word-summary"
+                },
+                if self.is_book() {
+                    "red-sheet-policy"
+                } else {
+                    "red-word-details"
+                },
                 self.help_open,
                 dark,
                 cx.listener(|v, _, _, cx| {
@@ -564,7 +594,9 @@ impl Panel {
                 }),
             ))
         } else if !picture || self.after || image.is_some_and(Regions::needs_detail) {
-            let key = if !picture {
+            let key = if !picture && redact::plain_file(&self.sources[self.active].path) {
+                "red-text-policy"
+            } else if !picture {
                 "red-assets"
             } else if image.is_some_and(Regions::needs_detail) {
                 "red-detail"

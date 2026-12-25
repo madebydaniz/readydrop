@@ -110,6 +110,8 @@ pub(super) fn save(
             book.raster(pixels, spec.points, p)?;
         }
         (book.finish()?, Kind::Pdf(count), "pdf")
+    } else if let Some(book) = &doc.book {
+        (book.export(doc, marker, p)?, Kind::Xlsx, "xlsx")
     } else if let Some(word) = &doc.word {
         (word.export(&data, doc, marker, p)?, Kind::Docx, "docx")
     } else if let Some(pic) = &doc.picture {
@@ -132,7 +134,12 @@ pub(super) fn save(
     let mut name = path.file_stem().ok_or(INVALID)?.to_owned();
     name.push(format!(" - Redacted.{ext}"));
     let (tmp, _journal) = staged(dir, results).map_err(|_| error)?;
-    let (tmp, _) = if doc.word.is_some() {
+    let (tmp, _) = if let Some(book) = &doc.book {
+        job::write_checked(tmp, bytes, None, error, |data| {
+            let (copy, text) = xlsx::read(data, p)?;
+            Ok(book.verifies(&copy, &text, doc, marker))
+        })?
+    } else if doc.word.is_some() {
         job::write_checked(tmp, bytes, None, error, |data| {
             let (_, text) = docx::read(data, p, true)?;
             Ok(text == doc.after(marker))

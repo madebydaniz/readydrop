@@ -233,16 +233,19 @@ impl Panel {
         }
     }
 
-    pub(super) fn pattern_help(&self, word: bool) -> Div {
+    pub(super) fn pattern_help(&self, word: bool, book: bool) -> Div {
         form::stack()
             .child(hint(tr("red-regex-guide")))
             .child(small(ltr(r"[\w.+-]+@example\.org\b".into())))
             .child(small(ltr(r"CASE-(\d{4})".into())))
-            .child(hint(tr(if word {
-                "red-regex-docx"
-            } else {
-                "red-regex-scope"
-            })))
+            .when(book, |v| v.child(hint(tr("red-sheet-anchors"))))
+            .when(word || !book, |v| {
+                v.child(hint(tr(if word {
+                    "red-regex-docx"
+                } else {
+                    "red-regex-scope"
+                })))
+            })
     }
 
     fn mode_controls(&self, dark: bool, cx: &Context<Self>) -> Div {
@@ -284,7 +287,7 @@ impl Panel {
                 .child(row),
         )
         .when(self.matches.help, |s| {
-            s.child(self.pattern_help(self.has_word))
+            s.child(self.pattern_help(self.has_word, self.has_book))
         })
     }
 
@@ -292,6 +295,8 @@ impl Panel {
         let regex = self.matches.mode == SearchMode::Regex;
         let key = if regex {
             "red-regex-pattern"
+        } else if doc.book.is_some() {
+            "red-sheet-add"
         } else if doc.word.is_some() {
             "red-word-add"
         } else if self.batch.as_ref().unwrap().files[self.active].pdf {

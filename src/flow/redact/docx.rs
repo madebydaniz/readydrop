@@ -254,15 +254,3 @@ pub(super) fn read(data: &[u8], p: &Progress, clean: bool) -> Result<(Index, Str
     refs.check(&package)?;
     Ok((index, text))
 }
-
-pub(super) fn preview(text: &str, ranges: Vec<Range<usize>>, marker: &str) -> String {
-    let mut out = String::new();
-    let mut pos = 0;
-    for r in ranges {
-        out.push_str(&text[pos..r.start]);
-        out.push_str(marker);
-        pos = r.end;
-    }
-    out.push_str(&text[pos..]);
-    out
-}

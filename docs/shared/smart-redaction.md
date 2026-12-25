@@ -1,6 +1,6 @@
 # Smart Redaction
 
-Use **All Actions → Smart Redaction** to review text-based Word documents (`.docx`), PDFs, static JPEG, PNG or WebP images and UTF-8 plain text (`.txt`) or Markdown files (`.md`, `.markdown`). Select specific items first to limit the batch. With no explicit selection the action uses eligible shelf items. After **Deselect all**, choose at least one item to continue.
+Use **All Actions → Smart Redaction** to review text-based Word documents (`.docx`), static Excel workbooks (`.xlsx`), PDFs, static JPEG, PNG or WebP images and UTF-8 plain text (`.txt`) or Markdown files (`.md`, `.markdown`). Select specific items first to limit the batch. With no explicit selection the action uses eligible shelf items. After **Deselect all**, choose at least one item to continue.
 
 ![Review on macOS with one occurrence highlighted in Markdown and seven suggestions beside the source](images/smart-redaction.png)
 
@@ -8,9 +8,9 @@ Use **All Actions → Smart Redaction** to review text-based Word documents (`.d
 
 1. Choose categories and optionally enter plain text or a regular expression. Set **Show result** to this shelf, a new shelf or the file manager. Only the file manager needs a folder.
 2. Choose **Scan**. The app scans locally and never tests credentials against a service. Recognition on images and scanned PDF pages uses the installed languages from **OCR & Languages**. To mark images or PDF pages by hand without running OCR, clear all categories and leave the phrase empty.
-3. Resize the review window to inspect the active file. On a narrow window switch between **Findings** and **Preview**. Choose a row to locate a match in **Original**. Hover over the value for the DOCX location, the Markdown line and column or the box coordinates in oriented image pixels. Use the checkbox to change only that occurrence. **Select all** and **Deselect all** affect the current PDF page or the current image, DOCX, text or Markdown file. Enter a phrase or pattern and choose **Add matches** to add case-sensitive occurrences to that scope. Existing findings stay visible and keep their decisions. Use **Tab** to move focus and **F6** to switch between editing and actions.
+3. Resize the review window to inspect the active file. On a narrow window switch between **Findings** and **Preview**. Choose a row to locate a match in **Original**. Hover over the value for the DOCX location, the Markdown line and column or the box coordinates in oriented image pixels. Use the checkbox to change only that occurrence. **Select all** and **Deselect all** affect the current PDF page or the current image, DOCX, workbook, text or Markdown file. Enter a phrase or pattern and choose **Add matches** to add case-sensitive occurrences to that scope. Existing findings stay visible and keep their decisions. Use **Tab** to move focus and **F6** to switch between editing and actions.
 4. Switch to **Redacted preview** to check the current decisions. Scroll and use the page controls for long Markdown, including links, comments, code and front matter. On images **Fit** uses the available space. **100%** shows one source pixel per logical point. Scroll at higher magnification. In **Original**, drag on empty space to draw a box. Open the info button below the preview for editing tips. Select any manual or OCR box, drag inside it to move it, or drag one of its four handles to resize it. Use **Delete** on the active row or press **Delete** or **Backspace** to remove that box. For a multiword OCR match, the checkbox controls the whole finding. Editing one box leaves its neighbors in place. Check the entire value again in **Redacted preview**.
-5. Choose **Confirm file** for each image, DOCX, text or Markdown file and **Confirm page** for each PDF page, including pages without suggestions. A file with nothing selected produces no copy. Changing a decision requires a fresh confirmation. Check the batch totals before choosing **Create redacted copies**. The number on the button counts output files. The footer explains what still needs attention. **Close** leaves the review without creating more copies.
+5. Choose **Confirm file** for each image, DOCX, workbook, text or Markdown file and **Confirm page** for each PDF page, including pages without suggestions. A file with nothing selected produces no copy. Changing a decision requires a fresh confirmation. Check the batch totals before choosing **Create redacted copies**. The number on the button counts output files. The footer explains what still needs attention. **Close** leaves the review without creating more copies.
 6. Reopen each saved copy and inspect it before sharing. A successful export confirms file creation. Recognition can miss content or select the wrong words, including when there are no matches. Check filenames and linked files too.
 
 A copy uses the original stem followed by ` - Redacted` and a collision-safe suffix if needed. Current Shelf replaces the matching shelf reference. The original stays on disk. After a cancelled scan, review completed pages and files and use **Scan remaining files** to continue. **Rescan this file** applies only to the affected input. Cancellation retains already published copies. Retry skips those copies and uses the original settings snapshot. A changed input requires a new scan and review. For a replaced file with a different identity, add the replacement again.
@@ -25,7 +25,7 @@ Regex keeps the pattern available after a search. Counts distinguish matches, ad
 
 Per search, allow up to 1,024 UTF-8 bytes of pattern, nesting depth 64, 1 MiB compiled size and a 1 MiB DFA cache limit. A unit group (file, page or image) allows 2 MiB of text, 65,536 word boxes and 2,048 total findings. Regex checks at most 8,192 matches including empty ones, charging each remaining suffix searched against a 128 MiB budget.
 
-## Select text in Markdown, TXT and DOCX
+## Select text in Markdown, TXT, DOCX and XLSX
 
 In **Original**, every match has a yellow background as soon as the scan finishes. Unchecked matches are paler and the active match is darker. A text selection appears in blue.
 
@@ -36,6 +36,14 @@ Drag over document text. Right-click the selection, Control-click on macOS, or p
 - **Use selection as phrase** fills and focuses the single-line phrase field without changing the clipboard. Choose **Add matches** to search the current file. Repeating a search keeps rejected matches unchecked.
 
 Use Command on macOS or Ctrl on Windows and Linux with A or C in the focused preview or field. Cut and paste work in editable fields. Pasting does not start a search. Select a single line for the phrase field. To review a changed source, scan it again.
+
+## Review an editable spreadsheet
+
+Use a simple `.xlsx` workbook containing static cells. Each cell is a separate search unit, including for `^` and `$`. The preview identifies the worksheet and cell address. Mark text within a cell. Repeated values in different cells have independent decisions, even when they share an entry in the source string table. Confirm the whole workbook once.
+
+- Search uses stored strings (including rich text runs), numbers and boolean values (`0` or `1`). Sheets, rows and columns explicitly flagged as hidden are included and labeled. Very hidden sheets are included too. Check the original file and sheet names separately. Names stay unchanged and are outside the search scope.
+- The copy is a fresh workbook of values. Selected cells become literal strings with markers at the chosen ranges. Unchanged numbers and booleans retain their types. The writer preserves cell addresses, sheet order and hidden flags, then rereads the staged file and checks the cell values and layout before publishing. It omits unused strings, document properties and formatting. Formatted dates may appear as serial numbers.
+- Formulas (including cached values), error cells, comments, macros, links, embedded objects, encrypted packages, merged ranges, defined names, explicit date types and unsupported extensions can prevent export. Use a simple static copy. XML text with Excel escape sequences is unsupported. Files are limited to 32 MiB compressed, 48 MiB expanded, 12 MiB per part, 512 entries, 128 worksheets, 32,768 nonempty cells or shared strings and 2 MiB of searchable text.
 
 ## Review an editable Word document
 
@@ -91,7 +99,7 @@ The category scan maps Persian and Arabic-Indic digits back to the original sour
 
 ## Output and defaults
 
-**Settings → Privacy & Redaction** controls the default categories and the shared **Text replacement** marker for Markdown and DOCX. Existing Markdown marker preferences carry over. Changes apply to the next scan. Explicit category choices take priority. Review is required. Model storage stays in **OCR & Languages** and app storage in **General**.
+**Settings → Privacy & Redaction** controls the default categories and the shared **Text replacement** marker for TXT, Markdown, DOCX and XLSX. Existing Markdown marker preferences carry over. Changes apply to the next scan. Explicit category choices take priority. Review is required. Model storage stays in **OCR & Languages** and app storage in **General**.
 
 - Images use the oriented source pixel grid. OCR matches cover entire intersecting words with a two-pixel margin. Manual boxes use the displayed coordinates mapped back to source pixels. The output is a fresh 8-bit RGBA PNG with opaque black selected pixels. EXIF, thumbnails, text chunks and ICC profiles are omitted. Color-managed images may look different because no profile conversion is performed. Transparent pixels outside marked regions can still contain RGB data. Animated and unsupported color formats are rejected.
 - Markdown uses the source, including headings, tables, code, comments, links and front matter. The default marker is `[REDACTED]`. It may be escaped in labels, encoded in link destinations or quoted in front matter. A plain YAML scalar containing a replacement is quoted as a unit when needed, including inside flow lists. Check complex multiline scalars, tags and anchors manually. Overlapping accepted spans are replaced once. Source outside those spans stays unchanged. Complex nested syntax, malformed input or a selection containing structural delimiters can require manual correction. Check the source and rendered result. Referenced assets are left untouched. No links or images are fetched.

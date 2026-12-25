@@ -7,7 +7,7 @@ const LETTER: &[u8] = include_bytes!("../../../../tests/redaction/Letter.docx");
 const CONTACTS: &[u8] = include_bytes!("../../../../tests/redaction/Contacts.docx");
 const PERSIAN: &[u8] = include_bytes!("../../../../tests/redaction/Persian.docx");
 
-fn altered(input: &[u8], edit: impl FnOnce(&mut Vec<(String, String)>)) -> Vec<u8> {
+pub(super) fn altered(input: &[u8], edit: impl FnOnce(&mut Vec<(String, String)>)) -> Vec<u8> {
     let mut archive = ZipArchive::new(Cursor::new(input)).unwrap();
     let mut parts: Vec<_> = (0..archive.len())
         .map(|i| {

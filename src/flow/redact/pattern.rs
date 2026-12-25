@@ -63,6 +63,7 @@ pub(in crate::flow) struct Input {
 enum Units {
     Whole,
     Lines,
+    Ranges(Vec<Range<usize>>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +84,9 @@ impl Input {
         }
         Ok(Self {
             text: doc.text.clone(),
-            units: if doc.word.is_some() {
+            units: if let Some(book) = &doc.book {
+                Units::Ranges(book.units())
+            } else if doc.word.is_some() {
                 Units::Lines
             } else {
                 Units::Whole
@@ -164,6 +167,11 @@ impl Input {
             Ok(())
         };
         match &self.units {
+            Units::Ranges(cells) => {
+                for range in cells {
+                    search(range.start, &self.text[range.clone()])?;
+                }
+            }
             Units::Whole => search(0, &self.text)?,
             Units::Lines => {
                 let mut start = 0;
