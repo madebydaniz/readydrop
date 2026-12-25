@@ -15,11 +15,7 @@ const targets = {
   'win-arm64': 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f',
   'win-x64': '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc',
 };
-const models = {
-  eng: 'c9bddf2e2f0a214ac7918f3f4a3caf45e09ce8674fe26662ae7787ac8927f7bb',
-  deu: '929782d1d505ae09a568c41f2ea73182e84bb323205340abd72654584cd27b2c',
-  fas: '132e4d614111af619009eb44cca8bab0708c02a0fea5a73bf29ef71a6f3b98dc',
-};
+const { models } = JSON.parse(readFileSync(new URL('./ocr-models.json', import.meta.url), 'utf8'));
 const windows = process.platform === 'win32';
 const target = (windows ? 'win' : process.platform) + '-' + process.arch;
 if (!targets[target]) throw Error('Unsupported OCR target ' + target);
@@ -30,7 +26,7 @@ const manifest = [];
 const sha = data => createHash('sha256').update(data).digest('hex');
 mkdirSync(out, { recursive: true });
 
-function install(url, digest, entries) {
+function install(url, digest, entries, modelHash) {
   const file = join(scratch, 'download');
   execFileSync(windows ? 'curl.exe' : 'curl', ['-fsSL', '--retry', '3', '--max-time', '180', '--proto', '=https', url, '-o', file]);
   if (sha(readFileSync(file)) !== digest) throw Error('Checksum mismatch for ' + url);
@@ -38,8 +34,10 @@ function install(url, digest, entries) {
     const tar = windows ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
     let data = execFileSync(tar, ['-xOf', file, member], { maxBuffer: 220 << 20 });
     if (member.endsWith('.gz')) data = gunzipSync(data);
+    const sha256 = sha(data);
+    if (modelHash && sha256 !== modelHash) throw Error('Model checksum mismatch for ' + name);
     writeFileSync(join(out, name), data, { mode: name === 'node' ? 0o755 : 0o644 });
-    manifest.push({ url, digest, member, name, sha256: sha(data) });
+    manifest.push({ url, digest, member, name, sha256 });
   }
 }
 try {
@@ -57,11 +55,11 @@ try {
     'package/tesseract-core-simd-lstm.wasm': 'tesseract-core-simd-lstm.wasm',
     'package/LICENSE': 'TESSERACT-LICENSE',
   });
-  for (const [lang, hash] of Object.entries(models)) {
+  for (const [lang, { archive, model }] of Object.entries(models)) {
     const name = lang + '.traineddata';
-    install(npm + '@tesseract.js-data/' + lang + '/-/' + lang + '-1.0.0.tgz', hash, {
+    install(npm + '@tesseract.js-data/' + lang + '/-/' + lang + '-1.0.0.tgz', archive, {
       ['package/4.0.0_best_int/' + name + '.gz']: name,
-    });
+    }, model);
   }
   writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
   console.log('Prepared offline OCR for ' + target + ' in ' + out);

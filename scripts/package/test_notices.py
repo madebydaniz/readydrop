@@ -6,7 +6,57 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from notices import HERE, crate_files, digest, ffmpeg_details, rust_notices
+from notices import (HERE, MODEL_HASHES, crate_files, digest, ffmpeg_details,
+                     rust_notices, tesseract_notices)
+
+
+class ModelNotices(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            dict(name=lang + '.traineddata', digest=archive, sha256=model,
+                 member=f'package/4.0.0_best_int/{lang}.traineddata.gz',
+                 url=f'https://registry.npmjs.org/@tesseract.js-data/{lang}/-/{lang}-1.0.0.tgz')
+            for lang, (archive, model) in MODEL_HASHES.items()
+        ]
+        self.installed = {row['name']: row['sha256'] for row in self.rows}
+
+    def test_core_package_and_model_repository_are_distinct(self):
+        lines = tesseract_notices(self.rows, self.installed)
+        self.assertEqual(lines, tesseract_notices(list(reversed(self.rows)), self.installed))
+        self.assertEqual([s for s in lines if 'TESSERACT-LICENSE' in s],
+                         ['tesseract.js-core 6.1.2  Apache-2.0  TESSERACT-LICENSE'])
+        self.assertEqual(sum('declares MIT' in s for s in lines), 3)
+        self.assertTrue(any('Repository license (Apache-2.0)' in s for s in lines))
+        self.assertFalse(any('review required' in s for s in lines))
+
+    def test_changed_evidence_does_not_inherit_the_previous_claim(self):
+        for field in ('digest', 'sha256', 'url', 'member'):
+            with self.subTest(field=field):
+                rows = [dict(r, **{field: 'changed'}) if r['name'] == 'fas.traineddata'
+                        else r for r in self.rows]
+                text = '\n'.join(tesseract_notices(rows, self.installed))
+                self.assertIn('review required', text)
+                self.assertNotIn('fas.traineddata', text)
+                self.assertNotIn('@tesseract.js-data/fas', text)
+                self.assertIn('eng.traineddata', text)
+
+    def test_missing_duplicate_and_additional_model_are_flagged(self):
+        for rows in ([], self.rows[:-1], self.rows + self.rows,
+                     self.rows + [dict(name='extra.traineddata')]):
+            with self.subTest(count=len(rows)):
+                text = '\n'.join(tesseract_notices(rows, self.installed))
+                self.assertIn('review required', text)
+                if not rows or len(rows) == 6:
+                    self.assertNotIn('naptha/tessdata', text)
+
+    def test_installed_bytes_must_match_the_manifest(self):
+        changed = dict(self.installed)
+        changed['eng.traineddata'] = '0' * 64
+        text = '\n'.join(tesseract_notices(self.rows, changed))
+        self.assertIn('review required', text)
+        self.assertNotIn('eng.traineddata', text)
+        self.assertNotIn('@tesseract.js-data/eng', text)
+        self.assertIn('fas.traineddata', text)
 
 
 class HelperNotices(unittest.TestCase):

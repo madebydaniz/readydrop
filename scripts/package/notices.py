@@ -191,6 +191,42 @@ def ffmpeg_details(banner, expected):
     return [*details, 'configuration (feature flags): ' + ' '.join(flags)]
 
 
+MODEL_POLICY = json.loads((HERE.parent / 'ocr-models.json').read_bytes())
+MODEL_HASHES = {lang: (pins['archive'], pins['model'])
+                for lang, pins in MODEL_POLICY['models'].items()}
+
+
+def tesseract_notices(upstream, installed):
+    lines = ['tesseract.js-core 6.1.2  Apache-2.0  TESSERACT-LICENSE']
+    revision = MODEL_POLICY['revision']
+    models = [r for r in upstream if r['name'].endswith('.traineddata')]
+    matched = []
+    for lang, hashes in MODEL_HASHES.items():
+        name = lang + '.traineddata'
+        rows = [r for r in models if r['name'] == name]
+        if len(rows) != 1 or installed.get(name) != hashes[1]:
+            continue
+        row = rows[0]
+        package = f'@tesseract.js-data/{lang}'
+        if (row.get('url') != f'https://registry.npmjs.org/{package}/-/{lang}-1.0.0.tgz'
+                or row.get('member') != f'package/4.0.0_best_int/{name}.gz'
+                or (row.get('digest'), row.get('sha256')) != hashes):
+            continue
+        matched.append(name)
+        lines.append(f'{name}  SHA-256 {hashes[1]}')
+        lines.append(f'  npm package metadata for {package} 1.0.0 declares MIT')
+    if matched:
+        lines.extend([
+            'Matching model files in naptha/tessdata, 4.0.0_best_int: ' + ', '.join(matched),
+            f'  https://github.com/naptha/tessdata/tree/{revision}/4.0.0_best_int',
+            f'  Repository license (Apache-2.0)  https://github.com/naptha/tessdata/blob/{revision}/LICENSE',
+        ])
+    if (len(matched) != len(models) or len(matched) != len(MODEL_HASHES)
+            or set(matched) != set(installed)):
+        lines.append('[OCR model inventory changed, provenance review required]')
+    return lines
+
+
 def write(root, exe, helpers, dest, revision, version, build, release):
     package = root / 'video-runtime'
     ocr = root / 'ocr-runtime'
@@ -213,6 +249,8 @@ def write(root, exe, helpers, dest, revision, version, build, release):
     expected = next(d['version'] for d in deps if d['name'] == 'ffmpeg')
     version_info = ffmpeg_details(output(binaries[2], '-version'), expected)
     upstream = json.loads((ocr / 'manifest.json').read_text())
+    models = {p.name: digest(p) if local_file(ocr, p.name) else None
+              for p in ocr.glob('*.traineddata')}
     if not output(binaries[1], '--version').startswith('v24.24.0'):
         raise ValueError('Unexpected Node version')
     if output(binaries[3], '-version').split()[:3] != ['ffprobe', 'version', expected]:
@@ -228,8 +266,7 @@ def write(root, exe, helpers, dest, revision, version, build, release):
         *[f"{p['name']} {p['version']}  {p['license']}  {p['url']}" for p in deps],
         '', 'OCR and PDF components in ocr-runtime/',
         'Node.js 24.24.0  MIT and included third parties  NODE-LICENSE',
-        'tesseract.js-core 6.1.2  Apache-2.0  TESSERACT-LICENSE',
-        'Tesseract eng/deu/fas 4.0.0_best_int (@tesseract.js-data 1.0.0)  Apache-2.0  TESSERACT-LICENSE',
+        *tesseract_notices(upstream, models),
         '@hyzyla/pdfium 3.0.1  MIT  PDFIUM-LICENSE.md',
         'PDFium WASM and Emscripten glue  PDFIUM-NOTICES.md',
         *sorted({row['url'] for row in upstream}), '',

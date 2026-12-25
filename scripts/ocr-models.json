@@ -1,0 +1,17 @@
+{
+  "revision": "806cd9adc8c6e8abc11c782db1818c990576bebc",
+  "models": {
+    "eng": {
+      "archive": "c9bddf2e2f0a214ac7918f3f4a3caf45e09ce8674fe26662ae7787ac8927f7bb",
+      "model": "5dc5d8d640a212c9d6184921ba103b186f50e0fed9ee716c53e6b312b400d747"
+    },
+    "deu": {
+      "archive": "929782d1d505ae09a568c41f2ea73182e84bb323205340abd72654584cd27b2c",
+      "model": "a1b72cc25753eac167edfef5af4448a8dc34973503a2265c34c84520f896eb03"
+    },
+    "fas": {
+      "archive": "132e4d614111af619009eb44cca8bab0708c02a0fea5a73bf29ef71a6f3b98dc",
+      "model": "ff6a6743a643ebd93717346ae6526aed110aad4e08ca10240279787fc567522c"
+    }
+  }
+}
