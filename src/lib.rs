@@ -1,12 +1,14 @@
 mod app;
 mod archive;
+mod content;
+mod flow;
 mod grip;
 mod history;
 mod i18n;
 mod platform;
+use platform::identity;
 #[cfg(target_os = "macos")]
 use platform::macos;
-use platform::{clipboard_files, identity};
 #[cfg(any(local_model, test))]
 mod naming;
 mod path_serde;
@@ -19,6 +21,7 @@ mod tests;
 mod text_copy;
 mod transfer;
 mod ui;
+mod updates;
 
 pub use app::run;
 use app::{close_panel, open_shelf, open_window};
@@ -27,7 +30,7 @@ use shelf::{
     Shelf, Sort,
     window::{MissingTooltip, ShelfWindow, panel_size},
 };
-use ui::{BLUE, INK, MUTED, PIN, icon, info_button, motion, target, warn};
+use ui::{icon, info_button, motion, target, warn};
 
 #[cfg(any(target_os = "macos", test))]
 use shelf::window::ShelfAction;

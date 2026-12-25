@@ -1,12 +1,13 @@
 use std::{sync::Arc, time::Duration};
 
-use crate::macos::{
-    self,
-    bundle::{build_number, instance_id},
-};
+use super::profile::Profile;
+#[cfg(target_os = "macos")]
+use crate::macos;
+#[cfg(any(target_os = "macos", test))]
+use gpui::size;
 use gpui::{
     App, ClipboardItem, Context, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent, Task,
-    Window, WindowAppearance, div, img, prelude::*, px, rgb, rgba, size,
+    Window, div, img, prelude::*, px, rgb, rgba,
 };
 
 use crate::{
@@ -18,9 +19,10 @@ use crate::{
 pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LINKS: [&str; 5] = ["website", "tips", "terms", "privacy", "acknowledgements"];
 
+#[cfg(target_os = "macos")]
 pub fn open(cx: &mut App) {
     macos::open_panel(cx, size(px(400.), px(606.)), |window, cx| {
-        About::new(instance_id(), window, cx)
+        About::new(Profile::id(cx), window, cx)
     });
 }
 
@@ -29,6 +31,17 @@ pub(super) fn logo() -> Arc<Image> {
         ImageFormat::Png,
         include_bytes!("../../assets/readydrop.png").to_vec(),
     ))
+}
+
+fn version_label(build: Option<u32>) -> String {
+    let build = build.map(|n| n.to_string()).unwrap_or_else(|| {
+        #[cfg(target_os = "macos")]
+        if let Some(number) = crate::macos::bundle::build_number() {
+            return number;
+        }
+        env!("RD_BUILD").into()
+    });
+    format!("{VERSION} ({build})")
 }
 
 pub(super) struct About {
@@ -41,6 +54,7 @@ pub(super) struct About {
 }
 
 impl About {
+    #[cfg(any(target_os = "macos", test))]
     fn new(id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -50,13 +64,12 @@ impl About {
         }
     }
 
-    pub(super) fn sheet(logo: Arc<Image>) -> Self {
-        Self::embedded(instance_id(), logo)
+    pub(super) fn sheet(logo: Arc<Image>, cx: &App) -> Self {
+        Self::embedded(Profile::id(cx), logo)
     }
 
     fn embedded(id: String, logo: Arc<Image>) -> Self {
-        let version =
-            build_number().map_or_else(|| VERSION.to_string(), |b| format!("{VERSION} ({b})"));
+        let version = version_label(crate::updates::release().map(|r| r.build));
         Self {
             focus: None,
             logo,
@@ -68,6 +81,9 @@ impl About {
     }
 
     fn copy_id(&mut self, cx: &mut Context<Self>) {
+        if self.id.is_empty() {
+            return;
+        }
         cx.write_to_clipboard(ClipboardItem::new_string(self.id.clone()));
         let timer = cx.background_executor().timer(Duration::from_millis(1400));
         self.copied = Some(cx.spawn(async move |this, cx| {
@@ -84,19 +100,16 @@ impl About {
 impl Render for About {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sheet = self.focus.is_none();
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        let (bg, text, muted, group, hover, pressed) = if dark {
-            (
-                0x252527, 0xf6f6f7, 0xb5b5bc, 0x323234, 0xffffff13, 0xffffff25,
-            )
-        } else {
-            (
-                0xffffff, 0x262628, 0x79797e, 0xf7f7f8, 0x00000010, 0x0000001c,
-            )
-        };
+        let crate::ui::Palette {
+            background: bg,
+            text,
+            secondary: muted,
+            group,
+            hover,
+            pressed,
+            border,
+            ..
+        } = crate::ui::Palette::window(window);
         let row = || {
             div()
                 .flex()
@@ -114,11 +127,7 @@ impl Render for About {
                     && self
                         .hovered_link
                         .is_some_and(|active| active == key || active == keys[index - 1]);
-                let divider = if full {
-                    if dark { 0x515153ff } else { 0xd9d9dbff }
-                } else {
-                    hover
-                };
+                let divider = if full { border } else { hover };
                 target(key)
                     .when(index == 0, |s| s.rounded_t(radius))
                     .when(index + 1 == keys.len(), |s| s.rounded_b(radius))
@@ -140,27 +149,24 @@ impl Render for About {
                             .child(tr(key))
                             .child(icon(if rtl() { LEFT } else { RIGHT }, 15., muted)),
                     )
-                    .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
+                    .on_click(move |_, _, cx| {
+                        if key == "acknowledgements"
+                            && let Some(url) = crate::platform::resources::notices()
+                        {
+                            cx.open_url(&url);
+                        } else {
+                            cx.open_url(env!("CARGO_PKG_REPOSITORY"));
+                        }
+                    })
             }))
         };
-        let copy = target("copy")
-            .aria_label(tr("copy"))
-            .cursor_pointer()
-            .flex()
-            .justify_center()
-            .items_center()
-            .min_w(px(76.))
-            .h(px(24.))
-            .px(px(10.))
-            .rounded_full()
-            .bg(rgba(hover))
-            .hover(|s| s.bg(rgba(pressed)))
-            .child(if self.copied.is_some() {
-                "✓".into()
-            } else {
-                tr("copy")
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.copy_id(cx)));
+        let copy = crate::ui::components::button::secondary(
+            "copy",
+            if self.copied.is_some() { "✓" } else { "copy" },
+        )
+        .accessible_label("copy")
+        .size(crate::ui::components::button::ButtonSize::Wide)
+        .on_click(cx.listener(|this, _, _, cx| this.copy_id(cx)));
         let info = card()
             .px(px(10.))
             .child(
@@ -185,9 +191,13 @@ impl Render for About {
                                     .text_color(rgb(muted))
                                     .font_family("Menlo")
                                     .text_size(px(12.))
-                                    .child(self.id.clone()),
+                                    .child(if self.id.is_empty() {
+                                        tr("pref-id-failed")
+                                    } else {
+                                        self.id.clone()
+                                    }),
                             )
-                            .child(copy),
+                            .when(!self.id.is_empty(), |r| r.child(copy)),
                     ),
             );
 
@@ -208,8 +218,9 @@ impl Render for About {
                         let command =
                             key.modifiers.platform && key.modifiers.number_of_modifiers() == 1;
                         if key.key == "escape" || (command && key.key == "w") {
-                            macos::close(window, cx);
+                            crate::close_panel(window, cx);
                         } else if command {
+                            #[cfg(target_os = "macos")]
                             macos::menu::dispatch_shortcut(&key.key, cx);
                         }
                     })
@@ -254,7 +265,7 @@ mod tests {
 
     #[gpui::test]
     fn about_copies_only_the_local_id_and_opens_the_project(cx: &mut TestAppContext) {
-        let id = "560B91115023";
+        let id = "T6SB9115Q4";
         let platform = cx.clone();
         let (view, panel) = cx.add_window_view(|window, cx| About::new(id.into(), window, cx));
         panel.simulate_resize(size(px(400.), px(606.)));
@@ -276,5 +287,43 @@ mod tests {
         );
         panel.simulate_keystrokes("escape");
         cx.update(|cx| assert!(cx.windows().is_empty()));
+    }
+
+    #[test]
+    fn about_formats_only_the_version_and_build() {
+        assert_eq!(version_label(Some(203)), format!("{VERSION} (203)"));
+    }
+
+    #[gpui::test]
+    fn about_copies_the_stored_installation_id(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| crate::settings::profile::install(dir.path(), "de-AT", cx));
+        let stored = std::fs::read_to_string(dir.path().join("installation-id")).unwrap();
+        let about = cx.new(|cx| About::sheet(logo(), cx));
+        about.update(cx, |v, cx| {
+            assert_eq!(v.id, stored.trim());
+            v.copy_id(cx);
+        });
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().unwrap(),
+            stored.trim()
+        );
+    }
+
+    #[gpui::test]
+    fn about_copies_the_visible_code_and_preserves_the_uuid(cx: &mut TestAppContext) {
+        let raw = "091e7f53-4228-4463-b022-0639ac2f167f";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("installation-id");
+        std::fs::write(&file, raw).unwrap();
+        cx.update(|cx| crate::settings::profile::install(dir.path(), "de-AT", cx));
+        let about = cx.new(|cx| About::sheet(logo(), cx));
+        let shown = about.update(cx, |v, cx| {
+            v.copy_id(cx);
+            v.id.clone()
+        });
+        assert_eq!(shown, "5B5M0G06SJ");
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), shown);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), raw);
     }
 }

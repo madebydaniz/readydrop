@@ -1,6 +1,7 @@
 mod plan;
 pub mod ui;
 mod writer;
+pub(crate) use writer::Partial;
 
 use crate::i18n::tr;
 use gpui::{App, Global};

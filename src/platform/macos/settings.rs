@@ -20,11 +20,39 @@ use crate::{
     settings::{COLORS, Settings},
 };
 
+fn shelf_behavior(
+    mut flags: NSWindowCollectionBehavior,
+    own_space: bool,
+) -> NSWindowCollectionBehavior {
+    use NSWindowCollectionBehavior as Behavior;
+    flags.remove(
+        Behavior::Transient
+            | Behavior::Stationary
+            | Behavior::MoveToActiveSpace
+            | Behavior::FullScreenPrimary
+            | Behavior::FullScreenNone,
+    );
+    flags.insert(Behavior::Managed | Behavior::FullScreenAuxiliary);
+    flags.set(Behavior::CanJoinAllSpaces, !own_space);
+    flags
+}
+
 pub fn keep_in_space(window: &Window, enabled: bool) {
     if let Some(native) = super::view(window).and_then(NSView::window) {
-        let mut flags = native.collectionBehavior();
-        flags.set(NSWindowCollectionBehavior::CanJoinAllSpaces, !enabled);
-        native.setCollectionBehavior(flags);
+        native.setCollectionBehavior(shelf_behavior(native.collectionBehavior(), enabled));
+    }
+}
+
+#[test]
+fn shelf_is_managed_in_both_space_modes() {
+    use NSWindowCollectionBehavior as B;
+    let base = B::FullScreenAuxiliary | B::Managed | B::IgnoresCycle;
+    for conflict in [B::Transient, B::Stationary] {
+        let own = shelf_behavior(conflict | B::MoveToActiveSpace | B::IgnoresCycle, true);
+        assert_eq!(own, base);
+        let all = shelf_behavior(own, false);
+        assert_eq!(all, base | B::CanJoinAllSpaces);
+        assert_eq!(shelf_behavior(all, true), own);
     }
 }
 
@@ -172,11 +200,16 @@ pub fn show<V: 'static>(
         group.setWantsLayer(true);
         if let Some(layer) = group.layer() {
             layer.setCornerRadius(11.);
-            layer.setBackgroundColor(Some(
-                &NSColor::labelColor()
-                    .colorWithAlphaComponent(0.045)
-                    .CGColor(),
-            ));
+            // CALayer stores a resolved CGColor, so use the shared translucent
+            // card tint over the native popover instead of freezing a label color.
+            let tint = gpui::rgba(crate::ui::theme::CARD);
+            let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+                tint.r.into(),
+                tint.g.into(),
+                tint.b.into(),
+                tint.a.into(),
+            );
+            layer.setBackgroundColor(Some(&color.CGColor()));
         }
         view.addSubview(&group);
     }

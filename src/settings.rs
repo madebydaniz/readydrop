@@ -1,16 +1,16 @@
-#[cfg(target_os = "macos")]
 pub(crate) mod about;
 #[cfg(target_os = "macos")]
 pub(crate) mod activation;
 #[cfg(target_os = "macos")]
 pub(crate) mod interaction;
-#[cfg(target_os = "macos")]
 pub(crate) mod preferences;
+pub(crate) mod profile;
 use crate::{
-    BLUE, INK, MUTED, ShelfWindow,
+    ShelfWindow,
     i18n::{self, tr},
-    icon, motion, target,
-    ui::input::{Editor, FieldKey, Fields, TextForm},
+    motion, target,
+    ui::Palette,
+    ui::components::input::{Editor, FieldKey, Fields, TextForm},
 };
 use gpui::{AnimationExt, App, Context, MouseButton, Window, div, prelude::*, px, rgb, rgba};
 
@@ -49,39 +49,6 @@ pub(super) fn smart_names(_cx: &App) -> bool {
 }
 
 impl ShelfWindow {
-    pub(super) fn pinned_shelves(&self, cx: &Context<Self>) -> Vec<impl IntoElement> {
-        cx.windows()
-            .into_iter()
-            .filter_map(|handle| {
-                let other = handle.downcast::<Self>()?.read(cx).ok()?;
-                if !other.settings.pinned {
-                    return None;
-                }
-                let title = other.title.clone();
-                Some((handle, title))
-            })
-            .enumerate()
-            .map(|(index, (handle, title))| {
-                target(("pin", index))
-                    .cursor_pointer()
-                    .flex()
-                    .gap_1()
-                    .items_center()
-                    .h(px(30.))
-                    .px_2()
-                    .rounded(px(8.))
-                    .hover(|s| s.bg(rgba(0x00000012)))
-                    .child(icon(crate::PIN, 14., MUTED))
-                    .child(div().min_w_0().truncate().child(title))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.popup = None;
-                        let _ = handle.update(cx, |_, window, _| window.activate_window());
-                        cx.notify();
-                    }))
-            })
-            .collect()
-    }
-
     pub(crate) fn dismiss_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editor.take().is_some() {
             window.focus(&self.focus, cx);
@@ -112,14 +79,6 @@ impl ShelfWindow {
 
     pub(super) fn sync_title(&mut self, window: &mut Window, _cx: &App) {
         window.set_window_title(&self.title);
-        #[cfg(target_os = "macos")]
-        crate::macos::menu::sync_pin(
-            &mut self.pin,
-            self.settings.pinned,
-            &self.title,
-            window,
-            _cx,
-        );
     }
 
     pub(crate) fn apply_settings(
@@ -158,11 +117,15 @@ impl ShelfWindow {
             }
         }
         let renamed = self.settings.name != settings.name;
+        let pin_changed = self.settings.pinned != settings.pinned;
         self.settings = settings;
         if renamed {
             self.refresh_title(window, cx);
         } else {
             self.sync_title(window, cx);
+        }
+        if pin_changed {
+            crate::app::recovery::checkpoint(self, cx);
         }
         cx.notify();
     }
@@ -241,11 +204,10 @@ impl Fields<Name> for ShelfForm {
 }
 
 impl Render for ShelfForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let field = self
-            .input("shelf-name", Name, cx)
-            .border_2()
-            .bg(rgb(0xffffff));
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = Palette::window(window);
+        use crate::ui::components::form;
+        let field = self.input("shelf-name", Name, cx);
         let swatches = COLORS.into_iter().enumerate().map(|(i, color)| {
             target(("color", i))
                 .aria_label(tr(COLOR_NAMES[i]))
@@ -253,9 +215,9 @@ impl Render for ShelfForm {
                 .rounded_full()
                 .border_2()
                 .border_color(if self.color == i {
-                    rgb(BLUE)
+                    rgb(colors.focus)
                 } else {
-                    rgb(0xffffff)
+                    rgb(colors.surface)
                 })
                 .bg(rgb(color))
                 .cursor_pointer()
@@ -265,47 +227,22 @@ impl Render for ShelfForm {
                     cx.notify();
                 }))
         });
-        let pinned = self.pinned;
-        let pin = target("pin")
-            .flex()
-            .items_center()
-            .justify_between()
-            .cursor_pointer()
-            .when(i18n::rtl(), |row| row.flex_row_reverse())
-            .child(tr("pin"))
-            .child(
-                div()
-                    .w(px(36.))
-                    .h(px(21.))
-                    .p(px(2.))
-                    .rounded_full()
-                    .flex()
-                    .bg(rgb(if pinned { BLUE } else { 0xc9c9cd }))
-                    .when(pinned, |s| s.justify_end())
-                    .child(
-                        div()
-                            .size(px(17.))
-                            .rounded_full()
-                            .bg(rgb(0xffffff))
-                            .shadow_sm(),
-                    ),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.pinned = !this.pinned;
-                cx.notify();
-            }));
+        let pin = form::toggle("pin", self.pinned, cx, |this, cx| {
+            this.pinned = !this.pinned;
+            cx.notify()
+        });
         let card = target("settings-card")
             .w(px(294.))
             .p_4()
             .rounded(px(19.))
-            .bg(rgb(0xfafafc))
+            .bg(rgb(colors.surface))
             .shadow_lg()
             .border_1()
-            .border_color(rgba(0x00000021))
+            .border_color(rgba(colors.border))
             .flex()
             .flex_col()
             .gap_3()
-            .text_color(rgb(INK))
+            .text_color(rgb(colors.text))
             .child(
                 div()
                     .flex()
@@ -344,21 +281,13 @@ impl Render for ShelfForm {
                     .child(
                         div()
                             .text_size(px(11.))
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(colors.secondary))
                             .child(tr("shelf-only")),
                     )
                     .child(
-                        target("save-settings")
-                            .rounded_full()
-                            .bg(rgb(BLUE))
-                            .text_color(rgb(0xffffff))
-                            .px_3()
-                            .py_1()
-                            .cursor_pointer()
-                            .child(tr("done"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.submit(Name, window, cx)),
-                            ),
+                        form::button("save-settings", "done", form::ButtonStyle::Primary).on_click(
+                            cx.listener(|this, _, window, cx| this.submit(Name, window, cx)),
+                        ),
                     ),
             );
         div()
@@ -370,7 +299,7 @@ impl Render for ShelfForm {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x0000000c))
+            .bg(rgba(colors.scrim))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {

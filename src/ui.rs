@@ -1,21 +1,13 @@
-pub(crate) mod form;
-pub(crate) mod input;
-mod paragraph;
+pub(crate) mod components;
 use crate::i18n::tr;
+pub(crate) use components::button::info_button;
 use gpui::{
     Animation, App, Div, ElementId, MouseButton, PromptLevel, Stateful, Window, div, prelude::*,
     px, rgb, svg,
 };
 use std::time::Duration;
 pub(crate) const RADIUS: f32 = 23.;
-pub(crate) const BLUE: u32 = 0x1675e5;
-pub(crate) const MUTED: u32 = 0x47474b;
-pub(crate) const INK: u32 = 0x202023;
-pub(crate) const PANEL: u32 = if cfg!(target_os = "macos") {
-    0xf6f6f866
-} else {
-    0xfafafac9
-};
+pub(crate) use components::theme::{self, Palette};
 pub(crate) const GRID: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
 pub(crate) const HISTORY: &str = "M9 7V4Q9 2 11 2H16L21 7V15Q21 17 19 17H15M16 2V7H21\
     M5 7H10L15 12V20Q15 22 13 22H5Q3 22 3 20V9Q3 7 5 7ZM10 7V12H15";
@@ -43,19 +35,6 @@ pub(crate) fn target(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-}
-
-pub(crate) fn info_button(key: &'static str) -> Stateful<Div> {
-    target(key)
-        .debug_selector(|| key.to_owned())
-        .aria_label(tr(key))
-        .size(px(22.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .child(icon(INFO, 14., 0x87878b))
 }
 
 pub(crate) fn motion(ms: u64) -> Animation {

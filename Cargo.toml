@@ -6,18 +6,29 @@ rust-version = "1.100"
 license = "MIT"
 description = "A cross-platform desktop shelf for collecting, converting, compressing, and moving files."
 repository = "https://github.com/madebydaniz/readydrop"
-include = ["build.rs", "src/**", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+include = ["build.rs", "src/**", "tests/ocr/**", "tests/markdown/**", "scripts/prepare-ocr.mjs", "locales/*.ftl", "assets/readydrop.png", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
+raw-window-handle = "0.6.2"
 async-channel = "2"
+cosmic-text = "0.19"
 encoding_rs = "0.8"
 jiff = "0.2"
 regex = "1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "tiff", "bmp"] }
+crc32fast = "1.5"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+roxmltree = "0.21"
+kamadak-exif = "0.6.2"
+lopdf = { version = "0.48", default-features = false }
+sha2 = "0.11"
 globset = { version = "0.4.22", default-features = false }
 zip = { version = "9.9", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "aes256"] }
 zeroize = "1"
 dirs = "6"
+libloading = "0.8.9"
+dunce = "1.0.5"
 fluent-bundle = "0.16"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
@@ -27,6 +38,7 @@ sys-locale = "0.3.2"
 tempfile = "3"
 trash = "=5.4.2"
 unic-langid = "0.9"
+url = "2"
 unicode-bidi = "0.3"
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["serde", "v4"] }
@@ -37,17 +49,16 @@ block2 = "0.6.2"
 global-hotkey = { version = "0.11", features = ["serde"] }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSAlert", "NSApplication", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSCell", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
+    "std", "block2", "NSAlert", "NSAppearance", "NSApplication", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSCell", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
     "NSBox", "NSEvent", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
     "NSParagraphStyle", "NSScrollView",
-    "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPopover", "NSSavePanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSwitch", "NSText", "NSTextField", "NSUserInterfaceLayout", "NSViewController",
+    "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSDraggingSession", "NSPopover", "NSSavePanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSwitch", "NSText", "NSTextField", "NSUserInterfaceLayout", "NSViewController",
     "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow",
     "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-image", "objc2-quartz-core",
 ] }
 objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIImage", "objc2-core-graphics", "objc2-core-foundation"] }
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CATransaction"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSError", "FoundationErrors", "NSFileManager", "NSFormatter", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSString", "NSValue", "NSURL", "NSUserDefaults"] }
-raw-window-handle = "0.6.2"
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CADisplayLink", "CATransaction", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSError", "FoundationErrors", "NSFileManager", "NSFormatter", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSRunLoop", "NSString", "NSValue", "NSURL", "NSUserDefaults"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
@@ -56,13 +67,12 @@ rustix = { version = "1", features = ["fs"] }
 keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }
 gtk = "0.18.2"
 wl-clipboard-rs = "0.9"
-raw-window-handle = "0.6.2"
-x11rb = { version = "0.13.2", features = ["allow-unsafe-code"] }
+x11rb = { version = "0.13.2", features = ["allow-unsafe-code", "randr"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", features = ["windows-native"] }
 drag = "2.1.1"
-windows = { version = "0.62", features = ["ApplicationModel", "Win32_Globalization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_WinRT", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["ApplicationModel", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_WinRT", "Win32_UI_Shell"] }
 windows-core = "0.62"
 windows-future = "0.3"
 

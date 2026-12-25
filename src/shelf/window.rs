@@ -8,7 +8,7 @@ use crate::macos;
 use crate::{
     Shelf, Sort,
     app::recovery,
-    archive, clipboard_files, close_panel,
+    archive, close_panel,
     grip::Grip,
     i18n::{counted, tr},
     preview::{blurred, stack},
@@ -25,6 +25,12 @@ use gpui::{
     Pixels, Size, Stateful, Window, div, prelude::*, px, rgb, rgba, size,
 };
 use std::{path::PathBuf, time::Duration};
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct RevealRequests(pub Vec<PathBuf>);
+#[cfg(test)]
+impl gpui::Global for RevealRequests {}
 pub(crate) fn panel_size(expanded: bool) -> Size<Pixels> {
     if expanded {
         size(px(400.), px(304.))
@@ -35,12 +41,14 @@ pub(crate) fn panel_size(expanded: bool) -> Size<Pixels> {
 
 pub(crate) struct InlinePanel {
     view: gpui::AnyView,
+    scrolls_body: bool,
     _resize: gpui::Subscription,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShelfMenu {
     Actions,
+    AllActions,
     Sort,
 }
 
@@ -49,23 +57,22 @@ pub(crate) struct ShelfWindow {
     pub(crate) shelf: Shelf,
     pub(crate) history_id: uuid::Uuid,
     pub(crate) archive: archive::Overrides,
+    pub(crate) media: crate::flow::Defaults,
     pub(crate) action_panel: Option<InlinePanel>,
     #[cfg(test)]
     pub(crate) move_requests: usize,
     pub(crate) retry: Option<archive::Retry>,
     pub(crate) running: Option<archive::Progress>,
     pub(crate) autosave: Option<gpui::Task<()>>,
+    pub(crate) feedback: Option<(String, gpui::Task<()>)>,
     pub(crate) scan_task: Option<gpui::Task<()>>,
     pub(crate) settings: Settings,
     pub(crate) title: String,
     pub(crate) title_task: Option<gpui::Task<()>>,
     pub(crate) editor: Option<gpui::Entity<settings::ShelfForm>>,
-    #[cfg(target_os = "macos")]
-    pub(crate) overrides: crate::settings::interaction::Overrides,
+    pub(crate) overrides: crate::settings::profile::Overrides,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
-    #[cfg(target_os = "macos")]
-    pub(crate) pin: Option<macos::menu::Pin>,
     pub(crate) expanded: bool,
     pub(crate) grid: bool,
     pub(crate) popup: Option<(ShelfMenu, Bounds<Pixels>)>,
@@ -78,12 +85,14 @@ pub(crate) struct ShelfWindow {
     pub(crate) transfer_dialog: Option<transfer::Dialog>,
     grip: gpui::Entity<Grip>,
     pub(crate) focus: FocusHandle,
-    #[cfg(target_os = "macos")]
-    pub(crate) transition: Option<macos::Transition>,
+    pub(crate) dock: crate::platform::shelf::Dock,
+    motion: Option<crate::platform::shelf::Motion>,
+    requested: Size<Pixels>,
 }
 
 impl ShelfWindow {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        theme::follow_system(window);
         let release = cx.on_release(recovery::closed);
         let changes = cx.observe_self(recovery::changed);
         let focus = cx.focus_handle();
@@ -93,6 +102,7 @@ impl ShelfWindow {
             if !window.is_window_active()
                 && this.action_panel.is_none()
                 && !this.transferring
+                && this.dock.edge().is_none()
                 && this.expanded
                 && this.outgoing.is_none()
                 && !this
@@ -109,11 +119,13 @@ impl ShelfWindow {
                 cx.notify();
             }
         });
+        let dock = crate::platform::shelf::Dock::default();
         Self {
             _subscriptions: [release, changes, activation],
-            shelf: Shelf::default(),
+            shelf: Shelf::with_store(cx),
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
+            media: Default::default(),
             action_panel: None,
             #[cfg(test)]
             move_requests: 0,
@@ -121,16 +133,14 @@ impl ShelfWindow {
             running: None,
             autosave: None,
             scan_task: None,
+            feedback: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
             title_task: None,
             editor: None,
-            #[cfg(target_os = "macos")]
             overrides: Default::default(),
             #[cfg(target_os = "macos")]
             options: None,
-            #[cfg(target_os = "macos")]
-            pin: None,
             expanded: false,
             grid: false,
             popup: None,
@@ -143,8 +153,23 @@ impl ShelfWindow {
             transfer_dialog: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
-            #[cfg(target_os = "macos")]
-            transition: macos::Transition::new(window, panel_size(false), true),
+            motion: crate::platform::shelf::Motion::new(
+                window,
+                cx,
+                panel_size(false),
+                dock.clone(),
+            ),
+            dock,
+            requested: panel_size(false),
+        }
+    }
+
+    pub(crate) fn reveal_docked(&mut self, cx: &mut Context<Self>) {
+        if self.dock.edge().is_some()
+            && let Some(motion) = &mut self.motion
+        {
+            motion.place(crate::platform::shelf::Placement::Reveal, cx);
+            cx.notify();
         }
     }
 
@@ -156,6 +181,7 @@ impl ShelfWindow {
     ) {
         self.history_id = saved.id;
         self.archive = saved.archive;
+        self.media = saved.media;
         self.retry = saved.retry;
         self.grid = saved.grid;
         self.shelf.add(&saved.paths);
@@ -167,13 +193,15 @@ impl ShelfWindow {
                 item.directory = true;
             }
         }
-        #[cfg(target_os = "macos")]
         {
             self.overrides = saved
                 .overrides
-                .unwrap_or(crate::settings::interaction::Overrides {
+                .unwrap_or(crate::settings::profile::Overrides {
                     color: saved.settings.color != 0,
+                    #[cfg(target_os = "macos")]
                     space: saved.settings.own_space,
+                    #[cfg(not(target_os = "macos"))]
+                    space: false,
                     sort: saved.sort != Sort::Added,
                 });
         }
@@ -190,6 +218,46 @@ impl ShelfWindow {
             self.sync_title(window, cx);
         }
         self.watch_files(window, cx);
+    }
+
+    pub(crate) fn notify_result(&mut self, text: String, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |v, cx| {
+                v.feedback = None;
+                cx.notify()
+            });
+        });
+        self.feedback = Some((text, task));
+        cx.notify();
+    }
+
+    pub(crate) fn show_new(paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        cx.defer(move |cx| {
+            crate::open_window(
+                cx,
+                None,
+                Some(ExternalPaths(paths.into_iter().collect())),
+                false,
+            )
+        })
+    }
+
+    pub(crate) fn show_files(paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        // GPUI's test platform has no file manager.
+        #[cfg(test)]
+        if cx.has_global::<RevealRequests>() {
+            cx.global_mut::<RevealRequests>().0.extend(paths);
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        macos::interaction::reveal(paths, cx);
+        #[cfg(not(target_os = "macos"))]
+        cx.defer(move |cx| {
+            for path in paths {
+                cx.reveal_path(&path)
+            }
+        });
     }
 
     pub(crate) fn watch_files(&mut self, window: &Window, cx: &Context<Self>) {
@@ -225,6 +293,25 @@ impl ShelfWindow {
         measure: fn(&T, &gpui::App) -> Size<Pixels>,
         build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
     ) {
+        Self::inline_panel(window, cx, measure, build, false)
+    }
+
+    pub(crate) fn inline_scrolling_body<T: Render>(
+        window: &Window,
+        cx: &mut Context<Self>,
+        measure: fn(&T, &gpui::App) -> Size<Pixels>,
+        build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
+    ) {
+        Self::inline_panel(window, cx, measure, build, true)
+    }
+
+    fn inline_panel<T: Render>(
+        window: &Window,
+        cx: &mut Context<Self>,
+        measure: fn(&T, &gpui::App) -> Size<Pixels>,
+        build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
+        scrolls_body: bool,
+    ) {
         let shelf = cx.weak_entity();
         window.defer(cx, move |w, cx| {
             let Some(shelf) = shelf.upgrade() else { return };
@@ -236,6 +323,13 @@ impl ShelfWindow {
                 let mut size = measure(panel.read(cx), cx);
                 view.resize_panel(size, w, cx);
                 let resize = cx.observe_in(&panel, w, move |view, panel, w, cx| {
+                    if !view
+                        .action_panel
+                        .as_ref()
+                        .is_some_and(|active| active.view.entity_id() == panel.entity_id())
+                    {
+                        return;
+                    }
                     let next = measure(panel.read(cx), cx);
                     if size != next {
                         size = next;
@@ -244,6 +338,7 @@ impl ShelfWindow {
                 });
                 view.action_panel = Some(InlinePanel {
                     view: panel.into(),
+                    scrolls_body,
                     _resize: resize,
                 });
                 cx.notify();
@@ -272,9 +367,8 @@ impl ShelfWindow {
     pub(crate) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.popup = None;
         self.expanded = !self.expanded;
-        for item in &mut self.shelf.items {
-            item.selected = false;
-        }
+        self.shelf.set_selection(false);
+        self.shelf.cleared = false;
         self.resize_panel(panel_size(self.expanded), window, cx);
     }
 
@@ -284,15 +378,43 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(target_os = "macos")]
-        {
-            self.transition = macos::Transition::new(window, size, false);
-            if self.transition.is_some() {
-                cx.notify();
-                return;
+        let toggle =
+            self.requested == panel_size(!self.expanded) && size == panel_size(self.expanded);
+        self.requested = size;
+        if let Some(motion) = &mut self.motion {
+            motion.resize(size, toggle, cx);
+        } else {
+            let size = window.display(cx).map_or(size, |display| {
+                let limit = display.visible_bounds().size;
+                gpui::size(size.width.min(limit.width), size.height.min(limit.height))
+            });
+            window.resize(size);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn collect_results(
+        &mut self,
+        paths: &[PathBuf],
+        selected: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.shelf.add(paths);
+        self.shelf.cleared = false;
+        for item in &mut self.shelf.items {
+            item.selected = selected.contains(&item.path);
+            if item.selected && paths.contains(&item.path) {
+                item.reference.remember(&item.path);
+                if let Ok(meta) = item.source().checked_metadata() {
+                    item.bytes = Some(meta.len());
+                    item.availability = crate::shelf::Availability::Available;
+                }
             }
         }
-        window.resize(size);
+        self.shelf.sort_by(self.shelf.sort);
+        self.watch_files(window, cx);
+        self.refresh_title(window, cx);
         cx.notify();
     }
 
@@ -305,7 +427,11 @@ impl ShelfWindow {
         self.popup = None;
         self.dismiss_editor(window, cx);
         let before = self.shelf.items.len();
+        let incoming = crate::flow::video::auto::incoming(paths, &self.shelf, cx);
         let skipped = self.shelf.add(paths);
+        if !incoming.is_empty() {
+            crate::flow::video::auto::collect(self.history_id, &self.shelf, incoming, cx);
+        }
         if self.shelf.items.len() != before {
             self.refresh_title(window, cx);
             self.watch_files(window, cx);

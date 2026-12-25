@@ -1,0 +1,185 @@
+name: Internal candidate
+on:
+  pull_request:
+    branches: [feat/shelf-archives, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  helpers:
+    if: vars.RD_CANDIDATE_RECIPIENT != '' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ matrix.target == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux, windows, macos]
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: target/helpers.tar
+          enableCrossOsArchive: true
+          key: helpers-24-${{ matrix.target }}-${{ hashFiles('scripts/package/sources.*', 'scripts/package/video.sh') }}
+      - name: Build standalone helper pair
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            jobs="$(sysctl -n hw.logicalcpu)"
+          else
+            jobs="$(nproc)"
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends nasm pkg-config cmake
+          fi
+          if [[ '${{ matrix.target }}' == windows ]]; then
+            sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
+          fi
+          python3 scripts/package/sources.py /tmp/rd
+          JOBS="$jobs" bash scripts/package/video.sh /tmp/rd ${{ matrix.target }} > /tmp/compile.log 2>&1 || {
+            grep -m8 -i 'error:' /tmp/compile.log || true
+            tail -35 /tmp/compile.log
+            tail -50 /tmp/rd/engine/ffbuild/config.log || true
+            exit 1
+          }
+          file /tmp/rd/video-runtime/ff*
+          if [[ '${{ matrix.target }}' == windows ]]; then
+            x86_64-w64-mingw32-objdump -p /tmp/rd/video-runtime/ff*.exe | grep 'DLL Name'
+          else
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              otool -L /tmp/rd/video-runtime/ff*
+            else
+              ldd /tmp/rd/video-runtime/ffmpeg
+            fi
+            /tmp/rd/video-runtime/ffmpeg -version
+          fi
+          mkdir -p target
+          tar -cf target/helpers.tar -C /tmp/rd video-runtime sources
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: target/helpers.tar
+          enableCrossOsArchive: true
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  package:
+    needs: helpers
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache/restore@v4
+        with:
+          path: target/helpers.tar
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+          key: helpers-24-${{ matrix.target }}-${{ hashFiles('scripts/package/sources.*', 'scripts/package/video.sh') }}
+      - name: Unpack verified helper set
+        shell: bash
+        run: |
+          mkdir -p target/helpers
+          tar -xf target/helpers.tar -C target/helpers
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils libdbus-1-dev libgtk-3-dev libfontconfig1-dev \
+            libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Prepare Windows bindings and compiler
+        if: runner.os == 'Windows'
+        run: |
+          ./.github/scripts/windows-ai.ps1
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vc = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c """$vc"" >nul && set" | ForEach-Object {
+            if ($_ -match '^(PATH|INCLUDE|LIB|LIBPATH)=(.*)$') { $_ >> $env:GITHUB_ENV }
+          }
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Verify the internal delivery recipient before packaging
+        shell: bash
+        env:
+          RECIPIENT: ${{ vars.RD_CANDIDATE_RECIPIENT }}
+        run: |
+          set -eo pipefail
+          test -n "$RECIPIENT"
+          export GOBIN="$RUNNER_TEMP"
+          go install filippo.io/age/cmd/age@v1.4.0
+          printf 'ReadyDrop' | "$RUNNER_TEMP/age" -r "$RECIPIENT" > /dev/null
+      - name: Build native installer and separate package checks
+        run: python -B scripts/package/build.py target/helpers target/candidate --qa
+      - name: Encrypt internal delivery
+        shell: bash
+        env:
+          RECIPIENT: ${{ vars.RD_CANDIDATE_RECIPIENT }}
+        run: |
+          set -eo pipefail
+          test -n "$RECIPIENT"
+          tar -cf - -C target/candidate/delivery . | "$RUNNER_TEMP/age" -r "$RECIPIENT" -o candidate.tar.age
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-${{ matrix.target }}-${{ github.run_id }}
+          path: candidate.tar.age
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Test installed DEB in disposable X11 session offline
+        if: runner.os == 'Linux'
+        run: |
+          docker build -f .github/scripts/installed.Dockerfile -t installed target/candidate
+          docker run --rm --network none installed
+          docker run --rm installed python3 /tmp/ReadyDropQA/smoke.py /opt/readydrop --online-language
+      - name: Exercise per-user setup, relaunch and uninstall
+        if: runner.os == 'Windows'
+        env:
+          CI_RUNNER_TYPE: ${{ runner.environment }}
+        run: ./.github/scripts/installed.ps1
+      - name: Verify native update from an installed baseline
+        if: runner.os != 'macOS'
+        env:
+          CI_RUNNER_TYPE: ${{ runner.environment }}
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bash .github/scripts/test-apt.sh
+          else
+            python -B scripts/package/test_windows.py
+          fi
+      - name: Exercise mounted copy
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/disk" "$RUNNER_TEMP/Ready Drop ü"
+          hdiutil attach target/candidate/delivery/*.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/disk"
+          app="$RUNNER_TEMP/Ready Drop ü/ReadyDrop.app"
+          ditto "$RUNNER_TEMP/disk/ReadyDrop.app" "$app"
+          hdiutil detach "$RUNNER_TEMP/disk"
+          codesign --verify --deep --strict "$app"
+          python3 target/candidate/qa/smoke.py "$app/Contents/Resources"
+          python3 target/candidate/qa/smoke.py "$app/Contents/Resources" --online-language

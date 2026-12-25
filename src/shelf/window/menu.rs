@@ -2,10 +2,14 @@ use super::*;
 
 pub(crate) struct MenuState<'a> {
     pub count: usize,
+    pub media: super::actions::Media,
+    pub copy_label: String,
     pub can_transfer: bool,
+    pub managed: bool,
     pub expanded: bool,
     pub nonempty: bool,
     pub has_files: bool,
+    pub has_video: bool,
     pub sort: Sort,
     pub settings: &'a Settings,
 }
@@ -13,10 +17,14 @@ pub(crate) struct MenuState<'a> {
 impl ShelfWindow {
     pub(super) fn menu_state(&self) -> MenuState<'_> {
         MenuState {
-            count: self.shelf.items.iter().filter(|i| i.available()).count(),
+            count: self.shelf.batch_items().count(),
+            media: self.media_types(),
+            copy_label: self.copy_label(),
             can_transfer: self.can_transfer(),
+            managed: self.has_managed(),
             expanded: self.expanded,
             nonempty: !self.shelf.items.is_empty(),
+            has_video: self.has_video(),
             has_files: self.shelf.available_files().next().is_some(),
             sort: self.shelf.sort,
             settings: &self.settings,
@@ -27,7 +35,6 @@ impl ShelfWindow {
 #[derive(Clone, Copy)]
 pub(crate) enum Command {
     Shelf(ShelfAction),
-    Copy,
     Dock,
     Rename,
     Color(usize),
@@ -51,15 +58,7 @@ impl Command {
     ) {
         match self {
             Self::Shelf(action) => shelf.perform(action, window, cx),
-            Self::Copy => {
-                macos::menu::copy_files(&shelf.available_paths());
-            }
-            Self::Dock => macos::interaction::move_to(
-                window,
-                cx,
-                crate::settings::interaction::BorderClick::Edge,
-                &mut shelf.transition,
-            ),
+            Self::Dock => shelf.dock_to_edge(cx),
             Self::Rename => shelf.show_settings(button, window, cx),
             Self::Preferences => cx.defer(settings::preferences::open),
             Self::Color(_) | Self::Pin | Self::Space => {

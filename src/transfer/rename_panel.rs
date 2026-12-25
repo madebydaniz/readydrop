@@ -1,10 +1,10 @@
-use crate::ui::form::{self, ButtonStyle, action, button, card, label, ltr, row, small, toggle};
+use crate::ui::components::form::{self, action, card, label, ltr, row, small, toggle};
 use crate::{
     ShelfWindow,
     app::recovery,
     i18n::tr,
     shelf::Source,
-    ui::input::{Editor, FieldKey, Fields, TextForm},
+    ui::components::input::{Editor, FieldKey, Fields, TextForm},
 };
 use crate::{
     i18n::{counted, locale, rtl},
@@ -16,10 +16,7 @@ use crate::{
 };
 use gpui::{App, Context, Window, WindowHandle, prelude::*, px, size};
 use gpui::{Div, EntityInputHandler, FontWeight, Stateful, div, rgb, rgba};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Input {
@@ -199,15 +196,21 @@ impl Panel {
         let Ok(targets) = state.preview.clone() else {
             return;
         };
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         let close = state.close;
         state.busy = true;
         self.field = None;
         self.cancel_drag();
         self.error = None;
         let sources = self.sources.clone();
-        let task = cx.background_spawn(async move { batch_rename::run(&sources, &targets) });
+        let task = cx.background_spawn(async move {
+            let result = batch_rename::run(&sources, &targets);
+            (result, work_guard)
+        });
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let (result, _work) = task.await;
             let _ = owner.update(cx, |view, w, cx| {
                 result.apply(view, w, cx);
                 if result.errors.is_empty() {
@@ -304,47 +307,22 @@ impl State {
         size(px(410.), px(height))
     }
 
-    fn option(&self, replace: bool, key: &'static str, cx: &Context<Panel>) -> Stateful<Div> {
+    fn option(&self, replace: bool, key: &'static str, cx: &Context<Panel>) -> form::Control {
         let checked = replace == self.replace;
-        target(key)
-            .debug_selector(move || key.into())
-            .aria_label(tr(key))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .when(rtl(), |s| s.flex_row_reverse())
-            .child(
-                div()
-                    .size(px(16.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(if checked {
-                        rgba(0x087affff)
-                    } else {
-                        rgba(0x88888832)
-                    })
-                    .when(checked, |s| {
-                        s.child(div().rounded_full().size(px(5.)).bg(rgb(0xffffff)))
-                    }),
-            )
-            .child(tr(key))
-            .on_click(cx.listener(move |panel, _, w, cx| {
-                let state = &mut panel.model.rename;
-                state.replace = replace;
-                state.refresh(&panel.model.sources);
-                panel.error = None;
-                if replace {
-                    panel.focus_field(Input::Find, w, cx);
-                } else {
-                    panel.unmark_text(w, cx);
-                    panel.cancel_drag();
-                    panel.field = None;
-                    cx.notify();
-                }
-            }))
+        form::radio(key, checked).on_click(cx.listener(move |panel, _, w, cx| {
+            let state = &mut panel.model.rename;
+            state.replace = replace;
+            state.refresh(&panel.model.sources);
+            panel.error = None;
+            if replace {
+                panel.focus_field(Input::Find, w, cx);
+            } else {
+                panel.unmark_text(w, cx);
+                panel.cancel_drag();
+                panel.field = None;
+                cx.notify();
+            }
+        }))
     }
 
     fn variable_buttons(&self, dark: bool, cx: &Context<Panel>) -> Stateful<Div> {
@@ -364,7 +342,7 @@ impl State {
                     .py(px(2.))
                     .text_size(px(11.5))
                     .line_height(px(16.))
-                    .text_color(rgb(if dark { 0x85bcff } else { 0x065db3 }))
+                    .text_color(rgb(crate::ui::Palette::new(dark).focus))
                     .bg(rgba(0x087aff1a))
                     .hover(|s| s.bg(rgba(0x087aff33)))
                     .active(|s| s.bg(rgba(0x087aff50)))
@@ -391,14 +369,12 @@ impl State {
             );
         }
         let panel = cx.weak_entity();
-        div().flex_none().child(
-            crate::info_button(key)
-                .tooltip_show_delay(Duration::from_millis(150))
-                .hoverable_tooltip(move |_, cx| {
-                    let rows = panel.upgrade().and_then(|p| detail.rows(p.read(cx)));
-                    cx.new(|_| Tooltip(rows)).into()
-                }),
-        )
+        div()
+            .flex_none()
+            .child(crate::info_button(key).tooltip(move |_, cx| {
+                let rows = panel.upgrade().and_then(|p| detail.rows(p.read(cx)));
+                cx.new(|_| Tooltip(rows)).into()
+            }))
     }
 
     fn render(
@@ -410,21 +386,19 @@ impl State {
         cx: &Context<Panel>,
     ) -> Div {
         let enabled = self.ready(&panel.sources);
-        let submit = button("rename-start", "arc-continue", ButtonStyle::Primary)
-            .when(!enabled, |b| b.opacity(0.45).cursor_default())
-            .when(enabled, |b| {
-                b.on_click(cx.listener(|p, _, w, cx| p.start_rename(w, cx)))
-            });
+        let submit = form::submit("rename-start", "arc-continue", enabled, cx, |p, w, cx| {
+            p.start_rename(w, cx)
+        });
         let content = content.child(form::header(
-            crate::shelf::source_count(&panel.sources),
+            small(crate::shelf::source_count(&panel.sources)),
             Panel::close,
             "rename-title",
-            submit,
+            Some(submit),
             dark,
             cx,
         ));
         if self.busy {
-            return content.child(small(tr("rename-busy")));
+            return content.child(form::loading("rename-busy"));
         }
         let mut body = div().flex().flex_col().gap(px(10.));
         if let Some(dir) = self.blocked.first() {
@@ -453,16 +427,7 @@ impl State {
                 .child(self.option(false, "rename-custom", cx))
                 .child(self.option(true, "rename-replace", cx)),
         );
-        let field = |key, input| {
-            panel
-                .input(key, input, cx)
-                .bg(if dark {
-                    rgba(0x00000020)
-                } else {
-                    rgba(0xffffffbd)
-                })
-                .h(px(26.))
-        };
+        let field = |key, input| panel.input(key, input, cx);
         let text_row = |key, input| {
             line()
                 .child(label(tr(key)))
@@ -501,11 +466,7 @@ impl State {
         match &self.preview {
             Ok(_) if self.duplicate => {
                 sample = sample
-                    .child(
-                        label(tr("rename-duplicate"))
-                            .text_size(px(11.5))
-                            .text_color(rgb(0xd24739)),
-                    )
+                    .child(form::validation(tr("rename-duplicate")).flex_1())
                     .child(self.info(Detail::Preview, window, cx));
             }
             Ok(targets) => {
@@ -521,14 +482,14 @@ impl State {
                     )
                     .child(self.info(Detail::Preview, window, cx));
             }
-            Err(e) => sample = sample.child(label(e).text_size(px(11.5)).text_color(rgb(0xd24739))),
+            Err(e) => sample = sample.child(form::validation(e).flex_1()),
         }
         body = body.child(form.child(sample));
         if !self.replace {
             body = body.child(self.variable_buttons(dark, cx));
         }
         if let Some(error) = &panel.error {
-            body = body.child(small(error).text_color(rgb(0xd24739)));
+            body = body.child(form::validation(error));
         }
         content
             .child(
@@ -571,19 +532,16 @@ struct Tooltip(Option<Vec<[String; 2]>>);
 
 impl Render for Tooltip {
     fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let dark = matches!(
-            w.appearance(),
-            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-        );
+        let colors = crate::ui::Palette::window(w);
         let bubble = card()
             .w(px(300.))
             .gap(px(5.))
             .p(px(9.))
             .shadow_lg()
             .border_1()
-            .border_color(rgba(0x88888855))
-            .text_color(rgb(if dark { 0xf6f6f7 } else { 0x303033 }))
-            .bg(rgba(if dark { 0x303034fa } else { 0xfafafcfa }))
+            .border_color(rgba(colors.border))
+            .text_color(rgb(colors.text))
+            .bg(rgba((colors.surface << 8) | 0xfa))
             .text_size(px(11.5))
             .line_height(px(15.));
         let Some(rows) = &self.0 else {
@@ -634,14 +592,15 @@ fn filename(path: &Path) -> String {
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
-    use crate::ui::form::click;
+    use crate::ui::components::form::click;
     use std::fs;
 
     fn hover(w: &mut gpui::VisualTestContext, key: &'static str) {
         let pos = w.debug_bounds(key).unwrap().center();
         w.simulate_mouse_move(pos, None, Default::default());
         w.run_until_parked();
-        w.executor().advance_clock(Duration::from_millis(200));
+        w.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
         w.run_until_parked();
     }
 

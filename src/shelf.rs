@@ -1,4 +1,5 @@
 pub(crate) mod window;
+use crate::flow::MediaKind;
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Reverse,
@@ -54,17 +55,21 @@ pub enum Availability {
 
 #[derive(Debug)]
 pub struct Item {
+    pub content: crate::content::Kind,
     pub path: PathBuf,
     pub reference: crate::identity::Reference,
     pub directory: bool,
     pub selected: bool,
     pub availability: Availability,
     pub bytes: Option<u64>,
+    caption: Option<String>,
+    media: Option<MediaHint>,
     added: usize,
 }
 
 #[derive(Clone)]
 pub struct Source {
+    pub content: crate::content::Kind,
     pub path: PathBuf,
     pub directory: bool,
     pub reference: crate::identity::Reference,
@@ -72,7 +77,7 @@ pub struct Source {
 
 pub(crate) fn source_count(sources: &[Source]) -> String {
     crate::i18n::counted(
-        if sources.iter().any(|s| s.directory) {
+        if sources.iter().any(|s| s.directory || s.content.managed()) {
             "item-count"
         } else {
             "file-count"
@@ -102,8 +107,36 @@ impl Source {
 }
 
 impl Item {
+    pub(crate) fn redaction_pdf(&self) -> bool {
+        self.media.and_then(|m| m.kind) == Some(crate::flow::MediaKind::Pdf)
+            || self
+                .path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
+    }
+
+    pub(crate) fn redactable(&self) -> bool {
+        !self.directory
+            && self.content != crate::content::Kind::Link
+            && (crate::flow::redact::text_source(&self.path)
+                || self.redaction_pdf()
+                || self.media.and_then(|m| m.kind) == Some(crate::flow::MediaKind::Image)
+                || (self.media.is_none()
+                    && self
+                        .path
+                        .extension()
+                        .and_then(|v| v.to_str())
+                        .is_some_and(|s| {
+                            matches!(
+                                s.to_ascii_lowercase().as_str(),
+                                "png" | "jpg" | "jpeg" | "webp"
+                            )
+                        })))
+    }
+
     pub fn source(&self) -> Source {
         Source {
+            content: self.content,
             path: self.path.clone(),
             directory: self.directory,
             reference: self.reference.clone(),
@@ -112,6 +145,15 @@ impl Item {
 
     pub fn available(&self) -> bool {
         self.availability == Availability::Available
+    }
+
+    pub fn label(&self) -> String {
+        if self.content.textual()
+            && let Some(text) = &self.caption
+        {
+            return text.clone();
+        }
+        self.name()
     }
 
     pub fn name(&self) -> String {
@@ -123,16 +165,63 @@ impl Item {
     }
 }
 
-type Scan = HashMap<usize, Option<(PathBuf, fs::Metadata)>>;
+// Cache the signature only. The Flow scan still verifies the entire input.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MediaHint {
+    modified: Option<std::time::SystemTime>,
+    kind: Option<MediaKind>,
+}
+
+impl MediaHint {
+    fn read(path: &Path, meta: &fs::Metadata, cached: Option<Self>) -> Option<Self> {
+        use std::io::Read;
+        let modified = meta.modified().ok();
+        if modified.is_some() && cached.is_some_and(|c| c.modified == modified) {
+            return cached;
+        }
+        let mut bytes = [0; 16];
+        let n = fs::File::open(path).ok()?.read(&mut bytes).ok()?;
+        Some(Self {
+            modified,
+            kind: MediaKind::sniff(&bytes[..n]),
+        })
+    }
+}
+
+pub(crate) struct Scanned {
+    media: Option<MediaHint>,
+    path: PathBuf,
+    meta: fs::Metadata,
+    caption: Option<String>,
+}
+
+fn caption(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = [0; 512];
+    let len = fs::File::open(path).ok()?.read(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes[..len]);
+    Some(text.trim().lines().next()?.chars().take(100).collect())
+}
+
+type Scan = HashMap<usize, Option<Scanned>>;
 
 #[derive(Default)]
 pub struct Shelf {
     pub items: Vec<Item>,
     pub sort: Sort,
     next_id: usize,
+    cleared: bool,
+    store: Option<crate::content::Store>,
 }
 
 impl Shelf {
+    fn with_store(cx: &gpui::App) -> Self {
+        Self {
+            store: cx.try_global::<crate::content::Store>().cloned(),
+            ..Default::default()
+        }
+    }
+
     pub fn add(&mut self, paths: &[PathBuf]) -> usize {
         let mut seen: HashSet<&Path> = self.items.iter().map(|item| item.path.as_path()).collect();
         let mut skipped = 0;
@@ -146,12 +235,19 @@ impl Shelf {
                 continue;
             }
             added.push(Item {
+                content: self
+                    .store
+                    .as_ref()
+                    .map(|s| s.kind(path))
+                    .unwrap_or_default(),
                 path: path.clone(),
                 reference: Default::default(),
                 directory: false,
                 selected: false,
                 availability: Availability::Checking,
                 bytes: None,
+                caption: None,
+                media: None,
                 added: self.next_id,
             });
             self.next_id += 1;
@@ -173,12 +269,31 @@ impl Shelf {
                 let id = i.added;
                 let path = i.path.clone();
                 let reference = i.reference.clone();
+                let textual = i.content.textual();
+                let needs_caption = textual && i.caption.is_none();
+                let cached = i.media;
+                let bytes = i.bytes;
                 move || {
-                    let found = reference.scan(path);
-                    (
-                        id,
-                        found.filter(|(_, meta)| meta.is_file() || meta.is_dir()),
-                    )
+                    let result = reference
+                        .scan(path.clone())
+                        .filter(|(_, meta)| meta.is_file() || meta.is_dir())
+                        .map(|(resolved, meta)| Scanned {
+                            media: if meta.is_file() && !textual {
+                                let previous = cached
+                                    .filter(|_| resolved == path && bytes == Some(meta.len()));
+                                MediaHint::read(&resolved, &meta, previous)
+                            } else {
+                                None
+                            },
+                            caption: if needs_caption {
+                                caption(&resolved)
+                            } else {
+                                None
+                            },
+                            path: resolved,
+                            meta,
+                        });
+                    (id, result)
                 }
             })
             .collect();
@@ -192,9 +307,24 @@ impl Shelf {
             let Some(result) = results.remove(&item.added) else {
                 continue;
             };
-            let old = (item.availability, item.directory, item.bytes);
-            if let Some((path, meta)) = result {
+            let old = (item.availability, item.directory, item.bytes, item.media);
+            if let Some(Scanned {
+                media,
+                path,
+                meta,
+                caption,
+            }) = result
+            {
+                item.media = media;
+                if caption.is_some() {
+                    item.caption = caption;
+                }
                 if item.path != path {
+                    item.content = self
+                        .store
+                        .as_ref()
+                        .map(|s| s.kind(&path))
+                        .unwrap_or_default();
                     item.path = path;
                     moved = true;
                 }
@@ -202,10 +332,11 @@ impl Shelf {
                 item.directory = meta.is_dir();
                 item.bytes = meta.is_file().then_some(meta.len());
             } else {
+                item.media = None;
                 item.availability = Availability::Unavailable;
                 item.bytes = None;
             }
-            changed |= old != (item.availability, item.directory, item.bytes);
+            changed |= old != (item.availability, item.directory, item.bytes, item.media);
         }
         if moved {
             // The same file can be dropped at its new location before the next scan.
@@ -236,7 +367,11 @@ impl Shelf {
         if self.items.is_empty() {
             return "ReadyDrop".into();
         }
-        let key = if self.items.iter().any(|item| item.directory) {
+        let key = if self
+            .items
+            .iter()
+            .any(|item| item.directory || item.content.managed())
+        {
             "item-count"
         } else {
             "file-count"
@@ -277,6 +412,17 @@ impl Shelf {
             .try_fold(0_u64, |sum, item| sum.checked_add(item.bytes?))
     }
 
+    pub(crate) fn has_selection(&self) -> bool {
+        self.cleared || self.items.iter().any(|i| i.selected)
+    }
+
+    fn set_selection(&mut self, all: bool) {
+        for item in &mut self.items {
+            item.selected = all && item.available();
+        }
+        self.cleared = !all;
+    }
+
     pub fn selection_count(&self) -> usize {
         self.items.iter().filter(|item| item.selected).count()
     }
@@ -300,13 +446,12 @@ impl Shelf {
     }
 
     pub fn available_files(&self) -> impl Iterator<Item = &Item> {
-        self.items
-            .iter()
-            .filter(|item| item.available() && !item.directory)
+        self.batch_items()
+            .filter(|item| !item.directory && item.content != crate::content::Kind::Image)
     }
 
     pub fn batch_items(&self) -> impl Iterator<Item = &Item> {
-        let all = !self.items.iter().any(|item| item.selected);
+        let all = !self.has_selection();
         self.items
             .iter()
             .filter(move |item| item.available() && (all || item.selected))

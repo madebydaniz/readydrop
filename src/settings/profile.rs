@@ -1,0 +1,212 @@
+use crate::ui::theme::Theme;
+use gpui::App;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+use uuid::Uuid;
+
+#[derive(Default, Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub(crate) struct Appearance {
+    pub theme: Theme,
+    pub check_updates: bool,
+    #[cfg(not(target_os = "macos"))]
+    pub language: String,
+    #[cfg(not(target_os = "macos"))]
+    pub sort: crate::Sort,
+}
+
+pub(crate) struct Profile {
+    pub dir: PathBuf,
+    pub id: Option<String>,
+    pub options: Appearance,
+    pub error: bool,
+    unreadable: bool,
+}
+impl gpui::Global for Profile {}
+
+const ID_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+fn short_id(seed: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(seed.to_ascii_lowercase())[..10]
+        .iter()
+        .map(|&byte| ID_ALPHABET[usize::from(byte & 31)] as char)
+        .collect()
+}
+
+fn valid_id(id: &str) -> bool {
+    (id.len() == 10 && id.bytes().all(|b| ID_ALPHABET.contains(&b)))
+        || (id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        || (id.len() == 36 && Uuid::parse_str(id).is_ok_and(|v| !v.is_nil()))
+}
+fn identity(dir: &Path, legacy: Option<String>) -> io::Result<String> {
+    let file = dir.join("installation-id");
+    match fs::read_to_string(&file) {
+        Ok(id) if valid_id(id.trim()) => return Ok(id.trim().to_owned()),
+        Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let id = legacy
+        .filter(|v| valid_id(v))
+        .unwrap_or_else(|| short_id(&Uuid::new_v4().to_string()));
+    let mut tmp = NamedTempFile::new_in(dir)?;
+    writeln!(tmp, "{id}")?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(file)?;
+    Ok(id)
+}
+impl Profile {
+    fn open(dir: &Path, legacy: Option<String>) -> Self {
+        let options = match fs::read(dir.join("appearance.json")) {
+            Ok(raw) => serde_json::from_slice(&raw).ok(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Appearance::default()),
+            Err(_) => None,
+        };
+        // Keep pre-release profile files intact during upgrades.
+        let id = identity(dir, legacy).ok().map(|value| {
+            if value.len() == 10 {
+                value
+            } else {
+                short_id(&value)
+            }
+        });
+        Self {
+            dir: dir.into(),
+            id,
+            error: options.is_none(),
+            unreadable: options.is_none(),
+            options: options.unwrap_or_default(),
+        }
+    }
+    fn save(&mut self, options: Appearance) -> io::Result<()> {
+        if self.unreadable {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut tmp = NamedTempFile::new_in(&self.dir)?;
+        serde_json::to_writer(&mut tmp, &options)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(self.dir.join("appearance.json"))?;
+        self.options = options;
+        Ok(())
+    }
+    pub fn edit(cx: &mut App, change: impl FnOnce(&mut Appearance)) {
+        let Some(profile) = cx.try_global::<Self>() else {
+            return;
+        };
+        let mut options = profile.options.clone();
+        let before = options.clone();
+        change(&mut options);
+        let profile = cx.global_mut::<Self>();
+        profile.error = profile.save(options).is_err();
+        let options = profile.options.clone();
+        if before.theme != options.theme {
+            options.theme.apply(cx);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let language = before.language != options.language;
+            if language {
+                crate::i18n::set_language(&options.language);
+                crate::app::recovery::refresh_language(cx);
+            }
+            if language || before.sort != options.sort {
+                for h in cx
+                    .windows()
+                    .into_iter()
+                    .filter_map(|h| h.downcast::<crate::ShelfWindow>())
+                {
+                    let _ = h.update(cx, |v, w, cx| {
+                        if before.sort != options.sort && !v.overrides.sort {
+                            v.shelf.sort_by(options.sort);
+                        }
+                        if language && v.settings.name.is_empty() {
+                            v.refresh_title(w, cx);
+                        }
+                        cx.notify();
+                    });
+                }
+            }
+        }
+        cx.refresh_windows()
+    }
+    pub fn id(cx: &App) -> String {
+        cx.try_global::<Self>()
+            .and_then(|p| p.id.clone())
+            .unwrap_or_default()
+    }
+}
+pub(crate) fn install(dir: &Path, locale: &str, cx: &mut App) {
+    let existing = [
+        "history.json",
+        "archives.json",
+        "flows.json",
+        "installation-id",
+    ]
+    .iter()
+    .any(|name| dir.join(name).exists());
+    #[cfg(target_os = "macos")]
+    let legacy = crate::macos::bundle::legacy_id(existing);
+    #[cfg(not(target_os = "macos"))]
+    let legacy = None;
+    let profile = Profile::open(dir, legacy);
+    #[cfg(not(target_os = "macos"))]
+    crate::i18n::set_language(&profile.options.language);
+    profile.options.theme.apply(cx);
+    cx.set_global(profile);
+    crate::flow::ui::install(cx, dir.join("flows.json"));
+    crate::flow::ui::install_models(cx, dir, !existing, locale);
+}
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+pub struct Overrides {
+    pub color: bool,
+    pub space: bool,
+    pub sort: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn independent_id_lives_outside_reset_and_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Profile::open(dir.path(), None);
+        let id = p.id.clone().unwrap();
+        assert_eq!(id.len(), 10);
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("installation-id"))
+                .unwrap()
+                .trim(),
+            id
+        );
+        p.save(Appearance::default()).unwrap();
+        fs::write(dir.path().join("history.json"), b"[]").unwrap();
+        assert_eq!(
+            Profile::open(dir.path(), Some("123456789ABC".into())).id,
+            Some(id.clone())
+        );
+        let other = tempfile::tempdir().unwrap();
+        assert_ne!(Profile::open(other.path(), None).id, Some(id));
+        let old = tempfile::tempdir().unwrap();
+        assert_eq!(
+            identity(old.path(), Some("123456789ABC".into())).unwrap(),
+            "123456789ABC"
+        );
+        assert_eq!(identity(old.path(), None).unwrap(), "123456789ABC");
+        let code = Profile::open(old.path(), None).id.unwrap();
+        assert_eq!(code.len(), 10);
+        assert_eq!(Profile::open(old.path(), None).id, Some(code));
+        fs::write(old.path().join("installation-id"), "invalid").unwrap();
+        assert!(identity(old.path(), None).is_err());
+        assert!(identity(&old.path().join("missing"), None).is_err());
+    }
+}

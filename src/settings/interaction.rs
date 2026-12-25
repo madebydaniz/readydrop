@@ -61,7 +61,6 @@ impl Interaction {
         self.submenu.get(key).copied().unwrap_or(matches!(
             key,
             "arc-create"
-                | "arc-shelf"
                 | "review"
                 | "copy-paths"
                 | "menu-text"
@@ -148,13 +147,6 @@ impl Interaction {
             });
         }
     }
-}
-
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
-pub struct Overrides {
-    pub color: bool,
-    pub space: bool,
-    pub sort: bool,
 }
 
 #[cfg(test)]

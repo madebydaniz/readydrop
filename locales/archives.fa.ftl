@@ -1,6 +1,5 @@
 archives = بایگانی‌ها
 arc-create = ساخت بایگانی…
-arc-shelf = تنظیمات بایگانی این قفسه…
 arc-shelf-title = تنظیمات بایگانی این قفسه
 arc-app-title = تنظیمات · بایگانی‌ها
 arc-operation-hint = تغییرات فقط برای همین بایگانی اعمال می‌شوند.

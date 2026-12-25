@@ -11,9 +11,9 @@ use block2::RcBlock;
 use gpui::{App, Bounds, DisplayId, Pixels, Point, Size, point, px};
 use objc2_app_kit::{
     NSAlert, NSEvent, NSEventMask, NSEventModifierFlags, NSPasteboard, NSPasteboardNameDrag,
-    NSPasteboardTypeFileURL, NSScreen, NSWorkspace,
+    NSScreen, NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSArray, NSNumber, NSString, NSUserDefaults, ns_string};
+use objc2_foundation::{MainThreadMarker, NSNumber, NSString, NSUserDefaults, ns_string};
 pub(crate) fn load() -> Option<String> {
     NSUserDefaults::standardUserDefaults()
         .stringForKey(ns_string!("ReadyDropActivation"))
@@ -59,7 +59,7 @@ pub(crate) fn install(cx: &mut App, activate: fn(&mut App)) {
             };
             let (shake, sensitivity, hold, modifier) = settings;
             let mut gesture = Gesture::default();
-            let mut files = false;
+            let mut supported = false;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(25))
@@ -67,15 +67,17 @@ pub(crate) fn install(cx: &mut App, activate: fn(&mut App)) {
                 if !super::primary_button_down() {
                     return;
                 }
-                if !files {
+                if !supported {
                     if board.changeCount() == generation {
                         continue;
                     }
-                    let file_types = NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]);
-                    if board.availableTypeFromArray(&file_types).is_none() {
+                    if board
+                        .availableTypeFromArray(&super::clipboard::types())
+                        .is_none()
+                    {
                         continue;
                     }
-                    files = true;
+                    supported = true;
                 }
                 let key = match modifier {
                     Modifier::Shift => NSEventModifierFlags::Shift,
@@ -241,13 +243,7 @@ impl Position {
                 center - point(size.width / 2., size.height / 2.)
             }
         };
-        Bounds::new(
-            point(
-                origin.x.clamp(screen.left(), right.max(screen.left())),
-                origin.y.clamp(screen.top(), bottom.max(screen.top())),
-            ),
-            size,
-        )
+        crate::platform::shelf::initial(Bounds::new(origin, size), screen)
     }
 }
 

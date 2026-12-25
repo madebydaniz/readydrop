@@ -89,17 +89,23 @@ fn bundle((tag, source): Catalog) -> Bundle {
         "en" => concat!(
             include_str!("../locales/archives.en.ftl"),
             "\n",
-            include_str!("../locales/menu.en.ftl")
+            include_str!("../locales/menu.en.ftl"),
+            "\n",
+            include_str!("../locales/flow.en.ftl")
         ),
         "de" => concat!(
             include_str!("../locales/archives.de.ftl"),
             "\n",
-            include_str!("../locales/menu.de.ftl")
+            include_str!("../locales/menu.de.ftl"),
+            "\n",
+            include_str!("../locales/flow.de.ftl")
         ),
         "fa" => concat!(
             include_str!("../locales/archives.fa.ftl"),
             "\n",
-            include_str!("../locales/menu.fa.ftl")
+            include_str!("../locales/menu.fa.ftl"),
+            "\n",
+            include_str!("../locales/flow.fa.ftl")
         ),
         _ => return bundle,
     };
@@ -149,6 +155,13 @@ fn translate(key: &str, args: Option<&FluentArgs>) -> String {
 
 pub fn tr(key: &str) -> String {
     translate(key, None)
+}
+
+pub(crate) fn selection_count(selected: usize, total: usize) -> String {
+    let mut args = FluentArgs::new();
+    args.set("count", selected);
+    args.set("total", total);
+    translate("bulk-count", Some(&args))
 }
 
 pub fn counted(key: &str, count: usize) -> String {
@@ -241,10 +254,13 @@ mod tests {
             for key in keys(concat!(
                 include_str!("../locales/archives.en.ftl"),
                 "\n",
-                include_str!("../locales/menu.en.ftl")
+                include_str!("../locales/menu.en.ftl"),
+                "\n",
+                include_str!("../locales/flow.en.ftl")
             )) {
                 let mut args = FluentArgs::new();
                 args.set("count", 3);
+                args.set("total", 100);
                 let value = strings.translate(key, Some(&args));
                 assert_ne!(value, key);
                 if key == "rename-example" {
@@ -256,6 +272,44 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn bulk_controls_name_their_scope_and_count_in_each_locale() {
+        let mut args = FluentArgs::new();
+        args.set("count", 2);
+        args.set("total", 100);
+        for (locale, all, clear, filtered, count) in [
+            (
+                "en",
+                "Select all",
+                "Deselect all",
+                "Select results",
+                "2 of 100",
+            ),
+            (
+                "de",
+                "Alle auswählen",
+                "Alle abwählen",
+                "Treffer auswählen",
+                "2 von 100",
+            ),
+            (
+                "fa",
+                "انتخاب همه",
+                "لغو انتخاب همه",
+                "انتخاب نتایج",
+                "2 از 100",
+            ),
+        ] {
+            let strings = Language::new(locale);
+            assert_eq!(strings.translate("bulk-select", None), all);
+            assert_eq!(strings.translate("bulk-clear", None), clear);
+            assert_eq!(strings.translate("bulk-results", None), filtered);
+            let value = strings.translate("bulk-count", Some(&args));
+            assert_eq!(value.contains('\u{2068}'), is_rtl(locale));
+            assert_eq!(value.replace(['\u{2068}', '\u{2069}'], ""), count);
         }
     }
 

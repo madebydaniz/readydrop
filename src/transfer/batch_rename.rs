@@ -163,7 +163,7 @@ pub fn duplicate(targets: &[PathBuf]) -> bool {
     targets.iter().any(|target| !seen.insert(target))
 }
 
-fn valid(name: &str) -> bool {
+pub(crate) fn valid(name: &str) -> bool {
     if name.contains(['/', '\\', '\0']) || name.chars().any(char::is_control) {
         return false;
     }

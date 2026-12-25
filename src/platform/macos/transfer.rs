@@ -13,9 +13,10 @@ use objc2_foundation::{MainThreadMarker, NSFileManager, NSString, NSURL};
 
 use crate::{i18n::tr, transfer::Transfer};
 
-pub(crate) async fn choose_folder(
+pub(crate) async fn choose_path(
     parent: Retained<NSWindow>,
     title: String,
+    file: bool,
 ) -> Result<Option<PathBuf>, String> {
     let failed = || tr("folder-picker-failed");
     if !parent.isVisible() || parent.attachedSheet().is_some() {
@@ -24,9 +25,9 @@ pub(crate) async fn choose_folder(
     // AppKit can return nil even though the generated binding assumes a panel.
     let panel: Option<Retained<NSOpenPanel>> = unsafe { msg_send![class!(NSOpenPanel), openPanel] };
     let panel = panel.ok_or_else(failed)?;
-    panel.setCanChooseDirectories(true);
-    panel.setCanChooseFiles(false);
-    panel.setCanCreateDirectories(true);
+    panel.setCanChooseDirectories(!file);
+    panel.setCanChooseFiles(file);
+    panel.setCanCreateDirectories(!file);
     panel.setAllowsMultipleSelection(false);
     panel.setPrompt(Some(&NSString::from_str(&title)));
 

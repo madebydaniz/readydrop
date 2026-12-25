@@ -13,7 +13,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSCIImageRep, NSDragOperation, NSDraggingDestination, NSDraggingFormation, NSDraggingInfo,
-    NSDraggingItem, NSDraggingItemEnumerationOptions, NSImage, NSPasteboardTypeFileURL, NSView,
+    NSDraggingItem, NSDraggingItemEnumerationOptions, NSDraggingSource, NSImage, NSView,
     NSWorkspace,
 };
 use objc2_core_image::CIImage;
@@ -28,10 +28,34 @@ define_class!(
 
     unsafe impl NSObjectProtocol for ReadyDropDestination {}
 
+    unsafe impl NSDraggingSource for ReadyDropDestination {
+        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+        fn mask(
+            &self,
+            _: &objc2_app_kit::NSDraggingSession,
+            _: objc2_app_kit::NSDraggingContext,
+        ) -> NSDragOperation {
+            NSDragOperation::Copy
+        }
+
+        #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+        fn ended(&self, _: &objc2_app_kit::NSDraggingSession, _: NSPoint, _: NSDragOperation) {
+            let _ = self.ivars().clone().update(|window, cx| {
+                cx.stop_active_drag(window);
+            });
+        }
+    }
+
     // Keep GPUI's file decoding, hover handling and drag cleanup on its panel.
     unsafe impl NSDraggingDestination for ReadyDropDestination {
         #[unsafe(method(draggingEntered:))]
         fn entered(&self, sender: &DragInfo) -> NSDragOperation {
+            if self.is_source(sender) {
+                return NSDragOperation::None;
+            }
+            if super::clipboard::rich(&sender.draggingPasteboard()) {
+                return NSDragOperation::Copy;
+            }
             self.window().map_or(NSDragOperation::None, |panel| unsafe {
                 msg_send![&*panel, draggingEntered: sender]
             })
@@ -39,6 +63,12 @@ define_class!(
 
         #[unsafe(method(draggingUpdated:))]
         fn moved(&self, sender: &DragInfo) -> NSDragOperation {
+            if self.is_source(sender) {
+                return NSDragOperation::None;
+            }
+            if super::clipboard::rich(&sender.draggingPasteboard()) {
+                return NSDragOperation::Copy;
+            }
             self.window().map_or(NSDragOperation::None, |panel| unsafe {
                 msg_send![&*panel, draggingUpdated: sender]
             })
@@ -55,11 +85,29 @@ define_class!(
 
         #[unsafe(method(performDragOperation:))]
         fn dropped(&self, sender: &DragInfo) -> bool {
-            let location = self.convertPoint_fromView(sender.draggingLocation(), None);
-            self.ivars()
-                .clone()
-                .update(|window, cx| submit(window, cx, location))
-                .unwrap_or(false)
+            let board = sender.draggingPasteboard();
+            if self.is_source(sender) {
+                false
+            } else if super::clipboard::rich(&board) {
+                let offers = super::clipboard::read(&board);
+                self.ivars()
+                    .clone()
+                    .update(|window, cx| {
+                        let Some(owner) = window.root::<crate::ShelfWindow>().flatten() else {
+                            return false;
+                        };
+                        let task = crate::platform::clipboard::import(offers, cx);
+                        owner.update(cx, |shelf, cx| shelf.receive(task, true, window, cx));
+                        true
+                    })
+                    .unwrap_or(false)
+            } else {
+                let location = self.convertPoint_fromView(sender.draggingLocation(), None);
+                self.ivars()
+                    .clone()
+                    .update(|window, cx| submit(window, cx, location))
+                    .unwrap_or(false)
+            }
         }
 
         #[unsafe(method(concludeDragOperation:))]
@@ -76,13 +124,67 @@ define_class!(
     }
 );
 
+impl ReadyDropDestination {
+    fn is_source(&self, sender: &DragInfo) -> bool {
+        sender
+            .draggingSource()
+            .as_deref()
+            .and_then(|source| source.downcast_ref::<Self>())
+            .is_some_and(|source| std::ptr::eq(source, self))
+    }
+}
+
+pub(crate) fn start_drag(sources: &[crate::shelf::Source], window: &Window) -> std::io::Result<()> {
+    use crate::content::Output;
+    use objc2_app_kit::NSApplication;
+    let missing = || std::io::Error::other("Missing drag source or event");
+    let view = super::view(window).ok_or_else(missing)?;
+    let parent = unsafe { view.superview() }.ok_or_else(missing)?;
+    let source = parent
+        .downcast_ref::<ReadyDropDestination>()
+        .ok_or_else(missing)?;
+    let event = NSApplication::sharedApplication(view.mtm())
+        .currentEvent()
+        .ok_or_else(missing)?;
+    let items = sources
+        .iter()
+        .map(Output::read)
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let writers = super::clipboard::representations(&items, true)?;
+    let point = view.convertPoint_fromView(event.locationInWindow(), None);
+    let mut visuals = Vec::new();
+    for (i, (writer, item)) in writers.iter().zip(&items).enumerate() {
+        let drag = NSDraggingItem::initWithPasteboardWriter(
+            NSDraggingItem::alloc(),
+            ProtocolObject::from_ref(&**writer),
+        );
+        let path = NSURL::from_file_path(&item.path)
+            .and_then(|u| u.path())
+            .ok_or_else(missing)?;
+        let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
+        let offset = i.min(2) as f64 * 5.;
+        let rect = NSRect::new(
+            NSPoint::new(point.x - 16. + offset, point.y - 16. - offset),
+            NSSize::new(32., 32.),
+        );
+        unsafe { drag.setDraggingFrame_contents(rect, Some(&icon)) };
+        visuals.push(drag);
+    }
+    view.beginDraggingSessionWithItems_event_source(
+        &NSArray::from_retained_slice(&visuals),
+        &event,
+        ProtocolObject::from_ref(source),
+    );
+    Ok(())
+}
+
 pub(super) fn install(view: &NSView, content: &NSView, cx: AsyncWindowContext) {
     // An ancestor receives file drags without covering GPUI's mouse and keyboard target.
     let target = ReadyDropDestination::alloc(view.mtm()).set_ivars(cx);
     let target: Retained<ReadyDropDestination> =
         unsafe { msg_send![super(target), initWithFrame: view.frame()] };
     target.setAutoresizingMask(view.autoresizingMask());
-    target.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
+    target.registerForDraggedTypes(&super::clipboard::types());
     content.addSubview(&target);
     target.addSubview(view);
     if let Some(panel) = view.window() {

@@ -3,6 +3,10 @@ pub(crate) mod identity;
 mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+pub(crate) mod preview;
+pub(crate) mod resources;
+pub(crate) mod shelf;
+pub(crate) mod updates;
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -28,48 +32,34 @@ pub(crate) use windows::files::{archive_attributes, copy_link, rename_new, repar
 pub(crate) fn x11_drag(cx: &gpui::App) -> bool {
     cx.compositor_name() == "X11"
 }
-#[cfg(target_os = "linux")]
-pub(crate) fn clipboard_request(cx: &gpui::App) -> Option<gpui::Task<Option<gpui::ExternalPaths>>> {
-    use gpui::AppContext;
-    (cx.compositor_name() == "Wayland")
-        .then(|| cx.background_spawn(async { linux::wayland_clipboard() }))
-}
-
-use gpui::{App, ClipboardEntry, ExternalPaths, PathPromptOptions, Window};
+pub(crate) mod clipboard;
+use gpui::{App, PathPromptOptions, Window};
 use std::path::PathBuf;
-pub(crate) fn clipboard_files(cx: &App) -> Option<ExternalPaths> {
-    #[cfg(target_os = "linux")]
-    if matches!(cx.compositor_name(), "X11" | "Wayland")
-        && let Some(paths) = linux::x11_clipboard()
-    {
-        return Some(paths);
-    }
-    cx.read_from_clipboard()?
-        .into_entries()
-        .find_map(|entry| match entry {
-            ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
-            #[cfg(target_os = "linux")]
-            ClipboardEntry::String(value) => linux::file_uris(value.text.lines()),
-            _ => None,
-        })
-}
 
 pub(crate) fn choose_folder(
     _window: &Window,
     cx: &App,
     prompt: &str,
 ) -> gpui::Task<Result<Option<PathBuf>, String>> {
+    choose_path(_window, cx, prompt, false)
+}
+pub(crate) fn choose_path(
+    _window: &Window,
+    cx: &App,
+    prompt: &str,
+    file: bool,
+) -> gpui::Task<Result<Option<PathBuf>, String>> {
     let title = crate::i18n::tr(prompt);
     #[cfg(target_os = "macos")]
     if let Some(parent) = macos::view(_window).and_then(|view| view.window()) {
         return cx
             .foreground_executor()
-            .spawn(macos::transfer::choose_folder(parent, title));
+            .spawn(macos::transfer::choose_path(parent, title, file));
     }
 
     let response = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
+        files: file,
+        directories: !file,
         multiple: false,
         prompt: Some(title.into()),
     });

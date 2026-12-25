@@ -15,10 +15,11 @@ pub(crate) const RECENT: usize = 3;
 struct Session {
     store: History,
     quitting: bool,
-    #[cfg(target_os = "macos")]
     pending: std::collections::HashMap<uuid::Uuid, Vec<PathBuf>>,
 }
 impl Global for Session {}
+pub(crate) struct HistoryWritten;
+impl Global for HistoryWritten {}
 impl SavedShelf {
     fn capture(view: &ShelfWindow) -> Self {
         let items = view.shelf.in_added_order();
@@ -34,10 +35,10 @@ impl SavedShelf {
                 .collect(),
             references: items.iter().map(|item| item.reference.clone()).collect(),
             paths: items.into_iter().map(|item| item.path.clone()).collect(),
-            #[cfg(target_os = "macos")]
             overrides: Some(view.overrides),
             settings: view.settings.clone(),
             archive: view.archive.clone(),
+            media: view.media.clone(),
             retry: view.retry.clone(),
             sort: view.shelf.sort,
             grid: view.grid,
@@ -63,6 +64,9 @@ fn report(cx: &mut App, error: io::Error) {
 }
 
 pub fn install(cx: &mut App, file: PathBuf) {
+    if let Some(dir) = file.parent() {
+        cx.set_global(crate::content::Store::new(dir));
+    }
     let history = History::load(file).unwrap_or_else(|err| {
         report(cx, err);
         History::default()
@@ -97,12 +101,17 @@ pub fn install(cx: &mut App, file: PathBuf) {
                 Some(SavedShelf::capture(view))
             })
             .collect();
+        let restarting = crate::updates::installing(cx);
         let history = cx.global_mut::<Session>();
         history.quitting = true;
         let history = &mut history.store;
         if history.file.is_some() && (!open.is_empty() || history.has_changes()) {
             for shelf in open {
-                history.finish(shelf);
+                if restarting && (!shelf.paths.is_empty() || shelf.settings.pinned) {
+                    history.checkpoint(shelf);
+                } else {
+                    history.finish(shelf);
+                }
             }
             if let Err(err) = history.next_snapshot().save() {
                 eprintln!("Cannot save shelf history: {err}");
@@ -113,10 +122,33 @@ pub fn install(cx: &mut App, file: PathBuf) {
     .detach();
 }
 
-#[cfg(target_os = "macos")]
+pub(crate) fn prepare_restart(cx: &mut App) -> bool {
+    let open: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter_map(|h| {
+            let view = h.downcast::<ShelfWindow>()?.read(cx).ok()?;
+            (!view.shelf.items.is_empty() || view.settings.pinned)
+                .then(|| SavedShelf::capture(view))
+        })
+        .collect();
+    let session = cx.global_mut::<Session>();
+    if !session.pending.is_empty() || session.store.file.is_none() {
+        return false;
+    }
+    for shelf in open {
+        session.store.checkpoint(shelf);
+    }
+    matches!(
+        session.store.next_snapshot().save(),
+        Ok(SaveOutcome::Committed)
+    )
+}
+
 pub fn refresh_language(cx: &mut App) {
     if cx.has_global::<Session>() {
-        for entry in &mut cx.global_mut::<Session>().store.entries {
+        let h = &mut cx.global_mut::<Session>().store;
+        for entry in h.entries.iter_mut().chain(h.open.values_mut()) {
             if entry.counted {
                 Arc::make_mut(entry).localize_count();
             }
@@ -124,7 +156,6 @@ pub fn refresh_language(cx: &mut App) {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub fn file(cx: &App) -> Option<&std::path::Path> {
     cx.try_global::<Session>()?.store.file.as_deref()
 }
@@ -132,6 +163,41 @@ pub fn file(cx: &App) -> Option<&std::path::Path> {
 pub fn entries(cx: &App) -> &[Arc<SavedShelf>] {
     cx.try_global::<Session>()
         .map_or(&[], |history| &history.store.entries)
+}
+
+pub fn recent(cx: &App) -> impl Iterator<Item = &Arc<SavedShelf>> {
+    entries(cx).iter().filter(|s| !s.settings.pinned)
+}
+
+pub fn pins(cx: &App) -> Vec<&SavedShelf> {
+    let Some(session) = cx.try_global::<Session>() else {
+        return Vec::new();
+    };
+    let store = &session.store;
+    let mut pins: Vec<_> = store
+        .open
+        .values()
+        .chain(&store.entries)
+        .filter(|s| s.settings.pinned)
+        .map(Arc::as_ref)
+        .collect();
+    pins.sort_by_key(|s| s.id);
+    pins
+}
+
+pub fn open_pin(id: uuid::Uuid, cx: &mut App) {
+    let Some(session) = cx.try_global::<Session>() else {
+        return;
+    };
+    let store = &session.store;
+    if let Some(saved) = store
+        .open
+        .get(&id)
+        .or_else(|| store.entries.iter().find(|s| s.id == id))
+        && saved.settings.pinned
+    {
+        present(saved.clone(), None, cx);
+    }
 }
 
 fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
@@ -145,14 +211,22 @@ fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
         let snapshot = history.next_snapshot();
         let write = cx.background_spawn(async move { snapshot.save() });
         cx.spawn(async move |cx| {
-            if let Err(err) = write.await {
-                cx.update(|cx| report(cx, err));
-            }
+            let result = write.await;
+            cx.update(|cx| match result {
+                Ok(_) => cx.set_global(HistoryWritten),
+                Err(err) => report(cx, err),
+            })
         })
         .detach();
     }
+    refresh_menu(cx);
+}
+
+fn refresh_menu(cx: &mut App) {
     #[cfg(target_os = "macos")]
     super::commands::refresh_history(cx);
+    #[cfg(not(target_os = "macos"))]
+    cx.refresh_windows();
 }
 
 pub fn recover(cx: &mut App) -> bool {
@@ -164,8 +238,14 @@ pub fn recover(cx: &mut App) -> bool {
         .cloned()
         .collect();
     let recovered = !shelves.is_empty();
+    let mut preview = option_env!("RD_UPDATER_TEST_PROFILE")
+        .and_then(|_| std::env::args_os().find(|a| a == "--qa-markdown" || a == "--qa-redaction"));
     for saved in shelves {
-        crate::open_window(cx, Some((*saved).clone()), None, false);
+        cx.global_mut::<Session>()
+            .pending
+            .entry(saved.id)
+            .or_default();
+        launch_with_preview((*saved).clone(), preview.take(), cx);
     }
     recovered
 }
@@ -190,7 +270,7 @@ pub fn checkpoint(view: &ShelfWindow, cx: &mut App) {
         return;
     };
     let history = &history.store;
-    if view.shelf.items.is_empty() {
+    if view.shelf.items.is_empty() && !view.settings.pinned {
         if history.open.contains_key(&view.history_id)
             || history.entries.iter().any(|e| e.id == view.history_id)
         {
@@ -213,11 +293,22 @@ pub(crate) fn snapshot(
     cx: &mut App,
 ) -> Option<gpui::Task<io::Result<SaveOutcome>>> {
     let history = cx.global_mut::<Session>();
-    if history.quitting || history.store.file.is_none() || view.shelf.items.is_empty() {
+    if history.quitting
+        || history.store.file.is_none()
+        || (view.shelf.items.is_empty() && !view.settings.pinned)
+    {
         return None;
     }
     let history = &mut history.store;
+    let id = view.history_id;
+    let refresh = history.open.get(&id).map_or(view.settings.pinned, |old| {
+        old.settings.pinned != view.settings.pinned
+            || (old.settings.pinned && old.title != view.title)
+    });
     let snapshot = history.checkpoint(SavedShelf::capture(view));
+    if refresh {
+        refresh_menu(cx);
+    }
     Some(cx.background_spawn(async move { snapshot.save() }))
 }
 
@@ -232,9 +323,16 @@ pub fn closed(view: &mut ShelfWindow, cx: &mut App) {
 }
 
 pub fn clear(cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    cx.global_mut::<Session>().pending.clear();
-    update(cx, |history| history.entries.clear());
+    let session = cx.global_mut::<Session>();
+    session.pending.retain(|id, _| {
+        session.store.open.contains_key(id)
+            || session
+                .store
+                .entries
+                .iter()
+                .any(|e| e.settings.pinned && e.id == *id)
+    });
+    update(cx, |history| history.entries.retain(|s| s.settings.pinned));
 }
 
 #[cfg(test)]
@@ -249,7 +347,7 @@ pub(crate) fn supersede_next_snapshot(cx: &App) {
 }
 
 pub fn reopen(index: usize, cx: &mut App) {
-    let Some(saved) = entries(cx).get(index) else {
+    let Some(saved) = recent(cx).nth(index) else {
         return;
     };
     present(saved.clone(), None, cx);
@@ -266,38 +364,46 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
                 if let Some(files) = files {
                     view.collect(files.paths(), window, cx);
                 }
+                view.reveal_docked(cx);
                 window.activate_window();
             });
             return;
         }
     }
+    use std::collections::hash_map::Entry;
+    let id = saved.id;
+    let incoming = files.map(|f| f.paths().to_vec()).unwrap_or_default();
+    match cx.global_mut::<Session>().pending.entry(id) {
+        Entry::Occupied(mut job) => {
+            job.get_mut().extend(incoming);
+            return;
+        }
+        Entry::Vacant(slot) => {
+            slot.insert(incoming);
+        }
+    }
     #[cfg(not(target_os = "macos"))]
-    crate::open_window(cx, Some((*saved).clone()), files, false);
+    launch((*saved).clone(), cx);
 
     #[cfg(target_os = "macos")]
     {
-        use std::collections::hash_map::Entry;
-        let id = saved.id;
-        let incoming = files.map(|f| f.paths().to_vec()).unwrap_or_default();
-        match cx.global_mut::<Session>().pending.entry(id) {
-            Entry::Occupied(mut job) => {
-                job.get_mut().extend(incoming);
-                return;
-            }
-            Entry::Vacant(slot) => {
-                slot.insert(incoming);
-            }
-        }
         let lookup = cx.background_spawn(async move { (*saved).clone().locate_files() });
         cx.spawn(async move |cx| {
             let saved = lookup.await;
-            let Some(incoming) = cx.update(|cx| {
+            let missing = cx.update(|cx| {
                 let history = cx.global_mut::<Session>();
-                history.pending.remove(&id).filter(|_| !history.quitting)
-            }) else {
-                return;
-            };
-            if saved.paths.is_empty() && incoming.is_empty() {
+                let incoming = history.pending.get(&id)?;
+                if history.quitting {
+                    return None;
+                }
+                if !saved.settings.pinned && saved.paths.is_empty() && incoming.is_empty() {
+                    history.pending.remove(&id);
+                    return Some(true);
+                }
+                launch(saved, cx);
+                Some(false)
+            });
+            if missing == Some(true) {
                 crate::macos::activation::show_alert(
                     "restore-failed",
                     &crate::i18n::tr("restore-missing"),
@@ -305,14 +411,55 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
                 cx.update(|cx| {
                     update(cx, |history| history.entries.retain(|entry| entry.id != id));
                 });
-                return;
             }
-            let files =
-                (!incoming.is_empty()).then(|| gpui::ExternalPaths(incoming.into_iter().collect()));
-            cx.update(|cx| crate::open_window(cx, Some(saved), files, false));
         })
         .detach();
     }
+}
+
+// GPUI registers the window asynchronously. Keep the reservation through
+// registration, including the gap after native file resolution has finished.
+fn launch(saved: SavedShelf, cx: &mut App) {
+    launch_with_preview(saved, None, cx)
+}
+
+// Test-only launch arguments belong to the initial restore, never to History or Pins.
+fn launch_with_preview(saved: SavedShelf, preview: Option<std::ffi::OsString>, cx: &mut App) {
+    let id = saved.id;
+    let task = super::build_window(cx, Some(saved), None, false, None);
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| {
+            let session = cx.global_mut::<Session>();
+            let paths = session.pending.remove(&id).unwrap_or_default();
+            if session.quitting {
+                return;
+            }
+            match result {
+                Ok(window) if !paths.is_empty() => {
+                    let _ = window.update(cx, |view, w, cx| view.collect(&paths, w, cx));
+                }
+                Ok(window) => {
+                    if let Some(arg) = preview {
+                        let _ = window.update(cx, |view, w, cx| {
+                            if arg == "--qa-markdown" {
+                                crate::flow::ui::open(
+                                    view,
+                                    Some(crate::flow::Tool::Markdown),
+                                    w,
+                                    cx,
+                                );
+                            } else {
+                                crate::flow::ui::redaction::open(view, w, cx);
+                            }
+                        });
+                    }
+                }
+                Err(error) => report(cx, io::Error::other(error)),
+            }
+        });
+    })
+    .detach();
 }
 
 #[cfg(test)]

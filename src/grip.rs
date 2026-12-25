@@ -117,7 +117,7 @@ impl Render for Grip {
             .w(px(24.))
             .h(px(4.))
             .rounded_full()
-            .bg(rgb(0x26262a))
+            .bg(rgb(crate::ui::Palette::window(window).text))
             .opacity(opacity)
     }
 }

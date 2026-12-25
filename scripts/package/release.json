@@ -1,0 +1,7 @@
+{
+    "previous_build": 201,
+    "build": 203,
+    "site": "https://madebydaniz.github.io/readydrop",
+    "downloads": "https://github.com/madebydaniz/readydrop/releases/download",
+    "minimum": {"macos-arm64": "14.0", "windows-x64": "10.0.19041", "linux-x64": "24.04"}
+}

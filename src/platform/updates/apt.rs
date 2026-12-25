@@ -1,0 +1,138 @@
+use super::*;
+use std::process::{Command, Stdio};
+pub(crate) const MANUAL: &str = "sudo apt update && sudo apt install --only-upgrade readydrop";
+pub(crate) struct Driver(Sender<Event>);
+
+fn pk(args: &[&str]) -> bool {
+    Command::new("/usr/bin/pkcon")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+fn packagekit() -> bool {
+    std::path::Path::new("/usr/bin/pkcon").is_file() && pk(&["backend-details"])
+}
+fn candidate() -> Option<String> {
+    let out = Command::new("/usr/bin/apt-cache")
+        .env("LC_ALL", "C")
+        .args(["policy", "readydrop:amd64"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    policy(&text)
+}
+fn policy(text: &str) -> Option<String> {
+    // An installed DEB alone also has a Candidate entry in the dpkg status file.
+    if !text
+        .lines()
+        .any(|line| line.trim_end().ends_with(" Packages"))
+    {
+        return None;
+    }
+    let field = |key: &str| text.lines().find_map(|s| s.trim().strip_prefix(key));
+    let installed = field("Installed: ")?;
+    let next = field("Candidate: ")?;
+    if installed == "(none)" || next == "(none)" {
+        return None;
+    }
+    Some(
+        if Command::new("/usr/bin/dpkg")
+            .args(["--compare-versions", next, "gt", installed])
+            .status()
+            .ok()?
+            .success()
+        {
+            next.into()
+        } else {
+            String::new()
+        },
+    )
+}
+impl Driver {
+    pub(crate) fn new(release: Option<&Release>, tx: Sender<Event>) -> Option<Self> {
+        release.map(|_| Self(tx))
+    }
+    pub(crate) fn initial(&self) -> Stage {
+        Stage::Idle
+    }
+    pub(crate) fn check(&self, automatic: bool) -> Stage {
+        let tx = self.0.clone();
+        std::thread::spawn(move || {
+            let available = packagekit();
+            let state = if !available {
+                Stage::Manual
+            } else if !automatic && !pk(&["--noninteractive", "refresh", "force"]) {
+                Stage::Failed
+            } else {
+                match candidate() {
+                    None => Stage::Manual,
+                    Some(v) if v.is_empty() => Stage::Current,
+                    Some(v) => {
+                        let _ = tx.send(Event::Candidate(v));
+                        return;
+                    }
+                }
+            };
+            let _ = tx.send(Event::State(state));
+        });
+        Stage::Checking
+    }
+    pub(crate) fn apply(&self, allowed: bool, candidate: &str) {
+        if allowed {
+            transfer(self.0.clone(), candidate.into(), false)
+        }
+    }
+}
+
+pub(crate) fn download(tx: Sender<Event>, version: String) {
+    transfer(tx, version, true)
+}
+fn transfer(tx: Sender<Event>, version: String, download: bool) {
+    std::thread::spawn(move || {
+        let result = if !packagekit() {
+            Stage::Manual
+        } else if version.is_empty() || candidate().as_ref() != Some(&version) {
+            Stage::Failed
+        } else if download {
+            if pk(&["--noninteractive", "--only-download", "update", "readydrop"]) {
+                Stage::Downloaded
+            } else {
+                Stage::Failed
+            }
+        } else if pk(&["--noninteractive", "update", "readydrop"])
+            && Command::new("/usr/bin/dpkg-query")
+                .args(["--show", "--showformat=${Version}", "readydrop"])
+                .output()
+                .is_ok_and(|o| o.status.success() && o.stdout == version.as_bytes())
+        {
+            Stage::Restart
+        } else {
+            Stage::Failed
+        };
+        let _ = tx.send(Event::State(result));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_deb_needs_a_repository_and_restart_survives_another_check() {
+        let local = "readydrop:\n  Installed: 0.1.0-202\n  Candidate: 0.1.0-202\n  Version table:\n *** 0.1.0-202 100\n        100 /var/lib/dpkg/status\n";
+        let repo = "        500 https://example.org/apt ./ Packages\n";
+        assert_eq!(policy(local), None);
+        let current = format!("{local}{repo}");
+        assert_eq!(policy(&current).as_deref(), Some(""));
+        let newer = current.replace("Candidate: 0.1.0-202", "Candidate: 0.1.0-203");
+        assert_eq!(policy(&newer).as_deref(), Some("0.1.0-203"));
+        assert!(!Stage::Restart.can_check());
+        assert!(Stage::Failed.can_check());
+    }
+}

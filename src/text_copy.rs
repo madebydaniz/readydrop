@@ -78,15 +78,21 @@ mod tests {
     use crate::{ShelfAction, shelf::Sort};
     use std::{fs, path::PathBuf};
 
-    fn copy_from_shelf(cx: &mut gpui::TestAppContext, paths: &[PathBuf]) -> String {
+    fn copy_from_shelf(
+        cx: &mut gpui::TestAppContext,
+        paths: &[PathBuf],
+        select: Option<usize>,
+    ) -> String {
         let (view, w) = cx.add_window_view(ShelfWindow::new);
         w.update(|window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
             view.update(cx, |view, cx| {
                 view.shelf.add(paths);
                 view.shelf.apply_scan(view.shelf.scan()());
-                view.shelf.items[0].selected = true;
                 view.shelf.sort_by(Sort::Name);
+                if let Some(index) = select {
+                    view.shelf.items[index].selected = true;
+                }
                 view.perform(ShelfAction::CopyText, window, cx);
             });
         });
@@ -95,9 +101,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn one_paste_in_shelf_order_ignores_selection_binary_empty_and_folders(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn one_paste_in_shelf_order_ignores_binary_empty_and_folders(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         let paths = ["z.txt", "a", "b.txt", "c.txt", "d.md", "folder"].map(|p| dir.path().join(p));
         fs::write(&paths[0], "\n  last line").unwrap();
@@ -112,16 +116,28 @@ mod tests {
         fs::create_dir(&paths[5]).unwrap();
         fs::write(paths[5].join("nested.txt"), "not on the shelf").unwrap();
         assert_eq!(
-            copy_from_shelf(cx, &paths),
+            copy_from_shelf(cx, &paths, None),
             "Grüße\n\n  indented\n\nسلام\n\n  last line"
         );
+    }
+
+    #[gpui::test]
+    fn copy_text_only_reads_the_selection(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["first", "second"].map(|file| dir.path().join(file));
+        fs::write(&paths[0], "Unselected").unwrap();
+        fs::write(&paths[1], "Selected").unwrap();
+        assert_eq!(copy_from_shelf(cx, &paths, Some(1)), "Selected");
     }
 
     #[gpui::test]
     fn no_text_leaves_clipboard_intact(cx: &mut gpui::TestAppContext) {
         let file = tempfile::NamedTempFile::new().unwrap();
         fs::write(file.path(), b"\x89PNG\r\n\x1a\n").unwrap();
-        assert_eq!(copy_from_shelf(cx, &[file.path().to_owned()]), "unchanged");
+        assert_eq!(
+            copy_from_shelf(cx, &[file.path().to_owned()], None),
+            "unchanged"
+        );
     }
 
     #[cfg(debug_assertions)]

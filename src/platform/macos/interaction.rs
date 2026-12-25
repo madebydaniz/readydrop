@@ -2,15 +2,13 @@ use std::{
     collections::BTreeMap,
     path::PathBuf,
     process::{Command, Stdio},
-    time::Duration,
 };
 
-use crate::settings::interaction::{BorderClick, FileClick, Interaction};
-use gpui::{App, ClipboardItem, Window, prelude::*};
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSWorkspace};
+use crate::settings::interaction::{FileClick, Interaction};
+use gpui::{App, ClipboardItem, prelude::*};
+use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSURL};
 
-use super::view;
 #[cfg(test)]
 use crate::ShelfWindow;
 #[cfg(test)]
@@ -84,53 +82,7 @@ pub fn copy_paths(paths: &[PathBuf], cx: &mut App) {
     }
 }
 
-fn placement(frame: NSRect, screen: NSRect, action: BorderClick) -> NSPoint {
-    let axis = |pos: f64, size: f64, start: f64, span: f64| {
-        let end = (start + span - size).max(start);
-        if pos - start <= end - pos { start } else { end }
-    };
-    let NSPoint { x, y } = frame.origin;
-    let left = axis(x, frame.size.width, screen.origin.x, screen.size.width);
-    let bottom = axis(y, frame.size.height, screen.origin.y, screen.size.height);
-    match action {
-        BorderClick::None => frame.origin,
-        BorderClick::Edge if (x - left).abs() <= (y - bottom).abs() => NSPoint::new(left, y),
-        BorderClick::Edge => NSPoint::new(x, bottom),
-        BorderClick::Corner => NSPoint::new(left, bottom),
-    }
-}
-
-pub fn move_to(
-    window: &Window,
-    cx: &App,
-    action: BorderClick,
-    transition: &mut Option<super::Transition>,
-) {
-    if action == BorderClick::None {
-        return;
-    }
-    let Some(panel) = view(window).and_then(|v| v.window()) else {
-        return;
-    };
-    let Some(screen) = panel.screen() else { return };
-    // A fast drop can arrive before the opening animation has reached its final size.
-    if let Some(active) = transition {
-        active.to.origin = placement(active.to, screen.visibleFrame(), action);
-        return;
-    }
-    let mut frame = panel.frame();
-    frame.origin = placement(frame, screen.visibleFrame(), action);
-    let animate = !cx.reduce_motion();
-    cx.foreground_executor()
-        .spawn(async move {
-            if panel.isVisible() {
-                panel.setFrame_display_animate(frame, true, animate);
-            }
-        })
-        .detach();
-}
-
-fn snap(frame: NSRect, other: NSRect) -> NSPoint {
+pub(crate) fn snap(frame: NSRect, other: NSRect) -> NSPoint {
     let axis = |pos: f64, size: f64, start: f64, span: f64| {
         [
             start,
@@ -156,61 +108,6 @@ fn snap(frame: NSRect, other: NSRect) -> NSPoint {
             other.size.height,
         ),
     )
-}
-
-pub fn align_on_release<V: gpui::Render>(window: &Window, cx: &App) {
-    let Some(panel) = view(window).and_then(|v| v.window()) else {
-        return;
-    };
-    let start = panel.frame();
-    let id = window.window_handle().window_id();
-    cx.spawn(async move |cx| {
-        while super::primary_button_down() {
-            cx.background_executor()
-                .timer(Duration::from_millis(32))
-                .await;
-        }
-        let frame = panel.frame();
-        if !panel.isVisible()
-            || frame == start
-            || NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command)
-        {
-            return;
-        }
-        let Some(screen) = panel.screen() else { return };
-        let visible = screen.visibleFrame();
-        let other_frames = cx.update(|cx| {
-            cx.windows()
-                .into_iter()
-                .filter(|handle| handle.window_id() != id && handle.downcast::<V>().is_some())
-                .filter_map(|handle| {
-                    handle
-                        .update(cx, |_, window, _| {
-                            let other = view(window)?.window()?;
-                            (other.isVisible()
-                                && other.isOnActiveSpace()
-                                && other.screen().as_deref() == Some(&screen))
-                            .then(|| other.frame())
-                        })
-                        .ok()
-                        .flatten()
-                })
-                .collect::<Vec<_>>()
-        });
-        for other in other_frames {
-            let pt = snap(frame, other);
-            if pt != frame.origin
-                && pt.x >= visible.origin.x
-                && pt.y >= visible.origin.y
-                && pt.x + frame.size.width <= visible.origin.x + visible.size.width
-                && pt.y + frame.size.height <= visible.origin.y + visible.size.height
-            {
-                panel.setFrameOrigin(pt);
-                break;
-            }
-        }
-    })
-    .detach();
 }
 
 #[cfg(test)]
@@ -314,18 +211,8 @@ mod tests {
     }
 
     #[test]
-    fn placement_uses_nearest_edge_or_corner_on_offset_screen() {
-        let screen = NSRect::new(NSPoint::new(-1200., 30.), NSSize::new(1200., 800.));
+    fn snap_uses_offset_coordinates() {
         let frame = NSRect::new(NSPoint::new(-300., 50.), NSSize::new(200., 200.));
-        assert_eq!(placement(frame, screen, BorderClick::None), frame.origin);
-        assert_eq!(
-            placement(frame, screen, BorderClick::Corner),
-            NSPoint::new(-200., 30.)
-        );
-        assert_eq!(
-            placement(frame, screen, BorderClick::Edge),
-            NSPoint::new(-300., 30.)
-        );
         let other = NSRect::new(NSPoint::new(-507., 57.), frame.size);
         assert_eq!(snap(frame, other), NSPoint::new(-299., 57.));
         let far = NSRect::new(NSPoint::new(-800., 400.), frame.size);

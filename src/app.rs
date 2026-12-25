@@ -37,6 +37,20 @@ pub(crate) fn open_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
 ) {
+    build_window(cx, saved, files, during_drag, None).detach_and_log_err(cx);
+}
+
+pub(crate) fn open_results(cx: &mut App, id: uuid::Uuid, paths: Vec<std::path::PathBuf>) {
+    build_window(cx, None, None, false, Some((id, paths))).detach_and_log_err(cx);
+}
+
+fn build_window(
+    cx: &mut App,
+    saved: Option<crate::history::SavedShelf>,
+    files: Option<ExternalPaths>,
+    during_drag: bool,
+    results: Option<(uuid::Uuid, Vec<std::path::PathBuf>)>,
+) -> gpui::Task<gpui::Result<gpui::WindowHandle<ShelfWindow>>> {
     let size = panel_size(false);
     let count = cx
         .windows()
@@ -52,9 +66,12 @@ pub(crate) fn open_window(
             let screen = display.visible_bounds();
             (
                 Some(display.id()),
-                Bounds::new(
-                    gpui::point(screen.right() - size.width - offset, screen.top() + offset),
-                    size,
+                crate::platform::shelf::initial(
+                    Bounds::new(
+                        gpui::point(screen.right() - size.width - offset, screen.top() + offset),
+                        size,
+                    ),
+                    screen,
                 ),
             )
         } else {
@@ -84,6 +101,10 @@ pub(crate) fn open_window(
         macos::prepare(window, cx);
         cx.new(|cx| {
             let mut view = ShelfWindow::new(window, cx);
+            #[cfg(not(target_os = "macos"))]
+            if let Some(profile) = cx.try_global::<crate::settings::profile::Profile>() {
+                view.shelf.sort = profile.options.sort;
+            }
             #[cfg(target_os = "macos")]
             if saved.is_none()
                 && let Some(prefs) = crate::settings::interaction::Interaction::get(cx).cloned()
@@ -96,10 +117,20 @@ pub(crate) fn open_window(
             if let Some(files) = files {
                 view.collect(files.paths(), window, cx);
             }
+            if let Some((id, paths)) = results {
+                view.history_id = id;
+                view.collect_results(&paths, &paths, window, cx);
+            }
             view
         })
     })
-    .detach_and_log_err(cx);
+}
+
+pub(crate) fn install_profile(dir: &Path, locale: &str, cx: &mut App) {
+    archive::install(cx, dir.join("archives.json"));
+    crate::settings::profile::install(dir, locale, cx);
+    crate::flow::video::auto::install(cx);
+    recovery::install(cx, dir.join("history.json"));
 }
 
 pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
@@ -118,9 +149,13 @@ pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
 }
 
 pub fn run() -> io::Result<()> {
-    let dir = dirs::data_local_dir()
-        .ok_or_else(|| io::Error::other("no local data directory"))?
-        .join("ReadyDrop");
+    let dir = if let Some(test) = option_env!("RD_UPDATER_TEST_PROFILE") {
+        std::path::PathBuf::from(test)
+    } else {
+        dirs::data_local_dir()
+            .ok_or_else(|| io::Error::other("no local data directory"))?
+            .join("ReadyDrop")
+    };
     let Some(_lock) = lock_instance(&dir)? else {
         return Ok(());
     };
@@ -136,11 +171,15 @@ pub fn run() -> io::Result<()> {
         }
     });
     app.run(move |cx| {
-        archive::install(cx, dir.join("archives.json"));
-        recovery::install(cx, dir.join("history.json"));
+        install_profile(
+            &dir,
+            sys_locale::get_locale().as_deref().unwrap_or("en"),
+            cx,
+        );
         #[cfg(target_os = "macos")]
         commands::install(cx);
         let _recovered = recovery::recover(cx);
+        crate::updates::install(cx);
         #[cfg(not(target_os = "macos"))]
         {
             if !_recovered {

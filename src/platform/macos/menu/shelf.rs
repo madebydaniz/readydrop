@@ -1,14 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
-use gpui::{point, px};
-use objc2::runtime::ProtocolObject;
-use objc2_app_kit::NSPasteboard;
-use objc2_foundation::{NSArray, NSURL};
-
 use super::*;
 use crate::{
     Sort,
-    i18n::counted,
     macos::settings,
     settings::interaction::Interaction,
     shelf::window::{
@@ -16,19 +10,7 @@ use crate::{
         menu::{Command, MenuState},
     },
 };
-
-pub(crate) fn copy_files(paths: &[std::path::PathBuf]) {
-    let urls: Vec<_> = paths.iter().filter_map(NSURL::from_file_path).collect();
-    if !urls.is_empty() {
-        let objects = urls
-            .iter()
-            .map(|url| ProtocolObject::from_ref(&**url))
-            .collect::<Vec<_>>();
-        let board = NSPasteboard::generalPasteboard();
-        board.clearContents();
-        board.writeObjects(&NSArray::from_slice(&objects));
-    }
-}
+use gpui::{point, px};
 
 struct Builder {
     target: Retained<ReadyDropMenuTarget>,
@@ -149,32 +131,26 @@ impl Builder {
         }
         place(ShelfAction::Paste, "paste");
         if available {
-            self.item(menu, "menu-copy", Some(Command::Copy))
-                .setTitle(&NSString::from_str(&counted(
-                    if count == 1 {
-                        "menu-copy-one"
-                    } else {
-                        "menu-copy"
-                    },
-                    count,
-                )));
+            self.item(menu, "menu-copy", Some(Command::Shelf(ShelfAction::Copy)))
+                .setTitle(&NSString::from_str(&shelf.copy_label));
             if can_transfer {
                 for (action, key) in ShelfAction::TRANSFERS {
                     place(action, key);
                 }
             }
             place(ShelfAction::GetInfo, "menu-info");
-            if can_transfer {
+            if can_transfer && !shelf.managed {
                 place(ShelfAction::RenameFiles, "menu-rename-files");
             }
             if !shelf.expanded {
                 place(ShelfAction::Review, "review");
             }
             place(ShelfAction::Archive, "arc-create");
-            place(ShelfAction::CopyPaths, "copy-paths");
+            if !shelf.managed {
+                place(ShelfAction::CopyPaths, "copy-paths");
+            }
         }
-        place(ShelfAction::ArchiveSettings, "arc-shelf");
-        if can_transfer {
+        if can_transfer && !shelf.managed {
             place(ShelfAction::Trash, "menu-trash");
         }
         let nonempty = shelf.nonempty;
@@ -187,20 +163,16 @@ impl Builder {
         if has_files && !nested_text {
             self.item(menu, "menu-text", copy_text);
         }
-        if nested_text || !nested.is_empty() {
+        let mut groups = ShelfAction::all_actions(nonempty, shelf.has_video, nested_text, nested);
+        shelf.media.filter(&mut groups);
+        if !groups.is_empty() {
             let all = self.submenu(menu, "menu-all");
-            if nested_text {
-                self.heading(&all, "menu-text-actions");
-                self.item(&all, "menu-text", copy_text);
-            }
-            if !nested.is_empty() && available {
-                if nested_text {
-                    separator(&all);
+            for group in groups {
+                separator(&all);
+                self.heading(&all, group.title);
+                for (action, key) in group.items {
+                    self.item(&all, key, Some(Command::Shelf(action)));
                 }
-                self.heading(&all, "menu-general");
-            }
-            for (action, key) in nested {
-                self.item(&all, key, Some(Command::Shelf(action)));
             }
         }
         separator(menu);
@@ -257,6 +229,7 @@ pub(crate) fn popup<V: 'static>(
             shelf,
             Interaction::get(cx).unwrap_or(&Interaction::default()),
         ),
+        ShelfMenu::AllActions => return None,
         ShelfMenu::Sort => builder.sort_menu(&menu, shelf.sort),
     }
     let offset = px(menu.size().width as f32 / 2. - 16.);

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{ShelfWindow, app::recovery, shelf::Source};
 
-use crate::ui::input::{Editor, FieldKey, Fields, TextForm};
+use crate::ui::components::input::{Editor, FieldKey, Fields, TextForm};
 use gpui::{
     Bounds, Context, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
@@ -74,19 +74,9 @@ impl ShowIn {
         cx: &mut Context<ShelfWindow>,
     ) {
         match self {
-            #[cfg(target_os = "macos")]
-            Self::FileManager => crate::macos::interaction::reveal(vec![output], cx),
-            #[cfg(not(target_os = "macos"))]
-            Self::FileManager => cx.defer(move |cx| cx.reveal_path(&output)),
+            Self::FileManager => ShelfWindow::show_files(vec![output], cx),
             Self::Current => view.collect(&[output], window, cx),
-            Self::New => cx.defer(move |cx| {
-                crate::open_window(
-                    cx,
-                    None,
-                    Some(gpui::ExternalPaths([output].into_iter().collect())),
-                    false,
-                )
-            }),
+            Self::New => ShelfWindow::show_new(vec![output], cx),
         }
     }
 }
@@ -140,11 +130,6 @@ pub fn open(window: &Window, settings: bool, retry: bool, cx: &mut Context<Shelf
     });
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn open_settings(cx: &mut App) {
-    open_panel(Mode::App, None, cx);
-}
-
 fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, cx: &mut App) {
     cx.defer(move |cx| {
         if let Some(active) = cx
@@ -171,6 +156,7 @@ fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, cx: &mut App
                 ..Default::default()
             },
             move |window, cx| {
+                crate::ui::theme::follow_system(window);
                 cx.new(|cx| match owner {
                     Some(owner) => Panel::for_shelf(owner, mode, false, window, cx),
                     None => {
@@ -256,7 +242,7 @@ impl Panel {
             return panel;
         };
         let view = entity.read(cx);
-        let selected = view.shelf.selection_count() > 0;
+        let selected = view.shelf.has_selection();
         panel.sources = view
             .shelf
             .items
@@ -365,7 +351,7 @@ impl Panel {
     }
 
     fn embedded(&self) -> bool {
-        cfg!(target_os = "macos") && self.owner.is_none()
+        self.owner.is_none() && self.mode == Mode::App
     }
     fn options(&self, cx: &App) -> Options {
         let app = cx
@@ -623,6 +609,9 @@ impl Panel {
         self.plan.as_ref().and_then(|p| p.validate(options).err())
     }
     fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(work_guard) = crate::updates::work(cx) else {
+            return;
+        };
         let options = self.options(cx);
         if !matches!(self.phase, Phase::Idle) || self.invalid(&options, cx).is_some() {
             return;
@@ -695,6 +684,7 @@ impl Panel {
         });
         // Keep staging cleanup alive after the shelf signals cancellation on close.
         cx.spawn(async move |this, cx| {
+            let _guard = work_guard;
             let result = async {
                 let (task, stage, retry) = init.await?;
                 let save = owner

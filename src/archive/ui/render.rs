@@ -1,8 +1,8 @@
 use super::*;
 use crate::{shelf::file_size, target};
-use gpui::{Div, FontWeight, Stateful, div, rgb, rgba};
+use gpui::{Div, FontWeight, div, rgb, rgba};
 
-use crate::ui::form::{
+use crate::ui::components::form::{
     self, ButtonStyle, action, button, card, hint, label, ltr, row, small, toggle,
 };
 impl Panel {
@@ -180,7 +180,7 @@ impl Panel {
         controls.child(password)
     }
 
-    fn protection_choices(&self, opt: &Options, cx: &Context<Self>) -> Vec<Stateful<Div>> {
+    fn protection_choices(&self, opt: &Options, cx: &Context<Self>) -> Vec<form::Button> {
         let create = self.mode == Mode::Create;
         let saved = !create
             || opt.protection == Protection::Saved
@@ -349,7 +349,19 @@ impl Panel {
             content = content.child(small(e).text_color(rgb(0xd94a3b)));
         }
         content.when(!rules.rules.is_empty(), |s| {
-            s.child(
+            let count = rules.rules.iter().filter(|r| r.enabled).count();
+            s.child(form::Selection::new(count, rules.rules.len()).controls(
+                "bulk-rules",
+                cx,
+                |v, all, cx| {
+                    let mut list = v.options(cx).exclusions;
+                    for item in &mut list.rules {
+                        item.enabled = all;
+                    }
+                    v.set_rules(list, cx);
+                },
+            ))
+            .child(
                 row().flex_wrap().children(
                     rules
                         .rules
@@ -476,13 +488,12 @@ impl Panel {
                     let version = self.version;
                     let path = path.clone();
                     line = line.child(
-                        button(("include", index), "arc-include", ButtonStyle::Normal).on_click(
-                            cx.listener(move |s, _, _, cx| {
+                        crate::ui::components::button::secondary(("include", index), "arc-include")
+                            .on_click(cx.listener(move |s, _, _, cx| {
                                 if s.version == version && s.include.insert(path.clone()) {
                                     s.prepare(cx);
                                 }
-                            }),
-                        ),
+                            })),
                     );
                 }
                 pane = pane.child(line);
@@ -532,68 +543,8 @@ impl Panel {
             ))
     }
 
-    #[cfg(target_os = "macos")]
-    fn show_in_picker(&self, cx: &Context<Self>) -> impl IntoElement {
-        let key = ShowIn::CHOICES
-            .iter()
-            .find(|(value, _)| *value == self.show_in)
-            .unwrap()
-            .1;
-        target("arc-show-in")
-            .debug_selector(|| "arc-show-in".to_owned())
-            .aria_label(tr("arc-show-in"))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .cursor_pointer()
-            .child(tr(key))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .size(px(21.))
-                    .bg(rgba(0x88888826))
-                    .child(crate::icon("M6 9l6-6 6 6M6 15l6 6 6-6", 13., 0x86868b)),
-            )
-            .on_click(cx.listener(|s, _, w, cx| {
-                let panel = cx.weak_entity();
-                crate::macos::menu::choose_value(
-                    &ShowIn::CHOICES,
-                    s.show_in,
-                    move |value, cx| {
-                        let _ = panel.update(cx, |s, cx| {
-                            s.show_in = value;
-                            cx.notify();
-                        });
-                    },
-                    w,
-                    cx,
-                );
-            }))
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn show_in_picker(&self, cx: &Context<Self>) -> impl IntoElement {
-        row()
-            .flex_wrap()
-            .children(ShowIn::CHOICES.map(|(value, key)| {
-                action(key, self.show_in == value, cx, move |s, _, cx| {
-                    s.show_in = value;
-                    cx.notify();
-                })
-            }))
-    }
-
     fn destination(&self, opt: &Options, cx: &Context<Self>) -> Div {
-        let field = |key| {
-            row()
-                .min_h(px(40.))
-                .flex_wrap()
-                .child(label(tr(key)).min_w(px(84.)))
-        };
-        let divider = || div().h(px(1.)).bg(rgba(0x8888882b));
+        use form::{divider, field_row as field};
         let folder = self
             .folder
             .file_name()
@@ -605,9 +556,14 @@ impl Panel {
                     tr("arc-destination")
                 }
             });
-        let mut card = card()
-            .gap_0()
-            .py(px(2.))
+        let show = self.pickers.field(
+            "arc-show-in",
+            self.show_in,
+            &ShowIn::CHOICES,
+            cx,
+            |panel, value| panel.show_in = value,
+        );
+        let mut card = form::section()
             .child(
                 field("arc-filename").child(
                     row()
@@ -617,7 +573,7 @@ impl Panel {
                 ),
             )
             .child(divider())
-            .child(field("arc-show-in").child(self.show_in_picker(cx)))
+            .child(field("arc-show-in").child(show))
             .child(divider())
             .child(
                 field("arc-save-in").child(
@@ -644,7 +600,7 @@ impl Panel {
     }
 
     fn body(&self, opt: &Options, cx: &Context<Self>) -> Div {
-        let mut body = div().flex().flex_col().gap(px(10.)).pb(px(10.));
+        let mut body = form::stack().pb(px(10.));
         if self.mode == Mode::Create {
             body = body
                 .child(self.destination(opt, cx))
@@ -745,7 +701,7 @@ impl Panel {
         body.child(action("cancel", false, cx, |s, w, cx| s.close(w, cx)))
     }
 
-    fn header(&self, opt: &Options, dark: bool, cx: &Context<Self>) -> Div {
+    fn create_header(&self, opt: &Options, dark: bool, cx: &Context<Self>) -> form::ControlGroup {
         let enabled = matches!(self.phase, Phase::Idle)
             && self.plan.is_some()
             && self.output(opt).is_some()
@@ -756,20 +712,18 @@ impl Panel {
                 s.prepare(cx);
             })
         } else {
-            button("arc-start", "arc-continue", ButtonStyle::Primary)
-                .when(!enabled, |el| el.opacity(0.45).cursor_default())
-                .when(enabled, |el| {
-                    el.on_click(cx.listener(|s, _, w, cx| s.start(w, cx)))
-                })
+            form::submit("arc-start", "arc-continue", enabled, cx, |s, w, cx| {
+                s.start(w, cx)
+            })
         };
         form::header(
-            crate::shelf::source_count(&self.sources),
+            small(crate::shelf::source_count(&self.sources)),
             Self::close,
             match opt.format {
                 Format::Zip => "arc-create-zip",
                 Format::SevenZip => "arc-create-7z",
             },
-            submit,
+            Some(submit),
             dark,
             cx,
         )
@@ -778,7 +732,10 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = form::dark(window);
-        let mut content = form::shell(&self.focus, dark).on_key_down(cx.listener(Self::key));
+        let mut content = self
+            .pickers
+            .scope(form::shell(&self.focus, dark))
+            .on_key_down(cx.listener(Self::key));
         let opt = self.options(cx);
         let error = self.error.clone().or_else(|| {
             if self.mode == Mode::Create {
@@ -789,7 +746,7 @@ impl Render for Panel {
         });
         let show_note = error.is_some() || self.message.is_some();
         let note = if let Some(e) = error {
-            small(e).text_color(rgb(0xda463c))
+            form::validation(e)
         } else {
             small(self.message.clone().unwrap_or_default())
         };
@@ -797,27 +754,16 @@ impl Render for Panel {
             return content.child(self.body(&opt, cx)).child(note);
         }
         let create = self.mode == Mode::Create;
-        content = content
-            .size_full()
-            .p(px(if create { 12. } else { 18. }))
-            .bg(rgb(if dark { 0x29292c } else { 0xfafafa }));
+        content = form::surface(content, dark).when(!create, |el| el.p(px(18.)));
         if self.busy() {
             window.request_animation_frame();
             return content.child(self.status(cx));
         }
         if create {
-            content = content.child(self.header(&opt, dark, cx));
+            content = content.child(self.create_header(&opt, dark, cx));
         }
         content = content
-            .child(
-                div()
-                    .id("archive-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(self.body(&opt, cx)),
-            )
+            .child(form::scroll("archive-scroll", &self.scroll).child(self.body(&opt, cx)))
             .when(show_note, |s| s.child(note));
         if create {
             return content;
