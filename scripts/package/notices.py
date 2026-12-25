@@ -3,7 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import zipfile
@@ -22,19 +24,58 @@ def output(*args):
     return subprocess.check_output(args, text=True, encoding='utf-8', errors='replace').strip()
 
 
+def linked(info):
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def local_file(folder, name):
+    """Check each component before opening a file in the immutable crate cache."""
+    if not name:
+        return None
+    relative = Path(name)
+    if relative.is_absolute():
+        try:
+            relative = relative.relative_to(folder)
+        except ValueError:
+            return None
+    if relative.anchor or not relative.parts or '..' in relative.parts:
+        return None
+    path = folder
+    for part in relative.parts:
+        if part.endswith(('.', ' ')) or re.search(r'[\\:\x00-\x1f]', part):
+            return None
+        path /= part
+        try:
+            info = path.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        if linked(info):
+            return None
+    return path if stat.S_ISREG(info.st_mode) else None
+
+
 def crate_files(package, supplement, hashes):
     folder = Path(package['manifest_path']).parent
+    if linked(folder.lstat()):
+        raise ValueError(f"Linked crate root for {package['name']}")
+    names = {p.name for p in folder.iterdir()
+             if p.name.upper().startswith(('LICENSE', 'LICENCE', 'COPYING', 'NOTICE'))}
+    if package['license_file']:
+        names.add(package['license_file'])
     files = {}
-    for path in sorted(folder.iterdir()):
-        if path.name.upper().startswith(('LICENSE', 'LICENCE', 'COPYING', 'NOTICE')) or (
-                path.name == package['license_file']):
-            if not path.is_symlink() and path.is_file():
-                data = path.read_bytes()
-                # Some registry archives store the literal workspace symlink target.
-                if data.strip() and not data.strip().startswith(b'../'):
-                    files[path.name] = data
+    for name in sorted(names):
+        path = local_file(folder, name)
+        if path:
+            data = path.read_bytes()
+            # Some registry archives store the literal workspace symlink target.
+            if data.strip() and not data.strip().startswith(b'../'):
+                files[path.relative_to(folder).as_posix()] = data
     if supplement:
-        info = json.loads((folder / '.cargo_vcs_info.json').read_text(encoding='utf-8'))
+        metadata = local_file(folder, '.cargo_vcs_info.json')
+        if not metadata:
+            raise ValueError(f"Missing or unsafe revision metadata for {package['name']}")
+        info = json.loads(metadata.read_text(encoding='utf-8'))
         if not supplement['source'].endswith('/' + info['git']['sha1'] + '/'):
             raise ValueError(f"License revision mismatch for {package['name']}")
         for remote, local in supplement['files'].items():
@@ -44,6 +85,15 @@ def crate_files(package, supplement, hashes):
                 raise ValueError(f'License checksum mismatch for {local}')
             files[Path(remote).name] = data
     return files
+
+
+def text_candidate(name, data):
+    # Keep notices and URL pointers in the archive, but flag them for review.
+    if Path(name).name.upper().startswith('NOTICE'):
+        return False
+    lines = data.removeprefix(b'\xef\xbb\xbf').splitlines()
+    return any(s.strip() and not re.fullmatch(rb'(?:see:?\s+)?<?https?://\S+', s.strip(), re.I)
+               for s in lines)
 
 
 def rust_notices(root):
@@ -73,10 +123,17 @@ def rust_notices(root):
                 detail = '   [license text unavailable]'
             elif supplement and supplement.get('notice_only'):
                 detail = '   [upstream notice only, license text unavailable]'
-            lines.append(f"{name}   {package['license'] or package['license_file']}   "
+            elif not any(text_candidate(path, data) for path, data in files.items()):
+                detail = '   [reference or notice only, license text unavailable]'
+            folder = Path(package['manifest_path']).parent
+            declared = local_file(folder, package['license_file'])
+            label = package['license'] or (declared.relative_to(folder).as_posix()
+                                           if declared else 'unspecified')
+            lines.append(f"{name}   {label}   "
                          f"https://crates.io/crates/{package['name']}/{package['version']}{detail}")
             for filename, data in files.items():
-                z.writestr(name + '/' + filename, data)
+                entry = zipfile.ZipInfo(name + '/' + filename)
+                z.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
     return sorted(lines)
 
 

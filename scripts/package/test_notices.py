@@ -3,8 +3,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import zipfile
 
-from notices import HERE, crate_files, digest
+from notices import HERE, crate_files, digest, rust_notices
 
 
 class CrateNotices(unittest.TestCase):
@@ -45,6 +47,140 @@ class CrateNotices(unittest.TestCase):
                          {f for row in self.sources for f in row['files'].values()})
         for name, sha256 in self.hashes.items():
             self.assertEqual(digest(HERE / 'licenses' / name), sha256)
+
+    def collect(self, license_file=None):
+        crate = dict(self.package, id='dep', version='1.0.0', license_file=license_file,
+                     license=None if license_file else 'MIT')
+        edge = dict(pkg='dep', dep_kinds=[dict(kind=None)])
+        nodes = [dict(id='app', deps=[edge]), dict(id='dep', deps=[])]
+        metadata = dict(packages=[crate], resolve=dict(root='app', nodes=nodes))
+        with patch('notices.output', side_effect=['host: mock-target', json.dumps(metadata)]):
+            line, = rust_notices(self.folder)
+        with zipfile.ZipFile(self.folder / 'crate-licenses.zip') as archive:
+            files = {path: archive.read(path) for path in archive.namelist()}
+        return line, files
+
+    def test_notice_only_stays_in_archive_and_is_flagged(self):
+        (self.folder / 'NOTICE.txt').write_bytes(b'Authors and acknowledgements')
+        line, files = self.collect()
+        self.assertEqual(files, {'fixture-1.0.0/NOTICE.txt': b'Authors and acknowledgements'})
+        self.assertIn('license text unavailable', line)
+
+    def test_url_only_stays_in_archive_and_is_flagged(self):
+        for link in (b'https://example.invalid/terms\n', b'See https://example.invalid/terms'):
+            with self.subTest(link=link):
+                (self.folder / 'LICENSE').write_bytes(link)
+                line, files = self.collect()
+                self.assertEqual(files, {'fixture-1.0.0/LICENSE': link})
+                self.assertIn('license text unavailable', line)
+
+    def test_declared_nested_file_keeps_its_relative_path(self):
+        path = self.folder / 'docs' / 'terms.txt'
+        path.parent.mkdir()
+        path.write_bytes(b'Fixture terms')
+        for declared in ('docs/terms.txt', str(path)):
+            with self.subTest(declared=declared):
+                line, files = self.collect(declared)
+                self.assertEqual(files, {'fixture-1.0.0/docs/terms.txt': b'Fixture terms'})
+                self.assertNotIn('unavailable', line)
+                self.assertNotIn(str(self.folder), line)
+
+    def test_notice_alongside_license_does_not_hide_primary_text(self):
+        (self.folder / 'NOTICE').write_bytes(b'Credits')
+        (self.folder / 'LICENSE').write_bytes(b'Terms follow.\nhttps://example.invalid/terms\n')
+        line, files = self.collect()
+        self.assertEqual(len(files), 2)
+        self.assertNotIn('unavailable', line)
+
+    def test_declared_file_outside_crate_is_not_copied(self):
+        with tempfile.TemporaryDirectory(dir=self.folder.parent) as tmp:
+            outside = Path(tmp) / 'terms.txt'
+            outside.write_bytes(b'Outside the crate')
+            for value in (str(outside), '../' + outside.parent.name + '/terms.txt'):
+                line, files = self.collect(value)
+                self.assertFalse(files)
+                self.assertIn('license text unavailable', line)
+
+    def test_linked_directory_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'terms.txt').write_bytes(b'Outside the crate')
+            try:
+                (self.folder / 'docs').symlink_to(tmp, target_is_directory=True)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(str(error))
+            line, files = self.collect('docs/terms.txt')
+            self.assertFalse(files)
+            self.assertIn('license text unavailable', line)
+
+    def test_notice_and_link_are_both_preserved(self):
+        (self.folder / 'NOTICE').write_bytes(b'Credits')
+        link = b'\xef\xbb\xbf  SEE: <https://example.invalid/terms> \r\n'
+        (self.folder / 'COPYING').write_bytes(link)
+        line, files = self.collect()
+        self.assertIn('license text unavailable', line)
+        self.assertEqual(files['fixture-1.0.0/COPYING'], link)
+        self.assertEqual(files['fixture-1.0.0/NOTICE'], b'Credits')
+
+    def test_reparse_point_and_unsafe_names(self):
+        from types import SimpleNamespace
+        import stat
+
+        docs = self.folder / 'docs'
+        docs.mkdir()
+        (docs / 'terms.txt').write_bytes(b'External')
+        original = Path.lstat
+
+        def metadata(path):
+            if path == docs:
+                return SimpleNamespace(st_mode=stat.S_IFDIR,
+                                       st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            return original(path)
+
+        with patch.object(Path, 'lstat', metadata):
+            line, files = self.collect('docs/terms.txt')
+        self.assertFalse(files)
+        self.assertIn('license text unavailable', line)
+        for name in ('../outside', r'..\outside', 'C:outside', 'docs/../docs/terms.txt'):
+            line, files = self.collect(name)
+            self.assertFalse(files)
+            self.assertNotIn(name, line)
+            self.assertIn('unavailable', line)
+
+    def test_no_follow_for_registry_file_or_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            external = Path(tmp) / 'info'
+            external.write_bytes(b'{"git":{"sha1":"wrong"}}')
+            try:
+                (self.folder / 'LICENSE').symlink_to(external)
+                (self.folder / '.cargo_vcs_info.json').symlink_to(external)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(str(error))
+            line, files = self.collect('LICENSE')
+            self.assertIn('unavailable', line)
+            self.assertFalse(files)
+            with self.assertRaisesRegex(ValueError, 'revision metadata'):
+                crate_files(self.package, self.sources[0], self.hashes)
+
+    def test_zip_uses_stable_metadata(self):
+        (self.folder / 'LICENSE').write_bytes(b'Fixture')
+        self.collect()
+        archive = self.folder / 'crate-licenses.zip'
+        first = archive.read_bytes()
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(z.infolist()[0].date_time, (1980, 1, 1, 0, 0, 0))
+        self.collect()
+        self.assertEqual(first, archive.read_bytes())
+
+    def test_linked_crate_root_rejected_before_enumeration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.folder / 'linked'
+            try:
+                root.symlink_to(tmp, target_is_directory=True)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(str(error))
+            self.package['manifest_path'] = str(root / 'Cargo.toml')
+            with self.assertRaisesRegex(ValueError, 'Linked crate root'):
+                self.collect('LICENSE')
 
 
 if __name__ == '__main__':
