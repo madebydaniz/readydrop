@@ -427,6 +427,7 @@ impl ShelfWindow {
                 return panel.child(div().absolute().top(px(50.)).child(blurred(item, 86.)));
             }
             let pill = target("review")
+                .track_focus(&self.review_focus)
                 .absolute()
                 .bottom(px(9.))
                 .max_w(px(174.))
@@ -780,6 +781,7 @@ impl ShelfWindow {
             .child(
                 Control::action(
                     target("remove")
+                        .debug_selector(|| "qa-footer-remove".to_owned())
                         .cursor_pointer()
                         .text_color(rgb(colors.secondary))
                         .hover(|s| s.text_color(rgb(colors.danger)))
@@ -988,6 +990,12 @@ impl Render for ShelfWindow {
                 cx.stop_propagation();
             }
         }));
+        // Expanded shelves can shrink the scrolling item area between the
+        // header and footer. Keep the outer fallback for narrow displays.
+        let outer_scroll = constrained
+            && (!self.expanded
+                || viewport.width + px(1.) < self.requested.width
+                || viewport.height < panel_size(false).height);
         surface
             .id("shelf")
             .track_focus(&self.focus)
@@ -1076,10 +1084,10 @@ impl Render for ShelfWindow {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.dropped(paths.paths(), window, cx);
             }))
-            .when(constrained, |el| {
+            .when(outer_scroll, |el| {
                 el.overflow_scroll().justify_start().items_start()
             })
-            .child(if constrained {
+            .child(if outer_scroll {
                 fixed(div())
                     .child(self.content(colors, previous, cx))
                     .into_any_element()

@@ -85,6 +85,8 @@ pub(crate) struct ShelfWindow {
     pub(crate) transfer_dialog: Option<transfer::Dialog>,
     grip: gpui::Entity<Grip>,
     pub(crate) focus: FocusHandle,
+    review_focus: FocusHandle,
+    return_to_review: bool,
     item_focus: Vec<FocusHandle>,
     item_scroll: gpui::ScrollHandle,
     pub(crate) dock: crate::platform::shelf::Dock,
@@ -155,6 +157,8 @@ impl ShelfWindow {
             transfer_dialog: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
+            review_focus: cx.focus_handle().tab_stop(true),
+            return_to_review: false,
             item_focus: Vec::new(),
             item_scroll: gpui::ScrollHandle::new(),
             motion: crate::platform::shelf::Motion::new(
@@ -373,7 +377,18 @@ impl ShelfWindow {
         self.expanded = !self.expanded;
         self.shelf.set_selection(false);
         self.shelf.cleared = false;
-        window.focus(&self.focus, cx);
+        if self.expanded {
+            self.return_to_review = self.review_focus.is_focused(window);
+        }
+        if !self.expanded
+            && self.return_to_review
+            && !self.shelf.items.is_empty()
+            && self.outgoing.is_none()
+        {
+            window.focus(&self.review_focus, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
         self.resize_panel(panel_size(self.expanded), window, cx);
     }
 
@@ -513,14 +528,50 @@ fn shelf_keyboard_opens_selects_cancels_and_restores_focus(cx: &mut gpui::TestAp
     w.update(|win, cx| {
         assert!(!owner.read(cx).expanded);
         assert!(
-            owner.read(cx).focus.is_focused(win),
+            owner.read(cx).review_focus.is_focused(win),
             "focus lost on collapse"
         );
     });
-    w.simulate_keystrokes("tab");
+    activate_key(w, "enter");
+    owner.read_with(w, |v, _| assert!(v.expanded));
+    owner.update(w, |v, cx| {
+        v.popup = Some((ShelfMenu::AllActions, Bounds::default()));
+        cx.notify();
+    });
+    w.simulate_keystrokes("escape");
+    owner.read_with(w, |v, _| {
+        assert!(matches!(v.popup, Some((ShelfMenu::Actions, _))) && v.expanded)
+    });
+    w.simulate_keystrokes("escape");
+    owner.read_with(w, |v, _| assert!(v.popup.is_none() && v.expanded));
+    w.simulate_keystrokes("escape shift-tab shift-tab");
     activate_key(w, "enter");
     cx.run_until_parked();
     cx.update(|cx| assert!(cx.windows().is_empty(), "keyboard did not close Shelf"));
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn shelf_keyboard_falls_back_when_review_disappears(cx: &mut gpui::TestAppContext) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update(w, |v, cx| {
+        v.shelf.add(&[file.path().to_owned()]);
+        v.shelf.apply_scan(v.shelf.scan()());
+        cx.notify();
+    });
+    w.run_until_parked();
+    w.simulate_keystrokes("tab tab tab");
+    crate::ui::components::form::activate_key(w, "enter");
+    owner.update(w, |v, _| {
+        assert!(v.expanded && v.return_to_review);
+        v.shelf.items.clear();
+    });
+    w.simulate_keystrokes("escape");
+    w.update(|win, cx| assert!(owner.read(cx).focus.is_focused(win)));
+    w.simulate_keystrokes("tab");
+    crate::ui::components::form::activate_key(w, "enter");
+    cx.update(|cx| assert!(cx.windows().is_empty()));
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -564,11 +615,32 @@ fn shelf_keyboard_keeps_focused_items_visible(cx: &mut gpui::TestAppContext) {
             });
             let viewport = w.debug_bounds("shelf-entries").unwrap();
             let item = w.debug_bounds(selector).unwrap();
+            let actual = w.update(|win, cx| {
+                assert_eq!(owner.read(cx).requested, size(px(400.), px(304.)));
+                win.viewport_size()
+            });
+            assert_eq!(actual, size(px(400.), px(264.)));
+            assert!(viewport.top() >= px(0.) && viewport.bottom() <= actual.height);
             assert!(
                 item.top() >= viewport.top() && item.bottom() <= viewport.bottom(),
                 "grid={grid} index={index} item={item:?} viewport={viewport:?}"
             );
+            if index == 5 {
+                w.simulate_keystrokes("tab");
+                w.run_until_parked();
+                let remove = w.debug_bounds("qa-footer-remove").unwrap();
+                assert!(remove.left() >= px(0.) && remove.right() <= actual.width);
+                assert!(remove.top() >= viewport.bottom() && remove.bottom() <= actual.height);
+                w.simulate_keystrokes("shift-tab");
+            }
         }
+        w.simulate_keystrokes("tab tab tab tab tab tab");
+        crate::ui::components::form::activate_key(w, "enter");
+        owner.read_with(w, |v, _| {
+            assert_eq!(v.shelf.items.len(), 5);
+            assert!(v.shelf.items.iter().all(|i| i.path != paths[0]));
+        });
+        assert!(paths.iter().all(|p| p.is_file()));
         w.update(|win, _| win.remove_window());
     }
 }
