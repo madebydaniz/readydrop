@@ -385,10 +385,28 @@ impl Panel {
                     .child(error(key)),
             )
         }
-        if self.is_quick() {
-            return body;
+        for (name, before, attempted, after) in &r.intermediate_compressions {
+            body = body.child(compression_result(
+                name.clone(),
+                *before,
+                *attempted,
+                *after,
+            ));
         }
         for f in &r.files {
+            if let Some(attempted) = f.attempted {
+                let name = f
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                body = body.child(compression_result(name, f.before, attempted, f.after));
+                continue;
+            }
+            if self.is_quick() {
+                continue;
+            }
             let same = f.after >= f.before
                 && self
                     .plan
@@ -408,6 +426,9 @@ impl Panel {
                     .child(small(ltr(format!("{} B  →  {} B", f.before, f.after))))
                     .when(same, |b| b.child(small(tr("flow-no-win")))),
             )
+        }
+        if self.is_quick() {
+            return body;
         }
         body.child(muted(ltr(self.dir.display().to_string())))
             .when(!r.files.is_empty(), |b| {
@@ -431,6 +452,23 @@ impl Panel {
         })
     }
 }
+fn compression_result(name: String, before: u64, attempted: u64, after: u64) -> Div {
+    let mut result = card().child(label(ltr(name)).truncate().flex_none());
+    for (key, bytes) in [
+        ("compress-input", before),
+        ("compress-attempt", attempted),
+        ("compress-final", after),
+        ("compress-saved", before - after),
+    ] {
+        result = result.child(
+            row()
+                .child(label(tr(key)))
+                .child(small(ltr(format!("{bytes} B")))),
+        );
+    }
+    result.when(after == before, |r| r.child(form::hint(tr("flow-no-win"))))
+}
+
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.is_quick() && matches!(self.screen, Screen::Scan | Screen::Edit) {

@@ -97,6 +97,7 @@ pub(super) struct Published {
     pub path: PathBuf,
     pub stamp: Stamp,
     pub before: u64,
+    pub attempted: Option<u64>,
     pub after: u64,
     pub replace: Option<Input>,
     pub unchanged: bool,
@@ -106,6 +107,7 @@ pub(super) struct Published {
 #[derive(Default)]
 pub(super) struct Report {
     pub files: Vec<Published>,
+    pub intermediate_compressions: Vec<(String, u64, u64, u64)>,
     pub errors: Vec<(usize, String, &'static str)>,
     pub cancelled: bool,
     pub text: ocr::ResultText,
@@ -373,7 +375,7 @@ impl Run<'_> {
     ) -> Result<()> {
         if step.tool == Extract {
             let (text, before) = self.extract(idx, step)?;
-            return self.store((idx, step), inputs, out, cached, text, before);
+            return self.store((idx, step), inputs, out, cached, text, (before, None));
         }
         if step.tool == Markdown {
             let key = inputs[0];
@@ -395,7 +397,14 @@ impl Run<'_> {
                 self.models,
                 self.progress,
             )?;
-            self.store((idx, step), inputs, out, cached, md, bytes.len() as u64)?;
+            self.store(
+                (idx, step),
+                inputs,
+                out,
+                cached,
+                md,
+                (bytes.len() as u64, None),
+            )?;
             if let Some(published) = self.report.files.last_mut().filter(|f| f.key == out.key) {
                 published.markdown = Some(notes)
             }
@@ -404,6 +413,7 @@ impl Run<'_> {
         }
         let mut book = step.tool.document().then(pdf::Book::new);
         let mut data = vec![];
+        let mut attempted = None;
         let mut before = 0;
         for key in inputs {
             self.progress.check()?;
@@ -467,14 +477,18 @@ impl Run<'_> {
             } else if step.tool == Optimize {
                 data = pdf::optimize(&bytes)?
             } else {
-                data = pixels::process(&bytes, step.tool, step.options)?
+                data = pixels::process(&bytes, step.tool, step.options)?;
+                if step.tool == Compress {
+                    attempted = Some(data.len() as u64);
+                    data = pixels::smaller(bytes, data);
+                }
             }
             self.progress.done.fetch_add(1, Relaxed);
         }
         if let Some(book) = book {
             data = book.finish()?
         }
-        self.store((idx, step), inputs, out, cached, data, before)
+        self.store((idx, step), inputs, out, cached, data, (before, attempted))
     }
     fn store(
         &mut self,
@@ -483,7 +497,7 @@ impl Run<'_> {
         out: &Item,
         cached: Option<&Published>,
         data: Vec<u8>,
-        before: u64,
+        (before, attempted): (u64, Option<u64>),
     ) -> Result<()> {
         self.progress.check()?;
         if data.len() > 128 << 20 {
@@ -501,6 +515,7 @@ impl Run<'_> {
                     path,
                     stamp,
                     before,
+                    attempted,
                     after,
                     replace,
                     unchanged,
@@ -530,7 +545,8 @@ impl Run<'_> {
                     key: out.key,
                     path: path.clone(),
                     stamp: ready_stamp.clone(),
-                    unchanged: false,
+                    unchanged: attempted.is_some() && after == before,
+                    attempted,
                     markdown: None,
                     indexed_from: (step.tool == Searchable)
                         .then(|| (self.ready[&inputs[0]].stamp.hash, step.options.ocr)),
@@ -542,6 +558,11 @@ impl Run<'_> {
         } else {
             path = temp.join(Uuid::new_v4().to_string());
             tmp.persist_noclobber(&path).map_err(|_| WRITE)?;
+            if let Some(size) = attempted {
+                self.report
+                    .intermediate_compressions
+                    .push((out.name.clone(), before, size, after));
+            }
         }
         self.ready.insert(
             out.key,

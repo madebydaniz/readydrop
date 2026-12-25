@@ -181,6 +181,14 @@ fn write(
     )
     .map_err(|_| "flow-encode")
 }
+pub(super) fn smaller(input: Vec<u8>, candidate: Vec<u8>) -> Vec<u8> {
+    if candidate.len() < input.len() {
+        candidate
+    } else {
+        input
+    }
+}
+
 pub(super) fn process(data: &[u8], op: Tool, o: Options) -> Result<Vec<u8>> {
     if op == Strip {
         return metadata::strip(data, o.metadata);

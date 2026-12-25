@@ -1,4 +1,5 @@
 use super::*;
+mod compression;
 #[test]
 fn rejects_broken_files_and_unrelated_data() {
     assert_eq!(inspect(b"%PDF-1.6 broken"), Err(INVALID));

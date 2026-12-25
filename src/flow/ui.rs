@@ -595,7 +595,7 @@ impl Panel {
                             });
                         let close = success
                             && !save_failed
-                            && !matches!(s.step().tool, Extract | Markdown)
+                            && !matches!(s.step().tool, Extract | Markdown | Compress)
                             && !(s.step().tool == Searchable && s.scan_errors().next().is_some());
                         view.update(cx, |v, cx| {
                             s.present(&report.files[previous.min(report.files.len())..], v, w, cx);
@@ -668,14 +668,18 @@ impl Panel {
             );
         }
         let same = report.files.iter().filter(|f| f.unchanged).count();
-        let unchanged = if self.step().tool == Optimize {
+        let unchanged = if matches!(self.step().tool, Optimize | Compress) {
             "flow-no-win"
         } else {
             "quick-unchanged"
         };
         format!(
             "{} {} · {} {} · {} {}",
-            tr("quick-ok"),
+            tr(if self.step().tool == Compress {
+                "compress-reduced"
+            } else {
+                "quick-ok"
+            }),
             report.files.len() - same,
             tr(unchanged),
             same,

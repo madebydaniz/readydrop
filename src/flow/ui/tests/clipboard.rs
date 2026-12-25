@@ -66,6 +66,23 @@ fn apply_image(cx: &mut TestAppContext, tool: Tool, show: Show) {
     assert!(w.debug_bounds("arc-destination").is_none());
     assert!(w.debug_bounds("quick-copy").is_none());
     form::click(w, "quick-apply");
+    if tool == Compress {
+        panel.read_with(w, |p, _| {
+            assert!(p.screen == Screen::Done);
+            let file = &p.report.files[0];
+            assert_eq!(file.before, bytes.len() as u64);
+            assert_eq!(file.after, file.before.min(file.attempted.unwrap()));
+            assert_eq!(
+                file.stamp.checked(&file.path).unwrap().len() as u64,
+                file.after
+            );
+            if file.unchanged {
+                assert_eq!(fs::read(&file.path).unwrap(), bytes);
+                assert!(p.result_text(&p.report).contains(&tr("flow-no-win")));
+            }
+        });
+        form::click(w, "flow-return");
+    }
     cx.update(|cx| {
         let source = owner.read(cx);
         assert!(
@@ -166,6 +183,25 @@ fn manager_requires_save_in_and_preserves_input(cx: &mut TestAppContext) {
     let report = job.run(&Progress::default(), &[]);
     assert!(report.errors.is_empty());
     assert_eq!(report.files[0].path.parent(), Some(folder.as_path()));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    panel.update(w, |p, cx| {
+        p.mode = Mode::Quick(Compress);
+        p.step_mut().tool = Compress;
+        p.edit(0, cx);
+        assert_eq!(p.delivery(), job::Delivery::Folder(folder.clone()));
+    });
+    w.run_until_parked();
+    form::click(w, "quick-apply");
+    panel.read_with(w, |p, _| {
+        assert!(p.screen == Screen::Done && p.report.errors.is_empty());
+        let file = &p.report.files[0];
+        assert_eq!(file.path.parent(), Some(folder.as_path()));
+        assert_eq!(file.after, file.before.min(file.attempted.unwrap()));
+        assert_eq!(
+            file.stamp.checked(&file.path).unwrap().len() as u64,
+            file.after
+        );
+    });
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 fn text(s: &str) -> Offer {
