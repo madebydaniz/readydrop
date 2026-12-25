@@ -315,6 +315,14 @@ impl Conflict {
 }
 
 pub(crate) fn available_name(dest: &Path, directory: bool) -> io::Result<PathBuf> {
+    available_name_avoiding(dest, directory, |_| false)
+}
+
+pub(crate) fn available_name_avoiding(
+    dest: &Path,
+    directory: bool,
+    reserved: impl Fn(&Path) -> bool,
+) -> io::Result<PathBuf> {
     let stem = if directory {
         dest.file_name()
     } else {
@@ -329,6 +337,9 @@ pub(crate) fn available_name(dest: &Path, directory: bool) -> io::Result<PathBuf
             name.push(extension);
         }
         let candidate = dest.with_file_name(name);
+        if reserved(&candidate) {
+            continue;
+        }
         match candidate.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(candidate),
             Err(e) => return Err(e),

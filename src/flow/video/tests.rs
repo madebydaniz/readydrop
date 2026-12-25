@@ -1,6 +1,7 @@
 use super::super::job::Delivery;
 use super::*;
 use crate::shelf::Source;
+mod retry;
 fn plan_for(files: Vec<Source>, steps: &[Step]) -> Plan {
     let mut plan = Plan {
         files: files

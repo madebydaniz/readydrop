@@ -441,10 +441,23 @@ impl Render<'_> {
     }
 }
 
-pub(super) fn copy(from: &Path, mut out: fs::File, bytes: u64, p: &Progress) -> Result<()> {
-    use std::io::{Read, Write};
-    let mut input = fs::File::open(from).map_err(io)?;
+fn copy(from: &Path, mut out: fs::File, bytes: u64, p: &Progress) -> Result<()> {
+    use std::io::Write;
+    stream(fs::File::open(from).map_err(io)?, bytes, p, |chunk| {
+        out.write_all(chunk)
+    })?;
+    out.sync_all().map_err(io)
+}
+
+pub(super) fn stream(
+    mut input: fs::File,
+    bytes: u64,
+    p: &Progress,
+    mut consume: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> Result<()> {
+    use std::io::Read;
     let mut buf = vec![0; 256 << 10];
+    let mut total = 0;
     p.duration.store(bytes, Relaxed);
     p.micros.store(0, Relaxed);
     loop {
@@ -453,8 +466,15 @@ pub(super) fn copy(from: &Path, mut out: fs::File, bytes: u64, p: &Progress) -> 
         if n == 0 {
             break;
         }
-        out.write_all(&buf[..n]).map_err(io)?;
+        total += n as u64;
+        if total > bytes {
+            return Err("transfer-changed".into());
+        }
+        consume(&buf[..n]).map_err(io)?;
         p.micros.fetch_add(n as u64, Relaxed);
     }
-    out.sync_all().map_err(io)
+    if total != bytes {
+        return Err("transfer-changed".into());
+    }
+    p.check()
 }

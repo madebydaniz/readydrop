@@ -58,19 +58,35 @@ pub(in crate::flow) fn write_checked(
 }
 
 pub(in crate::flow) fn publish_new(
-    mut tmp: NamedTempFile,
+    tmp: NamedTempFile,
     requested: &Path,
     check: impl Fn() -> Result<()>,
     error: &'static str,
 ) -> Result<PathBuf> {
-    let mut path = requested.to_owned();
+    publish_new_avoiding(tmp, requested, check, error, |_| false)
+}
+
+pub(in crate::flow) fn publish_new_avoiding(
+    mut tmp: NamedTempFile,
+    requested: &Path,
+    check: impl Fn() -> Result<()>,
+    error: &'static str,
+    reserved: impl Fn(&Path) -> bool,
+) -> Result<PathBuf> {
+    let next =
+        || crate::transfer::available_name_avoiding(requested, false, &reserved).map_err(|_| error);
+    let mut path = if reserved(requested) {
+        next()?
+    } else {
+        requested.to_owned()
+    };
     loop {
         check()?;
         match tmp.persist_noclobber(&path) {
             Ok(_) => return Ok(path),
             Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
                 tmp = e.file;
-                path = crate::transfer::available_name(requested, false).map_err(|_| error)?;
+                path = next()?;
             }
             Err(_) => return Err(error),
         }

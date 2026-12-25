@@ -1,8 +1,49 @@
 use super::super::job::{self, Delivery};
 use super::*;
+use crate::identity::Identity;
 use crate::shelf::Source;
 use engine::{Product, Render};
+use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::time::SystemTime;
+
+#[derive(Clone)]
+pub(super) struct Receipt {
+    identity: Identity,
+    hash: [u8; 32],
+    bytes: u64,
+}
+
+impl Receipt {
+    pub fn matches_path(&self, path: &Path) -> bool {
+        Identity::at(path)
+            .is_ok_and(|(id, m)| id == self.identity && m.is_file() && m.len() == self.bytes)
+    }
+
+    pub fn verify(&self, path: &Path, p: &Progress) -> Result<()> {
+        if !self.matches_path(path) {
+            return Err("transfer-changed".into());
+        }
+        let file = fs::File::open(path).map_err(io)?;
+        if Identity::of(&file).map_err(io)? != self.identity {
+            return Err("transfer-changed".into());
+        }
+        let digest = transfer(file, std::io::sink(), self.bytes, p)?;
+        if digest != self.hash || !self.matches_path(path) {
+            return Err("transfer-changed".into());
+        }
+        Ok(())
+    }
+}
+
+fn transfer(input: fs::File, mut output: impl Write, bytes: u64, p: &Progress) -> Result<[u8; 32]> {
+    let mut hash = Sha256::new();
+    engine::stream(input, bytes, p, |chunk| {
+        hash.update(chunk);
+        output.write_all(chunk)
+    })?;
+    Ok(hash.finalize().into())
+}
 
 pub(super) struct ResultFile {
     pub path: PathBuf,
@@ -10,12 +51,27 @@ pub(super) struct ResultFile {
     pub after: Info,
     pub note: String,
     pub key: Input,
+    stage: usize,
+    pub receipt: Receipt,
+    pub reused: bool,
 }
 pub(super) struct Report {
     pub source: Source,
     pub files: Vec<ResultFile>,
-    pub previous: usize,
+    pub missing: Vec<usize>,
+    // Keep unverified receipts across cancellation, out of Results and delivery.
+    unchecked: Vec<ResultFile>,
+    // A shelf reference can outlive a removed output and a failed rebuild.
+    retired: Vec<PathBuf>,
     pub error: Option<String>,
+}
+impl Report {
+    pub fn invalidate(&mut self, index: usize) {
+        let file = self.files.remove(index);
+        self.missing.push(file.stage);
+        self.unchecked.push(file);
+        self.error.get_or_insert_with(|| "transfer-changed".into());
+    }
 }
 pub(super) fn output(p: &Path) -> bool {
     p.file_stem()
@@ -61,13 +117,24 @@ fn stamp(source: &Source) -> Result<(u64, SystemTime)> {
     }
     Ok((meta.len(), meta.modified().map_err(io)?))
 }
+#[cfg(test)]
 pub(super) fn save(
     src: &Path,
     product: &Product,
     n: usize,
     p: &Progress,
     delivery: &Delivery,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, Receipt)> {
+    save_to(src, product, n, p, delivery, &Default::default())
+}
+fn save_to(
+    src: &Path,
+    product: &Product,
+    n: usize,
+    p: &Progress,
+    delivery: &Delivery,
+    reserved: &std::collections::HashSet<PathBuf>,
+) -> Result<(PathBuf, Receipt)> {
     let (root, error) = delivery.location(src)?;
     let name: String = src
         .file_stem()
@@ -81,14 +148,28 @@ pub(super) fn save(
         n + 1,
         product.info.container.ext()
     ));
-    let tmp = tempfile::NamedTempFile::new_in(root).map_err(|_| error)?;
-    engine::copy(
-        &product.path,
-        tmp.reopen().map_err(io)?,
-        product.info.bytes,
+    let mut tmp = tempfile::NamedTempFile::new_in(root).map_err(|_| error)?;
+    let bytes = product.info.bytes;
+    let hash = transfer(
+        fs::File::open(&product.path).map_err(io)?,
+        tmp.as_file_mut(),
+        bytes,
         p,
     )?;
-    job::publish_new(tmp, &path, || p.check().map_err(|_| CANCEL), error).map_err(str::to_owned)
+    tmp.as_file().sync_all().map_err(io)?;
+    let receipt = Receipt {
+        identity: Identity::of(tmp.as_file()).map_err(io)?,
+        hash,
+        bytes,
+    };
+    let path = job::publish_new_avoiding(
+        tmp,
+        &path,
+        || p.check().map_err(|_| CANCEL),
+        error,
+        |name| reserved.contains(name),
+    )?;
+    Ok((path, receipt))
 }
 fn render(
     rt: &Runtime,
@@ -158,9 +239,29 @@ fn one(
     task: &Task,
     p: &Progress,
     report: &mut Report,
-    mut publish: impl FnMut(&Product, usize) -> Result<PathBuf>,
+    mut publish: impl FnMut(&Product, usize) -> Result<(PathBuf, Receipt)>,
 ) -> Result<()> {
     let _guard = permit(p)?;
+    while let Some(file) = report.unchecked.last() {
+        let valid = file.receipt.verify(&file.path, p).is_ok();
+        p.check()?;
+        let mut file = report.unchecked.pop().unwrap();
+        if valid {
+            file.reused = true;
+            report.files.push(file);
+        } else {
+            report.retired.push(file.path);
+        }
+    }
+    if !report.files.is_empty()
+        && task
+            .links
+            .iter()
+            .filter(|l| l.publish)
+            .all(|l| report.files.iter().any(|f| f.key == l.key))
+    {
+        return Ok(());
+    }
     let dir = tempfile::tempdir().map_err(io)?;
     let (before, products) = render(rt, task, dir.path(), p)?;
     for (link, product) in task.links.iter().zip(products) {
@@ -169,9 +270,12 @@ fn one(
         }
         p.check()?;
         let product = product.ok_or(INVALID)?;
-        let path = publish(&product, link.stage)?;
+        let (path, receipt) = publish(&product, link.stage)?;
         report.files.push(ResultFile {
             key: link.key,
+            stage: link.stage,
+            receipt,
+            reused: false,
             path,
             before: before.clone(),
             after: product.info,
@@ -188,8 +292,19 @@ pub(super) fn run(
     p: &Progress,
     prior: Vec<Report>,
 ) -> Vec<Report> {
+    let reserved = prior
+        .iter()
+        .flat_map(|r| {
+            r.files
+                .iter()
+                .chain(&r.unchecked)
+                .map(|f| &f.path)
+                .chain(&r.retired)
+        })
+        .cloned()
+        .collect();
     execute(rt, tasks, p, prior, |src, product, n| {
-        save(src, product, n, p, delivery)
+        save_to(src, product, n, p, delivery, &reserved)
     })
 }
 
@@ -198,39 +313,63 @@ pub(super) fn execute(
     tasks: Vec<Task>,
     p: &Progress,
     prior: Vec<Report>,
-    mut publish: impl FnMut(&Path, &Product, usize) -> Result<PathBuf>,
+    mut publish: impl FnMut(&Path, &Product, usize) -> Result<(PathBuf, Receipt)>,
 ) -> Vec<Report> {
     let mut previous: std::collections::HashMap<_, _> = prior
         .into_iter()
         .map(|r| (r.source.path.clone(), r))
         .collect();
-    tasks
+    let mut reports: Vec<_> = tasks
         .into_iter()
         .enumerate()
         .map(|(i, task)| {
             p.item.store((i + 1) as u64, Relaxed);
-            let mut report = match previous.remove(&task.source.path) {
-                Some(mut r) => {
-                    r.previous = r.files.len();
-                    if r.error.is_none() {
-                        return r;
-                    }
-                    r
-                }
-                None => Report {
-                    source: task.source.clone(),
-                    files: vec![],
-                    previous: 0,
-                    error: None,
-                },
+            let mut report = Report {
+                source: task.source.clone(),
+                files: vec![],
+                missing: vec![],
+                unchecked: vec![],
+                retired: vec![],
+                error: None,
             };
+            if let Some(old) = previous.remove(&task.source.path) {
+                report.retired = old.retired;
+                report.unchecked = old
+                    .files
+                    .into_iter()
+                    .chain(old.unchecked)
+                    .filter(|f| task.links.iter().any(|l| l.publish && l.key == f.key))
+                    .collect();
+            }
             report.error = one(rt, &task, p, &mut report, |product, n| {
                 publish(&task.source.path, product, n)
             })
             .err();
             report
+                .files
+                .sort_by_key(|file| task.links.iter().position(|l| l.key == file.key));
+            report.missing = task
+                .links
+                .iter()
+                .filter(|l| l.publish && !report.files.iter().any(|f| f.key == l.key))
+                .map(|l| l.stage)
+                .collect();
+            if report.error.is_none() && (report.files.is_empty() || !report.missing.is_empty()) {
+                report.error = Some(INVALID.into());
+            }
+            report
         })
-        .collect()
+        .collect();
+    // An earlier source can move while later sources are encoding.
+    for report in &mut reports {
+        for i in (0..report.files.len()).rev() {
+            let f = &report.files[i];
+            if !f.receipt.matches_path(&f.path) {
+                report.invalidate(i);
+            }
+        }
+    }
+    reports
 }
 pub(super) struct Frame {
     pub path: PathBuf,

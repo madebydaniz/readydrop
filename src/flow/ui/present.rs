@@ -70,7 +70,7 @@ impl Results {
             Show::New => {
                 let selected = self.selection();
                 let id = self.new_shelf.unwrap_or_else(Uuid::new_v4);
-                let retry = !self.prior.is_empty();
+                let retry = self.new_shelf.is_some();
                 cx.defer(move |cx| {
                     if retry
                         && with_shelf(id, cx, |v, w, cx| {

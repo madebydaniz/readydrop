@@ -103,13 +103,20 @@ pub(super) fn publications(reports: &[Report], replace: bool) -> Results {
             .identity()
             .filter(|_| replace)
             .map(|id| (report.source.path.clone(), id));
-        let (prior, new) = report.files.split_at(report.previous);
-        results.prior.extend(prior.iter().map(|f| f.path.clone()));
-        results.files.extend(new.iter().map(|f| Publication {
-            source: source.clone(),
-            path: f.path.clone(),
-            bytes: f.after.bytes,
-        }));
+        for file in &report.files {
+            if !file.receipt.matches_path(&file.path) {
+                continue;
+            }
+            if file.reused {
+                results.prior.push(file.path.clone());
+            } else {
+                results.files.push(Publication {
+                    source: source.clone(),
+                    path: file.path.clone(),
+                    bytes: file.after.bytes,
+                });
+            }
+        }
     }
     results
 }
@@ -544,6 +551,71 @@ impl Panel {
         })
         .detach()
     }
+    fn use_result(
+        &mut self,
+        n: usize,
+        index: usize,
+        compare: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Results || self.pending {
+            return;
+        }
+        let Some(file) = self.report.get(n).and_then(|r| r.files.get(index)) else {
+            return;
+        };
+        let Some(guard) = crate::updates::work(cx) else {
+            return;
+        };
+        let receipt = file.receipt.clone();
+        let path = file.path.clone();
+        self.progress = Progress::default();
+        let p = self.progress.clone();
+        self.pending = true;
+        cx.notify();
+        let ticket = p.cancel.clone();
+        let work = cx.background_spawn(async move {
+            let _guard = guard;
+            receipt.verify(&path, &p)
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let validated = work.await;
+            let _ = this.update_in(cx, |v, w, cx| {
+                if v.page != Page::Results
+                    || !v.pending
+                    || !Arc::ptr_eq(&v.progress.cancel, &ticket)
+                {
+                    return;
+                }
+                v.pending = false;
+                cx.notify();
+                if v.progress.check().is_err() {
+                    return;
+                }
+                let file = &v.report[n].files[index];
+                if validated.is_err() || !file.receipt.matches_path(&file.path) {
+                    v.report[n].invalidate(index);
+                } else if compare {
+                    let source = v.report[n].source.clone();
+                    let after = Source {
+                        path: file.path.clone(),
+                        content: Default::default(),
+                        reference: Default::default(),
+                        directory: false,
+                    };
+                    v.comparison = (n, index);
+                    v.show(Page::Compare, cx);
+                    v.images(vec![(source, vec![]), (after, vec![])], cx);
+                } else if let Some(view) = w.root::<ShelfWindow>().flatten() {
+                    view.update(cx, |_, cx| {
+                        ShelfWindow::show_files(vec![file.path.clone()], cx)
+                    })
+                }
+            });
+        })
+        .detach()
+    }
     fn preview(&mut self, cx: &mut Context<Self>) {
         if let Some(sample) = self.plan.sample(self.active) {
             self.images(vec![sample], cx)
@@ -722,6 +794,82 @@ fn video_quick_delivery_picker_and_selected_new_shelf(cx: &mut gpui::TestAppCont
                     && &v.shelf.items[0].path == output)
         );
     });
+}
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn retry_actions_only_target_verified_video_outputs(cx: &mut gpui::TestAppContext) {
+    let Some(rt) = super::tests::rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let source = super::tests::fixture(rt, d.path());
+    let original = fs::read(&source).unwrap();
+    cx.update(|cx| super::super::ui::install(cx, d.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(std::slice::from_ref(&source));
+            open(v, Some(Tool::Mute), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.target = Show::New;
+            p.start(false, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let id = panel.read_with(w, |p, _| p.result_id);
+    form::click(w, "video-compare");
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            assert!(p.page == Page::Compare && p.frames.len() == 2);
+            p.back(w, cx)
+        })
+    });
+    w.run_until_parked();
+    for action in ["video-compare", "video-reveal"] {
+        let output = panel.read_with(w, |p, _| p.report[0].files[0].path.clone());
+        let mut foreign = fs::read(&output).unwrap();
+        foreign[0] ^= 1;
+        fs::write(&output, &foreign).unwrap();
+        form::click(w, action);
+        assert!(w.debug_bounds("video-compare").is_none());
+        assert!(w.debug_bounds("video-reveal").is_none());
+        panel.read_with(w, |p, _| {
+            assert!(p.page == Page::Results && !p.pending);
+            assert!(p.report[0].files.is_empty());
+            assert_eq!(p.report[0].missing, vec![0]);
+        });
+        form::click(w, "flow-retry");
+        w.update(|_, cx| {
+            let p = panel.read(cx);
+            let r = &p.report[0];
+            assert!(r.error.is_none() && r.missing.is_empty());
+            assert_eq!(r.files.len(), 1);
+            let rebuilt = &r.files[0];
+            assert_ne!(rebuilt.path, output);
+            assert_eq!(rebuilt.after.count("audio"), 0);
+            let shelves: Vec<_> = cx
+                .windows()
+                .into_iter()
+                .filter_map(|h| h.downcast::<ShelfWindow>())
+                .filter_map(|h| h.read(cx).ok())
+                .filter(|s| s.history_id == id)
+                .collect();
+            assert_eq!(shelves.len(), 1);
+            let shelf = &shelves[0].shelf;
+            assert_eq!(shelf.selection_count(), 1);
+            assert!(shelf.items.iter().any(|i| i.selected
+                && i.path == rebuilt.path
+                && i.source().checked_metadata().is_ok()));
+        });
+        assert!(
+            w.debug_bounds("video-compare").is_some() && w.debug_bounds("video-reveal").is_some()
+        );
+        assert_eq!(fs::read(output).unwrap(), foreign);
+        assert_eq!(fs::read(&source).unwrap(), original);
+    }
 }
 #[cfg(test)]
 #[gpui::test]

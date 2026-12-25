@@ -308,13 +308,21 @@ impl Panel {
                 .truncate(),
             );
             if let Some(e) = &r.error {
-                item = item.child(hint(message(e)))
+                let stages = r
+                    .missing
+                    .iter()
+                    .map(|n| (n + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                item = item.child(hint(if stages.is_empty() {
+                    message(e)
+                } else {
+                    format!("{} {} · {}", tr("video-stage"), stages, message(e))
+                }));
             }
             for (index, file) in r.files.iter().enumerate() {
                 key += 1;
-                let source = r.source.clone();
-                let path = file.path.clone();
-                let reveal = path.clone();
+                let path = &file.path;
                 item = item
                     .child(divider())
                     .child(
@@ -333,34 +341,18 @@ impl Panel {
                     .child(
                         row()
                             .child(secondary(("compare", key), "video-compare").on_click(
-                                cx.listener(move |v, _, _, cx| {
-                                    v.comparison = (n, index);
-                                    v.show(Page::Compare, cx);
-                                    let after = Source {
-                                        content: Default::default(),
-                                        path: path.clone(),
-                                        reference: Default::default(),
-                                        directory: false,
-                                    };
-                                    v.images(vec![(source.clone(), vec![]), (after, vec![])], cx)
-                                }),
+                                cx.listener(move |v, _, w, cx| v.use_result(n, index, true, w, cx)),
                             ))
                             .child(
                                 secondary(("show", key), "video-reveal").on_click(cx.listener(
-                                    move |_, _, w, cx| {
-                                        if let Some(view) = w.root::<ShelfWindow>().flatten() {
-                                            view.update(cx, |_, cx| {
-                                                ShelfWindow::show_files(vec![reveal.clone()], cx)
-                                            })
-                                        }
-                                    },
+                                    move |v, _, w, cx| v.use_result(n, index, false, w, cx),
                                 )),
                             ),
                     );
             }
             body = body.child(item)
         }
-        body
+        body.when(self.pending, |b| b.child(form::loading("flow-working")))
     }
     fn compare(&self) -> Div {
         let (n, i) = self.comparison;
