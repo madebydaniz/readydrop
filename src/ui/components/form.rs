@@ -267,6 +267,21 @@ pub(crate) fn click(w: &mut gpui::VisualTestContext, key: &'static str) {
     w.run_until_parked();
 }
 
+#[cfg(all(test, debug_assertions))]
+pub(crate) fn activate_key(w: &mut gpui::VisualTestContext, key: &'static str) {
+    w.run_until_parked();
+    w.update(|win, cx| win.simulate_next_frame(cx));
+    w.simulate_keystrokes(key);
+    w.update(|win, cx| {
+        let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+        win.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    });
+    w.run_until_parked();
+}
+
 pub(crate) fn inline(focus: &FocusHandle, dark: bool) -> Div {
     surface(shell(focus, dark), dark)
 }

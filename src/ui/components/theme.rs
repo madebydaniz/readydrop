@@ -62,7 +62,8 @@ pub(crate) struct Palette {
     pub scrim: u32,
 }
 
-pub(crate) const PRIMARY: u32 = 0x087aff;
+pub(crate) const PRIMARY: u32 = 0x0071ec;
+pub(super) const PRIMARY_HOVER: u32 = 0x006be2;
 pub(crate) const ON_PRIMARY: u32 = 0xffffff;
 // A neutral overlay adapts to both GPUI and native translucent form surfaces.
 pub(crate) const CARD: u32 = 0x88889013;
@@ -171,6 +172,14 @@ mod tests {
             }
         };
         0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    }
+
+    #[test]
+    fn primary_button_text_contrast() {
+        for background in [PRIMARY, PRIMARY_HOVER] {
+            let ratio = (luminance(rgb(ON_PRIMARY)) + 0.05) / (luminance(rgb(background)) + 0.05);
+            assert!(ratio >= 4.5, "primary contrast {background:06x} {ratio:.4}");
+        }
     }
 
     #[test]

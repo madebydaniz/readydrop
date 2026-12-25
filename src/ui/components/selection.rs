@@ -90,17 +90,7 @@ fn bulk_actions_can_be_focused_and_activated(cx: &mut gpui::TestAppContext) {
     w.run_until_parked();
     for (key, expected) in [("enter", 100), ("space", 0)] {
         w.update(|win, cx| win.focus_next(cx));
-        w.run_until_parked();
-        w.update(|win, cx| win.simulate_next_frame(cx));
-        w.simulate_keystrokes(key);
-        w.update(|win, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-            win.dispatch_event(
-                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                cx,
-            );
-        });
-        w.run_until_parked();
+        form::activate_key(w, key);
         assert_eq!(view.read_with(w, |v, _| v.0), expected);
     }
 }

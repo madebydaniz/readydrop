@@ -8,10 +8,13 @@ use gpui::{Context, Div, MouseButton, Stateful, Window, prelude::*, px, rgb, rgb
 pub(super) const REGULAR_HEIGHT: f32 = 25.;
 
 pub(super) fn control(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
-    target(id)
+    focusable(target(id)).on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+}
+
+fn focusable(element: Stateful<Div>) -> Stateful<Div> {
+    element
         .role(gpui::Role::Button)
         .tab_index(0)
-        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
         .focus_visible(|s| s.border_1().border_color(rgb(theme::FOCUS)))
 }
 
@@ -32,6 +35,10 @@ enum Face {
 }
 
 impl Control {
+    pub(crate) fn action(element: Stateful<Div>) -> Self {
+        Self::plain(focusable(element))
+    }
+
     pub(super) fn link(element: Stateful<Div>) -> Self {
         Self(element, Face::Link)
     }
@@ -150,7 +157,7 @@ pub(crate) fn details_button(key: &'static str) -> Control {
 }
 
 pub(crate) fn icon_button(label: &'static str, path: &'static str) -> Control {
-    let element = target(label)
+    let element = control(label)
         .debug_selector(move || label.to_owned())
         .aria_label(tr(label))
         .size(px(32.))
@@ -252,7 +259,7 @@ impl RenderOnce for Button {
                 let (base, hover) = if style == ButtonStyle::Destructive {
                     (0xd73530, 0xb72d28)
                 } else {
-                    (theme::PRIMARY, 0x006be2)
+                    (theme::PRIMARY, theme::PRIMARY_HOVER)
                 };
                 self.element
                     .bg(rgb(base))

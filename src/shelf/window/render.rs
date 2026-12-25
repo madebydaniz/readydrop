@@ -1,7 +1,7 @@
 use super::*;
 use crate::content::Kind;
 use crate::platform::shelf::{Edge, Placement};
-use crate::ui::components::button::icon_button as control;
+use crate::ui::components::button::{Control, icon_button as control};
 use crate::ui::components::edge_handle::{self, Direction};
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
@@ -443,24 +443,26 @@ impl ShelfWindow {
             panel
                 .child(stack(item, items.len(), Batch::for_drag(&self.shelf)))
                 .child(
-                    pill.aria_label(tr("review"))
-                        .bg(rgba(colors.control))
-                        .gap(px(2.))
-                        .text_size(px(12.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_ellipsis_middle()
-                                .child(self.title.clone()),
-                        )
-                        .when(i18n::rtl(), |row| row.flex_row_reverse())
-                        .child(icon(
-                            if i18n::rtl() { LEFT } else { RIGHT },
-                            12.,
-                            colors.secondary,
-                        ))
-                        .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
+                    Control::action(
+                        pill.aria_label(tr("review"))
+                            .bg(rgba(colors.control))
+                            .gap(px(2.))
+                            .text_size(px(12.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_ellipsis_middle()
+                                    .child(self.title.clone()),
+                            )
+                            .when(i18n::rtl(), |row| row.flex_row_reverse())
+                            .child(icon(
+                                if i18n::rtl() { LEFT } else { RIGHT },
+                                12.,
+                                colors.secondary,
+                            )),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx))),
                 )
         } else {
             #[cfg(not(target_os = "macos"))]
@@ -490,7 +492,7 @@ impl ShelfWindow {
         item: &Item,
         batch: &Batch,
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Control {
         let dragging = self
             .outgoing
             .as_ref()
@@ -498,7 +500,10 @@ impl ShelfWindow {
         let side = if self.grid { 54. } else { 34. };
         let missing = item.availability == shelf::Availability::Unavailable;
         let row = target(("item", index))
+            .track_focus(&self.item_focus[index])
+            .flex_none()
             .debug_selector(move || format!("shelf-item-{index}"))
+            .aria_label(item.label())
             .aria_selected(item.selected)
             .when(missing, |row| {
                 row.opacity(0.52)
@@ -599,17 +604,17 @@ impl ShelfWindow {
                 cx.notify();
             }));
         if !item.available() {
-            return row.cursor_pointer();
+            return Control::action(row.cursor_pointer());
         }
         let paths = if item.selected {
             batch.clone()
         } else {
             Batch::new(vec![item.source()])
         };
-        draggable(row, paths)
+        Control::action(draggable(row, paths))
     }
 
-    fn expanded(&self, colors: Palette, cx: &Context<Self>) -> Div {
+    fn expanded(&mut self, colors: Palette, cx: &Context<Self>) -> Div {
         let selected = self.shelf.selection_count();
         let eligible = self.shelf.items.iter().filter(|i| i.available());
         let total = eligible.clone().count();
@@ -618,6 +623,8 @@ impl ShelfWindow {
             .with_hidden(selected > 0)
             .controls("bulk-shelf", cx, |v, all, _| v.shelf.set_selection(all));
         let count = self.shelf.items.len();
+        self.item_focus
+            .resize_with(count, || cx.focus_handle().tab_stop(true));
         let batch = Batch::for_drag(&self.shelf);
         let available = batch.len();
         let modes = div()
@@ -632,30 +639,33 @@ impl ShelfWindow {
                 ]
                 .map(|(grid, label, path)| {
                     let active = self.grid == grid;
-                    target(label)
-                        .aria_label(tr(label))
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(32.))
-                        .h(px(26.))
-                        .rounded_full()
-                        .when(active, |s| s.bg(rgb(colors.segment)).shadow_sm())
-                        .when(!active, |s| s.hover(|s| s.bg(rgba(colors.hover))))
-                        .child(icon(
-                            path,
-                            15.,
-                            if active {
-                                colors.text
-                            } else {
-                                colors.secondary
-                            },
-                        ))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.grid = grid;
-                            cx.notify();
-                        }))
+                    Control::action(
+                        target(label)
+                            .aria_label(tr(label))
+                            .aria_selected(active)
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(32.))
+                            .h(px(26.))
+                            .rounded_full()
+                            .when(active, |s| s.bg(rgb(colors.segment)).shadow_sm())
+                            .when(!active, |s| s.hover(|s| s.bg(rgba(colors.hover))))
+                            .child(icon(
+                                path,
+                                15.,
+                                if active {
+                                    colors.text
+                                } else {
+                                    colors.secondary
+                                },
+                            )),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.grid = grid;
+                        cx.notify();
+                    }))
                 }),
             );
         let mut subtitle = Vec::new();
@@ -713,21 +723,20 @@ impl ShelfWindow {
             .child(modes);
         let entries = div()
             .id(if self.grid { "grid" } else { "list" })
+            .debug_selector(|| "shelf-entries".to_owned())
             .flex_1()
             .min_h_0()
+            .flex()
+            .when(self.grid, |s| s.flex_wrap())
+            .when(!self.grid, |s| s.flex_col())
             .overflow_y_scroll()
-            .child(
-                div()
-                    .flex()
-                    .when(self.grid, |s| s.flex_wrap())
-                    .when(!self.grid, |s| s.flex_col())
-                    .children(
-                        self.shelf
-                            .items
-                            .iter()
-                            .enumerate()
-                            .map(|(index, item)| self.entry(colors, index, item, &batch, cx)),
-                    ),
+            .track_scroll(&self.item_scroll)
+            .children(
+                self.shelf
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| self.entry(colors, index, item, &batch, cx)),
             );
         let export_text = if available == 0 {
             colors.disabled
@@ -769,28 +778,30 @@ impl ShelfWindow {
             .border_t_1()
             .border_color(rgba(colors.border))
             .child(
-                target("remove")
-                    .cursor_pointer()
-                    .text_color(rgb(colors.secondary))
-                    .hover(|s| s.text_color(rgb(colors.danger)))
-                    .child(tr(if selected == 0 {
-                        "clear"
+                Control::action(
+                    target("remove")
+                        .cursor_pointer()
+                        .text_color(rgb(colors.secondary))
+                        .hover(|s| s.text_color(rgb(colors.danger)))
+                        .child(tr(if selected == 0 {
+                            "clear"
+                        } else {
+                            "remove-selected"
+                        })),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if selected == 0 {
+                        this.shelf.items.clear();
                     } else {
-                        "remove-selected"
-                    }))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if selected == 0 {
-                            this.shelf.items.clear();
-                        } else {
-                            this.shelf.remove_selection();
-                        }
-                        this.refresh_title(window, cx);
-                        if this.shelf.items.is_empty() {
-                            this.toggle(window, cx);
-                        } else {
-                            cx.notify();
-                        }
-                    })),
+                        this.shelf.remove_selection();
+                    }
+                    this.refresh_title(window, cx);
+                    if this.shelf.items.is_empty() {
+                        this.toggle(window, cx);
+                    } else {
+                        cx.notify();
+                    }
+                })),
             )
             .child(draggable(export, batch));
         div()
@@ -1015,7 +1026,18 @@ impl Render for ShelfWindow {
                     return;
                 }
                 let key = &event.keystroke;
-                if key.key == "escape" {
+                if key.key == "tab"
+                    && key.modifiers.number_of_modifiers() == u8::from(key.modifiers.shift)
+                {
+                    crate::ui::components::form::tab(key.modifiers.shift, window, cx);
+                    if let Some(index) = this
+                        .item_focus
+                        .iter()
+                        .position(|item| item.is_focused(window))
+                    {
+                        this.item_scroll.scroll_to_item(index);
+                    }
+                } else if key.key == "escape" {
                     #[cfg(target_os = "macos")]
                     if this.consumed_by_menu() {
                         cx.stop_propagation();

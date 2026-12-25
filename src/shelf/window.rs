@@ -22,7 +22,7 @@ use crate::{
 pub(crate) use actions::ShelfAction;
 use gpui::{
     AnimationExt, Bounds, Context, Div, ExternalPaths, FocusHandle, FontWeight, MouseButton,
-    Pixels, Size, Stateful, Window, div, prelude::*, px, rgb, rgba, size,
+    Pixels, Size, Window, div, prelude::*, px, rgb, rgba, size,
 };
 use std::{path::PathBuf, time::Duration};
 
@@ -85,6 +85,8 @@ pub(crate) struct ShelfWindow {
     pub(crate) transfer_dialog: Option<transfer::Dialog>,
     grip: gpui::Entity<Grip>,
     pub(crate) focus: FocusHandle,
+    item_focus: Vec<FocusHandle>,
+    item_scroll: gpui::ScrollHandle,
     pub(crate) dock: crate::platform::shelf::Dock,
     motion: Option<crate::platform::shelf::Motion>,
     requested: Size<Pixels>,
@@ -153,6 +155,8 @@ impl ShelfWindow {
             transfer_dialog: None,
             grip: cx.new(|cx| Grip::new(window, cx)),
             focus,
+            item_focus: Vec::new(),
+            item_scroll: gpui::ScrollHandle::new(),
             motion: crate::platform::shelf::Motion::new(
                 window,
                 cx,
@@ -369,6 +373,7 @@ impl ShelfWindow {
         self.expanded = !self.expanded;
         self.shelf.set_selection(false);
         self.shelf.cleared = false;
+        window.focus(&self.focus, cx);
         self.resize_panel(panel_size(self.expanded), window, cx);
     }
 
@@ -464,5 +469,106 @@ impl ShelfWindow {
         }
         self.editor = Some(cx.new(|cx| settings::ShelfForm::open(displayed, window, cx)));
         cx.notify();
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn shelf_keyboard_opens_selects_cancels_and_restores_focus(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["A.txt", "B.txt"].map(|name| dir.path().join(name));
+    for path in &paths {
+        std::fs::write(path, "QA").unwrap();
+    }
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update(w, |v, cx| {
+        v.shelf.add(&paths);
+        v.shelf.apply_scan(v.shelf.scan()());
+        cx.notify();
+    });
+    w.run_until_parked();
+    w.simulate_keystrokes("tab");
+    w.update(|win, cx| {
+        assert!(
+            !owner.read(cx).focus.is_focused(win),
+            "Tab stayed on the Shelf root"
+        )
+    });
+    use crate::ui::components::form::activate_key;
+    w.simulate_keystrokes("tab shift-tab tab tab");
+    activate_key(w, "enter");
+    w.run_until_parked();
+    owner.read_with(w, |v, _| {
+        assert!(v.expanded, "keyboard did not open Review")
+    });
+    w.simulate_keystrokes("tab tab tab tab tab tab tab tab");
+    activate_key(w, "space");
+    w.run_until_parked();
+    owner.read_with(w, |v, _| {
+        assert_eq!(v.shelf.selection_count(), 1);
+        assert!(v.shelf.items[0].selected);
+    });
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    w.update(|win, cx| {
+        assert!(!owner.read(cx).expanded);
+        assert!(
+            owner.read(cx).focus.is_focused(win),
+            "focus lost on collapse"
+        );
+    });
+    w.simulate_keystrokes("tab");
+    activate_key(w, "enter");
+    cx.run_until_parked();
+    cx.update(|cx| assert!(cx.windows().is_empty(), "keyboard did not close Shelf"));
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn shelf_keyboard_keeps_focused_items_visible(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = (0..6)
+        .map(|i| dir.path().join(i.to_string()))
+        .collect::<Vec<_>>();
+    for path in &paths {
+        std::fs::write(path, "QA").unwrap();
+    }
+    for grid in [false, true] {
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        w.update(|window, cx| {
+            owner.update(cx, |v, cx| {
+                v.shelf.add(&paths);
+                v.shelf.apply_scan(v.shelf.scan()());
+                v.grid = grid;
+                v.toggle(window, cx);
+            })
+        });
+        w.simulate_resize(size(px(400.), px(264.)));
+        w.run_until_parked();
+        for (index, selector, keys) in [
+            (
+                5,
+                "shelf-item-5",
+                "tab tab tab tab tab tab tab tab tab tab tab tab tab",
+            ),
+            (
+                0,
+                "shelf-item-0",
+                "shift-tab shift-tab shift-tab shift-tab shift-tab",
+            ),
+        ] {
+            w.simulate_keystrokes(keys);
+            crate::ui::components::form::activate_key(w, "space");
+            owner.read_with(w, |v, _| {
+                assert!(v.shelf.items[index].selected, "grid={grid} index={index}")
+            });
+            let viewport = w.debug_bounds("shelf-entries").unwrap();
+            let item = w.debug_bounds(selector).unwrap();
+            assert!(
+                item.top() >= viewport.top() && item.bottom() <= viewport.bottom(),
+                "grid={grid} index={index} item={item:?} viewport={viewport:?}"
+            );
+        }
+        w.update(|win, _| win.remove_window());
     }
 }
