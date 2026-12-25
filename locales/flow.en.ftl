@@ -353,7 +353,7 @@ bulk-count = { $count } of { $total }
 
 red-title = Smart Redaction
 red-settings = Privacy & Redaction
-red-local = Scanned on this device
+red-local = On-device scanning
 red-output-details = Output details
 red-pdf-summary = Image-only PDF · No text search
 red-sheet-format = Copies lose formatting

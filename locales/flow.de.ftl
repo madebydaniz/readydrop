@@ -353,7 +353,7 @@ bulk-count = { $count } von { $total }
 
 red-title = Intelligente Schwärzung
 red-settings = Datenschutz & Schwärzung
-red-local = Lokaler Scan
+red-local = Scan auf dem Gerät
 red-output-details = Ausgabedetails
 red-pdf-summary = Bild-PDF ohne Textsuche
 red-sheet-format = Kopie ohne Formatierung

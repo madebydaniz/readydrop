@@ -353,7 +353,7 @@ bulk-count = { $count } از { $total }
 
 red-title = پوشاندن هوشمند
 red-settings = حریم خصوصی و پوشاندن
-red-local = اسکن روی همین دستگاه
+red-local = اسکن روی دستگاه
 red-output-details = جزئیات خروجی
 red-pdf-summary = خروجی PDF تصویری و بدون جست‌وجو است
 red-sheet-format = کپی بدون قالب‌بندی
