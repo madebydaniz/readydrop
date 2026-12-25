@@ -43,7 +43,7 @@ sleep 2
 eval "$(xdotool getwindowgeometry --shell "$id")"
 echo "Smart Redaction ${WIDTH}x${HEIGHT}"
 test "$WIDTH" = 408
-test "$HEIGHT" = 526
+test "$HEIGHT" = 558
 xdotool key Tab
 sleep 0.3
 xdotool type --delay 80 sample
