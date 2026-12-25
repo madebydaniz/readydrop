@@ -30,7 +30,7 @@ impl Sort {
 
 pub fn file_size(bytes: u64) -> String {
     if bytes < 1000 {
-        return format!("{bytes} B");
+        return format!("{} KB", bytes as f64 / 1000.);
     }
     let mut value = bytes as f64;
     for unit in ["KB", "MB", "GB", "TB", "PB", "EB"] {
@@ -43,7 +43,11 @@ pub fn file_size(bytes: u64) -> String {
             };
         }
     }
-    format!("{bytes} B")
+    format!("{value:.0} EB")
+}
+
+pub fn file_size_change(before: u64, after: u64) -> String {
+    format!("{} → {}", file_size(before), file_size(after))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -547,6 +551,20 @@ mod tests {
         assert_eq!(file_size(481_123), "481 KB");
         add(&mut shelf, &[dir.path().to_owned()]);
         assert_eq!(shelf.total_size(), None);
+    }
+
+    #[test]
+    fn human_readable_file_sizes_use_decimal_units() {
+        assert_eq!(file_size(0), "0 KB");
+        assert_eq!(file_size(1), "0.001 KB");
+        assert_eq!(file_size(118), "0.118 KB");
+        assert_eq!(file_size(22_856), "23 KB");
+        assert_eq!(file_size(43_509), "44 KB");
+        assert_eq!(file_size(999_999), "1.0 MB");
+        assert_eq!(file_size(2_500_000), "2.5 MB");
+        assert_eq!(file_size(3_200_000_000), "3.2 GB");
+        assert_eq!(file_size(u64::MAX), "18 EB");
+        assert_eq!(file_size_change(1_500_000, 850_000), "1.5 MB → 850 KB");
     }
 
     #[test]

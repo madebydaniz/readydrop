@@ -1,5 +1,6 @@
 use super::controls::{detail, error, heading, muted};
 use super::*;
+use crate::shelf::{file_size, file_size_change};
 use gpui::Stateful;
 
 fn stack() -> Div {
@@ -423,7 +424,7 @@ impl Panel {
                             .to_string_lossy()
                             .into_owned())),
                     )
-                    .child(small(ltr(format!("{} B  →  {} B", f.before, f.after))))
+                    .child(small(ltr(file_size_change(f.before, f.after))))
                     .when(same, |b| b.child(small(tr("flow-no-win")))),
             )
         }
@@ -463,7 +464,7 @@ fn compression_result(name: String, before: u64, attempted: u64, after: u64) -> 
         result = result.child(
             row()
                 .child(label(tr(key)))
-                .child(small(ltr(format!("{bytes} B")))),
+                .child(small(ltr(file_size(bytes)))),
         );
     }
     result.when(after == before, |r| r.child(form::hint(tr("flow-no-win"))))

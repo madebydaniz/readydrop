@@ -204,8 +204,8 @@ fn render(
         .make(dir)?;
         if !p.sample && steps[end].tool == Tool::Compress && result.info.bytes >= info.bytes {
             return Err(format!(
-                "video-no-win|{} B → {} B",
-                info.bytes, result.info.bytes
+                "video-no-win|{}",
+                crate::shelf::file_size_change(info.bytes, result.info.bytes)
             ));
         }
         notes.push(format!(

@@ -1,13 +1,14 @@
 use super::*;
+use crate::shelf::{file_size, file_size_change};
 fn describe(i: &Info) -> String {
     let (w, h) = i.dims();
     let v = i.video();
     format!(
-        "{w}×{h} · {} · {} · {:.2} s · {} B\n{} · ↝ {} · {} / {}",
+        "{w}×{h} · {} · {} · {:.2} s · {}\n{} · ↝ {} · {} / {}",
         v.codec_name,
         i.container.ext(),
         i.seconds,
-        i.bytes,
+        file_size(i.bytes),
         v.avg_frame_rate,
         format_args!("{} ♫ · {} CC", i.count("audio"), i.count("subtitle")),
         v.color_primaries,
@@ -334,10 +335,7 @@ impl Panel {
                         )
                         .truncate(),
                     )
-                    .child(hint(format!(
-                        "{} B → {} B",
-                        file.before.bytes, file.after.bytes
-                    )))
+                    .child(hint(file_size_change(file.before.bytes, file.after.bytes)))
                     .child(
                         row()
                             .child(secondary(("compare", key), "video-compare").on_click(
