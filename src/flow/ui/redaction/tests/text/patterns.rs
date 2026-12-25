@@ -287,6 +287,10 @@ fn redaction_xlsx_regex_review_and_delivery(cx: &mut gpui::TestAppContext) {
     enter(w, "red-sheet-add", "CASE-1001");
     form::click(w, "red-find");
     assert_counts(w, &panel, 2, 2);
+    enter(w, "red-sheet-add", "CASE-1001");
+    form::click(w, "red-find");
+    assert_counts(w, &panel, 2, 0);
+    assert!(w.debug_bounds("red-sheet-format").is_some());
     form::click(w, "red-regex");
     enter(w, "red-regex-pattern", r"^CASE-(\d{4})$");
     form::click(w, "red-find");

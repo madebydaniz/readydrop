@@ -771,17 +771,21 @@ impl Panel {
         if unchanged && self.note.is_none() {
             info = info.child(label(tr("red-unchanged")).truncate())
         }
-        if doc.is_some() && f.error.or(self.note).is_none() && (f.pdf || self.is_book()) {
+        if doc.is_some() && f.error.is_none() && (f.pdf || self.is_book()) {
             let key = if f.pdf {
                 "red-pdf-summary"
             } else {
                 "red-sheet-format"
             };
-            info = info.when(!unchanged, |r| r.child(div().flex_1())).child(
-                small(tr(key))
-                    .debug_selector(move || key.into())
-                    .flex_none(),
-            );
+            info = info
+                .when(!unchanged && self.note.is_none(), |r| {
+                    r.child(div().flex_1())
+                })
+                .child(
+                    small(tr(key))
+                        .debug_selector(move || key.into())
+                        .flex_none(),
+                );
         }
         if !compact || !self.compact_list {
             let pane = card()

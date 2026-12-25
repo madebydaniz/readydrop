@@ -753,6 +753,14 @@ fn redaction_pdf_background_page_keeps_active_view_and_decisions(cx: &mut gpui::
         assert_eq!((doc.hits.len(), doc.selected()), (4, 3));
         assert!(v.query.is_empty() && v.note.is_none());
     });
+    form::click(w, "red-list-button");
+    form::click(w, "red-add-page");
+    w.simulate_input("absent phrase");
+    form::click(w, "red-find");
+    panel.read_with(w, |v, _| assert_eq!(v.note, Some("red-not-found")));
+    let warning = w.debug_bounds("red-pdf-summary").unwrap();
+    assert!(warning.left() >= px(0.) && warning.right() <= px(490.));
+    form::click(w, "red-preview");
     assert_eq!(w.debug_bounds("red-batch").unwrap(), footer);
     assert_eq!(w.debug_bounds("red-preview-area").unwrap(), area);
 }
