@@ -22,6 +22,30 @@ def output(*args):
     return subprocess.check_output(args, text=True, encoding='utf-8', errors='replace').strip()
 
 
+def crate_files(package, supplement, hashes):
+    folder = Path(package['manifest_path']).parent
+    files = {}
+    for path in sorted(folder.iterdir()):
+        if path.name.upper().startswith(('LICENSE', 'LICENCE', 'COPYING', 'NOTICE')) or (
+                path.name == package['license_file']):
+            if not path.is_symlink() and path.is_file():
+                data = path.read_bytes()
+                # Some registry archives store the literal workspace symlink target.
+                if data.strip() and not data.strip().startswith(b'../'):
+                    files[path.name] = data
+    if supplement:
+        info = json.loads((folder / '.cargo_vcs_info.json').read_text(encoding='utf-8'))
+        if not supplement['source'].endswith('/' + info['git']['sha1'] + '/'):
+            raise ValueError(f"License revision mismatch for {package['name']}")
+        for remote, local in supplement['files'].items():
+            path = HERE / 'licenses' / local
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() != hashes[local]:
+                raise ValueError(f'License checksum mismatch for {local}')
+            files[Path(remote).name] = data
+    return files
+
+
 def rust_notices(root):
     host = output('rustc', '-vV').split('host: ')[1].splitlines()[0]
     graph = json.loads(output('cargo', 'metadata', '--locked', '--format-version', '1',
@@ -35,18 +59,24 @@ def rust_notices(root):
             if dep['pkg'] not in used and any(k['kind'] is None for k in dep['dep_kinds']):
                 used.add(dep['pkg'])
                 work.append(dep['pkg'])
+    index = json.loads((HERE / 'licenses' / 'index.json').read_text(encoding='utf-8'))
+    sources = {crate: row for row in index['sources'] for crate in row['crates']}
     lines = []
     with zipfile.ZipFile(root / 'crate-licenses.zip', 'w', zipfile.ZIP_DEFLATED) as z:
         for key in sorted(used):
             package = packages[key]
             name = package['name'] + '-' + package['version']
-            folder = Path(package['manifest_path']).parent
+            supplement = sources.get(name)
+            files = crate_files(package, supplement, index['sha256'])
+            detail = ''
+            if not files:
+                detail = '   [license text unavailable]'
+            elif supplement and supplement.get('notice_only'):
+                detail = '   [upstream notice only, license text unavailable]'
             lines.append(f"{name}   {package['license'] or package['license_file']}   "
-                         f"https://crates.io/crates/{package['name']}/{package['version']}")
-            for path in folder.iterdir():
-                if path.is_file() and (path.name.upper().startswith(('LICENSE', 'COPYING', 'NOTICE'))
-                                       or path.name == package['license_file']):
-                    z.writestr(name + '/' + path.name, path.read_bytes())
+                         f"https://crates.io/crates/{package['name']}/{package['version']}{detail}")
+            for filename, data in files.items():
+                z.writestr(name + '/' + filename, data)
     return sorted(lines)
 
 
