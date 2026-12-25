@@ -30,7 +30,7 @@ fn compress_preserves_exact_input_until_strictly_smaller() {
         ("low.jpg", low, false),
         ("large.jpg", jpeg(100), true),
         ("equal.webp", webp, false),
-        ("tagged.webp", tagged, true),
+        ("tagged.webp", tagged, false),
         ("best.png", normal, false),
         ("fast.png", png(720, 340, 20), true),
     ] {
@@ -112,8 +112,9 @@ fn equal_length_different_jpeg_is_never_replaced() {
     JpegEncoder::new_with_quality(&mut src, Options::default().quality)
         .write_image(&[128; 16 * 16 * 3], 16, 16, image::ExtendedColorType::Rgb8)
         .unwrap();
-    assert_eq!(&src[6..11], b"JFIF\0");
-    src[13] = 2; // JFIF horizontal density
+    // Alter an unused AC quantizer in a flat image, leaving its metadata intact.
+    let table = src.windows(2).position(|v| v == [255, 219]).unwrap();
+    src[table + 6] += 1;
     let candidate = pixels::process(&src, Compress, Options::default()).unwrap();
     assert_ne!(candidate, src);
     assert_eq!(candidate.len(), src.len());

@@ -90,8 +90,9 @@ pub(in crate::flow) fn sample() -> Vec<u8> {
     output.extend(&jpeg[2..]);
     output
 }
-fn has(data: &[u8], name: &str) -> bool {
-    data.windows(name.len()).any(|w| w == name.as_bytes())
+fn has(data: &[u8], name: impl AsRef<[u8]>) -> bool {
+    let name = name.as_ref();
+    data.windows(name.len()).any(|w| w == name)
 }
 fn tags(data: &[u8]) -> exif::Exif {
     exif::Reader::new()
@@ -111,6 +112,58 @@ pub(in crate::flow) fn assert_all_categories_removed(clean: &[u8]) {
     assert!(fields.get_field(Tag::Orientation, In::PRIMARY).is_some());
     assert!(has(clean, "ICC_PROFILE") && has(clean, "a:Rating"));
 }
+#[test]
+fn compression_keeps_metadata_and_the_stored_pixel_orientation() {
+    let data: Vec<u8> = (0u32..144 * 96 * 3)
+        .map(|x| x.wrapping_mul(2654435761).rotate_left(11) as u8)
+        .collect();
+    let raw = exif_block();
+    let mut jpg = vec![];
+    let mut enc = JpegEncoder::new_with_quality(&mut jpg, 100);
+    enc.set_exif_metadata(raw.clone()).unwrap();
+    enc.set_icc_profile(b"test profile    RGB ".to_vec())
+        .unwrap();
+    enc.write_image(&data, 144, 96, ExtendedColorType::Rgb8)
+        .unwrap();
+    let xmp = segment(225, b"http://ns.adobe.com/xap/1.0/\0<x>Creator</x>");
+    let comment = segment(254, b"Image comment");
+    let iptc = segment(237, b"Photoshop 3.0\0");
+    jpg.splice(20..20, [&xmp[..], &comment, &iptc].concat());
+    let mut png = vec![];
+    let mut enc = PngEncoder::new(&mut png);
+    enc.set_exif_metadata(raw.clone()).unwrap();
+    enc.write_image(&[88; 144 * 96 * 3], 144, 96, ExtendedColorType::Rgb8)
+        .unwrap();
+    let text = b"tEXtDescription\0Image comment";
+    let mut chunk = ((text.len() - 4) as u32).to_be_bytes().to_vec();
+    chunk.extend(text);
+    chunk.extend(crc32fast::hash(text).to_be_bytes());
+    png.splice(33..33, chunk);
+    let mut webp = vec![];
+    picture(WebPEncoder::new_lossless(&mut webp));
+    for (name, image) in [
+        ("tagged.jpg", jpg),
+        ("tagged.png", png),
+        ("tagged.webp", webp),
+    ] {
+        let candidate = pixels::process(&image, Compress, Options::default()).unwrap();
+        assert!(has(&candidate, &raw), "{name} lost EXIF");
+        assert_eq!(inspect(&candidate).unwrap(), inspect(&image).unwrap());
+        assert_eq!(
+            pixels::decode(&candidate).unwrap().profile,
+            pixels::decode(&image).unwrap().profile
+        );
+        for field in [&xmp[..], &comment, &iptc, &text[..]] {
+            assert_eq!(has(&image, field), has(&candidate, field));
+        }
+        if name == "tagged.webp" {
+            assert_eq!(pixels::smaller(image.clone(), candidate), image);
+        } else {
+            assert!(candidate.len() < image.len(), "{name}");
+        }
+    }
+}
+
 #[test]
 fn gps_timestamps_belong_to_time_and_location_but_coordinates_only_to_location() {
     let source = sample();

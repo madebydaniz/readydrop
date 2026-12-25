@@ -32,6 +32,12 @@ fn checked(w: u32, h: u32) -> Result<(u32, u32)> {
     }
 }
 pub(super) fn decode(data: &[u8]) -> Result<Picture> {
+    let (mut picture, orientation) = decode_stored(data)?;
+    picture.pixels.apply_orientation(orientation);
+    Ok(picture)
+}
+
+fn decode_stored(data: &[u8]) -> Result<(Picture, image::metadata::Orientation)> {
     let input = Cursor::new(data);
     match Format::sniff(data).ok_or(UNSUPPORTED)? {
         Format::Jpeg => load(JpegDecoder::new(input).map_err(|_| INVALID)?, Format::Jpeg),
@@ -51,7 +57,10 @@ pub(super) fn decode(data: &[u8]) -> Result<Picture> {
         }
     }
 }
-fn load(mut decoder: impl ImageDecoder, format: Format) -> Result<Picture> {
+fn load(
+    mut decoder: impl ImageDecoder,
+    format: Format,
+) -> Result<(Picture, image::metadata::Orientation)> {
     decoder.set_limits(limits()).map_err(|_| LIMIT)?;
     let (w, h) = decoder.dimensions();
     checked(w, h)?;
@@ -68,14 +77,16 @@ fn load(mut decoder: impl ImageDecoder, format: Format) -> Result<Picture> {
     {
         return Err("flow-color");
     }
-    let mut pixels = DynamicImage::from_decoder(decoder).map_err(|_| INVALID)?;
-    pixels.apply_orientation(orientation);
-    Ok(Picture {
-        pixels,
-        format,
-        exif,
-        profile,
-    })
+    let pixels = DynamicImage::from_decoder(decoder).map_err(|_| INVALID)?;
+    Ok((
+        Picture {
+            pixels,
+            format,
+            exif,
+            profile,
+        },
+        orientation,
+    ))
 }
 pub(super) fn dimensions(w: u32, h: u32, o: Options) -> Result<(u32, u32)> {
     if !(1..=16384).contains(&o.limit) {
@@ -193,7 +204,15 @@ pub(super) fn process(data: &[u8], op: Tool, o: Options) -> Result<Vec<u8>> {
     if op == Strip {
         return metadata::strip(data, o.metadata);
     }
-    let mut p = decode(data)?;
+    // Compress retains the original metadata, including orientation and ICC.
+    // Encode the stored pixels so readers apply that orientation exactly once.
+    let mut p = if op == Compress {
+        let (mut picture, _) = decode_stored(data)?;
+        picture.profile = None;
+        picture
+    } else {
+        decode(data)?
+    };
     let mut exif = None;
     if op == Resize {
         let (w, h) = dimensions(p.pixels.width(), p.pixels.height(), o)?;
@@ -236,6 +255,9 @@ pub(super) fn process(data: &[u8], op: Tool, o: Options) -> Result<Vec<u8>> {
             exif,
             &p.pixels,
         )?,
+    }
+    if op == Compress {
+        return metadata::preserve(data, p.format, out);
     }
     Ok(out)
 }

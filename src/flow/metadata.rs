@@ -1,6 +1,7 @@
 use super::*;
 use std::io::Cursor;
 mod containers;
+pub(super) use containers::preserve;
 mod fields;
 #[cfg(test)]
 pub(super) mod tests;
