@@ -76,14 +76,23 @@ def crate_files(package, supplement, hashes):
         if not metadata:
             raise ValueError(f"Missing or unsafe revision metadata for {package['name']}")
         info = json.loads(metadata.read_text(encoding='utf-8'))
-        if not supplement['source'].endswith('/' + info['git']['sha1'] + '/'):
+        # A later license correction can have a different commit than the crate.
+        revision = supplement.get('revision') or supplement['source'].rstrip('/').split('/')[-1]
+        if revision != info['git']['sha1']:
             raise ValueError(f"License revision mismatch for {package['name']}")
+        if 'declaration' in supplement and package['license'] != supplement['declaration']:
+            raise ValueError(f"License declaration mismatch for {package['name']}")
         for remote, local in supplement['files'].items():
             path = HERE / 'licenses' / local
             data = path.read_bytes()
             if hashlib.sha256(data).hexdigest() != hashes[local]:
                 raise ValueError(f'License checksum mismatch for {local}')
-            files[Path(remote).name] = data
+            name = Path(remote).name
+            if remote.startswith('reference/'):
+                name = 'reference/' + name
+            if name in files and files[name] != data:
+                raise ValueError(f"Conflicting license files for {package['name']}")
+            files[name] = data
     return files
 
 
@@ -122,9 +131,14 @@ def rust_notices(root):
             if not files:
                 detail = '   [license text unavailable]'
             elif supplement and supplement.get('notice_only'):
-                detail = '   [upstream notice only, license text unavailable]'
+                detail = '   [upstream notice only at release, release-specific license text unavailable]'
+                if 'reference_source' in supplement:
+                    detail += ('   Later terms in reference/ (attribution review pending)   '
+                               + supplement['reference_source'])
             elif not any(text_candidate(path, data) for path, data in files.items()):
                 detail = '   [reference or notice only, license text unavailable]'
+            elif supplement and supplement.get('review'):
+                detail = f"   [{supplement['review']}]   {supplement['source']}"
             folder = Path(package['manifest_path']).parent
             declared = local_file(folder, package['license_file'])
             label = package['license'] or (declared.relative_to(folder).as_posix()

@@ -48,6 +48,42 @@ class CrateNotices(unittest.TestCase):
         for name, sha256 in self.hashes.items():
             self.assertEqual(digest(HERE / 'licenses' / name), sha256)
 
+    def test_related_terms_keep_the_release_policy_and_declaration(self):
+        counts = {'MIT': 0, 'Zlib OR Apache-2.0 OR MIT': 0}
+        for row in self.sources:
+            if not row.get('notice_only'):
+                continue
+            declaration = row['declaration']
+            counts[declaration] += len(row['crates'])
+            revision = row['source'].rstrip('/').split('/')[-1]
+            (self.folder / '.cargo_vcs_info.json').write_text(
+                json.dumps(dict(git=dict(sha1=revision))), encoding='utf-8')
+            self.package['license'] = declaration
+            files = crate_files(self.package, row, self.hashes)
+            self.assertIn(b'Apple SDKs', files['LICENSE.md'])
+            terms = {'reference/LICENSE-MIT.txt'}
+            if declaration != 'MIT':
+                terms.update(('reference/LICENSE-APACHE.txt', 'reference/LICENSE-ZLIB.txt'))
+            self.assertEqual(set(files), terms | {'LICENSE.md'})
+            self.package['license'] = 'mismatched'
+            with self.assertRaisesRegex(ValueError, 'declaration mismatch'):
+                crate_files(self.package, row, self.hashes)
+        self.assertEqual(counts, {'MIT': 4, 'Zlib OR Apache-2.0 OR MIT': 15})
+
+    def test_later_source_never_replaces_the_recorded_crate_revision(self):
+        for row in self.sources:
+            if 'revision' not in row:
+                continue
+            self.package['license'] = row['declaration']
+            vcs = self.folder / '.cargo_vcs_info.json'
+            later = row['source'].rstrip('/').split('/')[-1]
+            vcs.write_text(json.dumps(dict(git=dict(sha1=later))), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'revision mismatch'):
+                crate_files(self.package, row, self.hashes)
+            vcs.write_text(json.dumps(dict(git=dict(sha1=row['revision']))), encoding='utf-8')
+            files = crate_files(self.package, row, self.hashes)
+            self.assertTrue(any(b'Permission is hereby granted' in data for data in files.values()))
+
     def collect(self, license_file=None):
         crate = dict(self.package, id='dep', version='1.0.0', license_file=license_file,
                      license=None if license_file else 'MIT')

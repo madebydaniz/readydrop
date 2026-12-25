@@ -9,9 +9,13 @@
     "harfrust-LICENSE": "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2",
     "lyon-LICENSE-APACHE": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
     "lyon-LICENSE-MIT": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+    "objc2-LICENSE-APACHE.txt": "0c9a5f6fe28e27015e12506ffe58c9e007cead169af9670ec15c1df0d14e4f2a",
+    "objc2-LICENSE-MIT.txt": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070",
+    "objc2-LICENSE-ZLIB.txt": "fced3e7fedc235fa83ed0108b0df74d86b435d06436356f46917a903cbadd80a",
     "objc2-LICENSE.md": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
     "objc2-LICENSE.txt": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5",
     "pathfinder-LICENSE-MIT": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720",
+    "pathfinder-geometry-NOTICE": "1a4986a653dae3cc10ac1e0a9e12680899404c78c2109187b70ef3b8bbac2199",
     "plotters-LICENSE": "cab8ff38785be68c4c914b6a01f871711b7c983e98c8f5c5f7057e31c46fe05c",
     "profiling-LICENSE-APACHE": "10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551",
     "profiling-LICENSE-MIT": "c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333",
@@ -85,9 +89,12 @@
       ],
       "source": "https://raw.githubusercontent.com/madsmtm/objc2/b4167b582b2f75f9a1be75495c41b765344fd03c/",
       "files": {
-        "LICENSE.md": "objc2-LICENSE.md"
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
       },
-      "notice_only": true
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
     },
     {
       "crates": [
@@ -95,9 +102,14 @@
       ],
       "source": "https://raw.githubusercontent.com/madsmtm/objc2/8852b424193ca41602281b3d7540d7c8ed51e49a/",
       "files": {
-        "LICENSE.md": "objc2-LICENSE.md"
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt",
+        "reference/LICENSE-APACHE.txt": "objc2-LICENSE-APACHE.txt",
+        "reference/LICENSE-ZLIB.txt": "objc2-LICENSE-ZLIB.txt"
       },
-      "notice_only": true
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "Zlib OR Apache-2.0 OR MIT"
     },
     {
       "crates": [
@@ -163,9 +175,12 @@
       ],
       "source": "https://raw.githubusercontent.com/madsmtm/objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/",
       "files": {
-        "LICENSE.md": "objc2-LICENSE.md"
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
       },
-      "notice_only": true
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
     },
     {
       "crates": [
@@ -183,6 +198,19 @@
     },
     {
       "crates": [
+        "objc2-foundation-0.3.2"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/",
+      "files": {
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
+      },
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
+    },
+    {
+      "crates": [
         "objc2-app-kit-0.3.2",
         "objc2-cloud-kit-0.3.2",
         "objc2-core-data-0.3.2",
@@ -191,7 +219,6 @@
         "objc2-core-image-0.3.2",
         "objc2-core-text-0.3.2",
         "objc2-core-video-0.3.2",
-        "objc2-foundation-0.3.2",
         "objc2-io-surface-0.3.2",
         "objc2-metal-0.3.2",
         "objc2-quartz-core-0.3.2",
@@ -201,9 +228,14 @@
       ],
       "source": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/",
       "files": {
-        "LICENSE.md": "objc2-LICENSE.md"
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt",
+        "reference/LICENSE-APACHE.txt": "objc2-LICENSE-APACHE.txt",
+        "reference/LICENSE-ZLIB.txt": "objc2-LICENSE-ZLIB.txt"
       },
-      "notice_only": true
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "Zlib OR Apache-2.0 OR MIT"
     },
     {
       "crates": [
@@ -211,9 +243,12 @@
       ],
       "source": "https://raw.githubusercontent.com/madsmtm/objc2/8d214f5477365ffcbcbb7de058c86ed9a518efb7/",
       "files": {
-        "LICENSE.md": "objc2-LICENSE.md"
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
       },
-      "notice_only": true
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
     },
     {
       "crates": [
@@ -313,6 +348,36 @@
         "LICENSE-ZLIB": "zune-image-LICENSE-ZLIB",
         "LICENSE.md": "zune-image-LICENSE.md"
       }
+    },
+    {
+      "crates": [
+        "seahash-4.1.0"
+      ],
+      "revision": "94b632aeac099031c373599313d5b5f0acbbaec0",
+      "declaration": "MIT",
+      "source": "https://gitlab.redox-os.org/redox-os/seahash/-/raw/3088c5c912b70b586d27bf553fbe964e025a2c89/",
+      "files": {
+        "LICENSE": "accesskit-LICENSE-MIT"
+      },
+      "review": "upstream added MIT text after release, attribution review pending"
+    },
+    {
+      "crates": [
+        "pathfinder_geometry-0.5.1"
+      ],
+      "revision": "a5e98fac00f433fe2ff4b2135383d82491b8bfc5",
+      "declaration": "MIT/Apache-2.0",
+      "source": "https://raw.githubusercontent.com/servo/pathfinder/1cd5966d3d7c3d395b6886d1ed63eb7b306f9be3/",
+      "files": {
+        "LICENSE-APACHE": "anes-rs-LICENSE-APACHE",
+        "LICENSE-MIT": "pathfinder-LICENSE-MIT",
+        "NOTICE": "pathfinder-geometry-NOTICE"
+      },
+      "headers": [
+        "geometry/src/lib.rs",
+        "geometry/src/angle.rs"
+      ],
+      "review": "matching geometry source tree, recorded revision unavailable"
     }
   ]
 }
