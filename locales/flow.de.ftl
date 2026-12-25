@@ -353,6 +353,10 @@ bulk-count = { $count } von { $total }
 
 red-title = Intelligente Schwärzung
 red-settings = Datenschutz & Schwärzung
+red-local = Lokaler Scan
+red-output-details = Ausgabedetails
+red-pdf-summary = Bild-PDF ohne Textsuche
+red-sheet-format = XLSX ohne Formatierung
 red-review-note = Lokaler Scan. Jede Datei vor dem Anwenden prüfen. Sensible Daten können übersehen werden.
 red-categories = Standardkategorien
 red-email = E-Mail-Adressen

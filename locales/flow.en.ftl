@@ -353,6 +353,10 @@ bulk-count = { $count } of { $total }
 
 red-title = Smart Redaction
 red-settings = Privacy & Redaction
+red-local = Scanned on this device
+red-output-details = Output details
+red-pdf-summary = Image-only PDF · No text search
+red-sheet-format = XLSX formatting is removed
 red-review-note = Local scan only. Review each file before applying. Suggestions can miss sensitive data.
 red-categories = Default suggestions
 red-email = Email addresses

@@ -353,6 +353,10 @@ bulk-count = { $count } از { $total }
 
 red-title = پوشاندن هوشمند
 red-settings = حریم خصوصی و پوشاندن
+red-local = اسکن روی همین دستگاه
+red-output-details = جزئیات خروجی
+red-pdf-summary = PDF تصویری و بدون جست‌وجوی متن
+red-sheet-format = قالب‌بندی XLSX حذف می‌شود
 red-review-note = اسکن محلی است. پیش از اعمال، هر فایل را بازبینی کنید. ممکن است موارد حساسی شناسایی نشوند.
 red-categories = دسته‌های پیش‌فرض
 red-email = نشانی‌های ایمیل

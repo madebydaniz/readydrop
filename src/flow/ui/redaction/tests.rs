@@ -1,4 +1,5 @@
 use super::*;
+mod setup;
 #[gpui::test]
 fn redaction_quick_uses_selection_review_delivery_and_snapshot(cx: &mut gpui::TestAppContext) {
     use std::fs;
@@ -565,6 +566,7 @@ fn redaction_pdf_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
         let get_page =
             |w: &mut gpui::VisualTestContext| panel.read_with(w, |v, _| v.locations[0].page);
         assert_eq!(get_page(w), 0);
+        assert!(w.debug_bounds("red-pdf-summary").is_some());
         form::click(w, "red-page-next");
         assert_eq!(get_page(w), 1);
         let bounds = w.debug_bounds("region-editor").unwrap();

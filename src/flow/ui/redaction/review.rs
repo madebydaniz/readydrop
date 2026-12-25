@@ -747,7 +747,21 @@ impl Panel {
                 r.child(small(tr("red-page-checked")).flex_none())
             })
             .when(f.error.or(self.note).is_none(), |r| {
-                r.child(small(tr(state)).min_w_0().truncate())
+                r.child(small(tr(state)).min_w_0().truncate()).when(
+                    current.is_some() && (f.pdf || self.is_book()),
+                    |r| {
+                        let key = if f.pdf {
+                            "red-pdf-summary"
+                        } else {
+                            "red-sheet-format"
+                        };
+                        r.child(
+                            small(tr(key))
+                                .debug_selector(move || key.into())
+                                .flex_none(),
+                        )
+                    },
+                )
             })
             .when_some(f.error.or(self.note), |r, key| {
                 r.child(label(tr(key)).truncate())

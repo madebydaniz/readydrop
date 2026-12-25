@@ -105,6 +105,7 @@ impl Panel {
                     Err(error) => {
                         panel.batch = None;
                         panel.matches.feedback = Some(Err(error));
+                        panel.reveal_setup_error();
                     }
                 }
             });
@@ -264,9 +265,13 @@ impl Panel {
             ))
             .when(self.matches.mode == SearchMode::Regex, |bar| {
                 bar.child(button::info_button("red-regex-help").on_click(cx.listener(
-                    |v, _, _, cx| {
-                        v.matches.help ^= true;
-                        cx.notify();
+                    |v, _, w, cx| {
+                        if v.page == Page::Setup {
+                            v.open_help(true, w, cx);
+                        } else {
+                            v.matches.help ^= true;
+                            cx.notify();
+                        }
                     },
                 )))
             })
@@ -286,9 +291,6 @@ impl Panel {
                 .child(self.mode_controls(dark, cx))
                 .child(row),
         )
-        .when(self.matches.help, |s| {
-            s.child(self.pattern_help(self.has_word, self.has_book))
-        })
     }
 
     pub(super) fn match_controls(&self, doc: &Review, dark: bool, cx: &Context<Self>) -> Div {

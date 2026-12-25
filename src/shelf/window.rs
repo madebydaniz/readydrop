@@ -41,6 +41,7 @@ pub(crate) fn panel_size(expanded: bool) -> Size<Pixels> {
 
 pub(crate) struct InlinePanel {
     view: gpui::AnyView,
+    scrolls_body: bool,
     _resize: gpui::Subscription,
 }
 
@@ -292,6 +293,25 @@ impl ShelfWindow {
         measure: fn(&T, &gpui::App) -> Size<Pixels>,
         build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
     ) {
+        Self::inline_panel(window, cx, measure, build, false)
+    }
+
+    pub(crate) fn inline_scrolling_body<T: Render>(
+        window: &Window,
+        cx: &mut Context<Self>,
+        measure: fn(&T, &gpui::App) -> Size<Pixels>,
+        build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
+    ) {
+        Self::inline_panel(window, cx, measure, build, true)
+    }
+
+    fn inline_panel<T: Render>(
+        window: &Window,
+        cx: &mut Context<Self>,
+        measure: fn(&T, &gpui::App) -> Size<Pixels>,
+        build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
+        scrolls_body: bool,
+    ) {
         let shelf = cx.weak_entity();
         window.defer(cx, move |w, cx| {
             let Some(shelf) = shelf.upgrade() else { return };
@@ -318,6 +338,7 @@ impl ShelfWindow {
                 });
                 view.action_panel = Some(InlinePanel {
                     view: panel.into(),
+                    scrolls_body,
                     _resize: resize,
                 });
                 cx.notify();

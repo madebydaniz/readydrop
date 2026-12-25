@@ -950,7 +950,7 @@ impl Render for ShelfWindow {
         };
         if let Some(panel) = &self.action_panel {
             let surface = surface.id("action-shelf");
-            if constrained {
+            if constrained && !panel.scrolls_body {
                 return surface
                     .overflow_scroll()
                     .child(fixed(div()).child(panel.view.clone()));

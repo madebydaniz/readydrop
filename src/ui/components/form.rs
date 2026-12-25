@@ -9,6 +9,8 @@ use crate::i18n::{rtl, tr};
 use gpui::{
     Context, Div, FocusHandle, FontWeight, Stateful, Window, div, prelude::*, px, rgb, rgba,
 };
+mod popover;
+pub(crate) use popover::help_popover;
 
 #[derive(IntoElement)]
 pub(crate) struct ControlGroup(pub(super) Div);

@@ -283,6 +283,7 @@ fn redaction_xlsx_regex_review_and_delivery(cx: &mut gpui::TestAppContext) {
     let host = panel.read_with(w, |p, _| p.host.unwrap());
     let w = &mut VisualTestContext::from_window(*host, cx);
     w.run_until_parked();
+    assert!(w.debug_bounds("red-sheet-format").is_some());
     enter(w, "red-sheet-add", "CASE-1001");
     form::click(w, "red-find");
     assert_counts(w, &panel, 2, 2);

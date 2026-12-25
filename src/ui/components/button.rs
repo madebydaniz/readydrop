@@ -133,6 +133,22 @@ pub(crate) fn info_button(key: &'static str) -> Control {
     Control(element, Face::Info)
 }
 
+pub(crate) fn details_button(key: &'static str) -> Control {
+    let element = control(key)
+        .debug_selector(move || key.to_owned())
+        .aria_label(tr(key))
+        .flex_none()
+        .flex()
+        .items_center()
+        .when(crate::i18n::rtl(), |s| s.flex_row_reverse())
+        .gap(px(4.))
+        .min_h(px(22.))
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.75))
+        .child(super::form::small(tr(key)));
+    Control(element, Face::Info)
+}
+
 pub(crate) fn icon_button(label: &'static str, path: &'static str) -> Control {
     let element = target(label)
         .debug_selector(move || label.to_owned())

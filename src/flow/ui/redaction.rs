@@ -13,6 +13,7 @@ mod labels;
 mod matches;
 mod review;
 mod selection;
+mod setup;
 use host::Hosted;
 use redact::pattern::Mode as SearchMode;
 #[derive(Default)]
@@ -73,6 +74,8 @@ struct Model {
     has_pdf: bool,
     has_word: bool,
     has_book: bool,
+    has_image: bool,
+    setup_height: Option<f32>,
     sources: Vec<Source>,
     shelf: Defaults,
     overrides: Option<redact::Flags>,
@@ -115,13 +118,16 @@ impl Drop for Model {
 pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>) {
     let selected = view.shelf.has_selection();
     let mut has_pdf = false;
+    let mut has_image = false;
     let sources: Vec<_> = view
         .shelf
         .items
         .iter()
         .filter(|i| (!selected || i.selected) && i.redactable())
         .map(|i| {
-            has_pdf |= i.redaction_pdf();
+            let pdf = i.redaction_pdf();
+            has_pdf |= pdf;
+            has_image |= !pdf && !redact::text_source(&i.path);
             i.source()
         })
         .collect();
@@ -134,12 +140,14 @@ pub(crate) fn open(view: &ShelfWindow, w: &Window, cx: &mut Context<ShelfWindow>
     let Some(owner) = w.window_handle().downcast::<ShelfWindow>() else {
         return;
     };
-    ShelfWindow::inline(w, cx, Panel::size, move |w, cx| {
+    ShelfWindow::inline_scrolling_body(w, cx, Panel::size, move |w, cx| {
         let panel = Panel::new(
             Model {
                 has_pdf,
                 has_word,
                 has_book,
+                has_image,
+                setup_height: None,
                 sources,
                 shelf,
                 overrides: None,
@@ -239,15 +247,6 @@ fn preview_frame(event: ScanEvent<(image::RgbaImage, [u32; 2])>) -> ScanEvent<Re
 }
 
 impl Panel {
-    fn size(&self, _: &App) -> gpui::Size<gpui::Pixels> {
-        gpui::size(
-            px(408.),
-            px(558.
-                + if self.has_pdf { 78. } else { 0. }
-                + if self.has_word { 108. } else { 0. }
-                + if self.has_book { 108. } else { 0. }),
-        )
-    }
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.task.is_some() {
             self.progress.cancel.store(true, Relaxed)
@@ -286,7 +285,10 @@ impl Panel {
                         v.folder = Some(path);
                         v.note = None
                     }
-                    Err(_) => v.note = Some("flow-write"),
+                    Err(_) => {
+                        v.note = Some("flow-write");
+                        v.reveal_setup_error();
+                    }
                     _ => (),
                 }
                 cx.notify()
@@ -311,6 +313,7 @@ impl Panel {
             }
             if !prefs.valid() {
                 self.note = Some("red-invalid");
+                self.reveal_setup_error();
                 cx.notify();
                 return;
             }
@@ -557,47 +560,6 @@ impl Panel {
     fn document(&self) -> Option<&Review> {
         self.batch.as_ref()?.files[self.active].pages[self.locations[self.active].page].as_ref()
     }
-    fn setup(&self, dark: bool, cx: &Context<Self>) -> Div {
-        let prefs = &cx.global::<Store>().library.privacy;
-        let places = self
-            .pickers
-            .field("quick-show", self.show, &quick::PLACES, cx, |v, t| {
-                v.show = t
-            });
-        form::stack()
-            .child(hint(tr("red-review-note")))
-            .when(self.has_pdf, |s| s.child(hint(tr("red-pdf-policy"))))
-            .when(self.has_book, |s| s.child(hint(tr("red-sheet-policy"))))
-            .when(self.has_word, |s| s.child(hint(tr("red-word-policy"))))
-            .child(form::checklist(
-                "red-bulk",
-                CATEGORIES,
-                self.overrides.unwrap_or(prefs.enabled),
-                cx,
-                |v, flags, cx| {
-                    v.overrides = Some(flags);
-                    cx.notify()
-                },
-            ))
-            .child(self.setup_matches(dark, cx))
-            .child(
-                section()
-                    .child(form::wide_picker("quick-show", places))
-                    .when(self.show.save_row(false), |el| {
-                        el.child(divider()).child(quick::save_in(
-                            self.folder.as_deref(),
-                            true,
-                            cx,
-                            |v, _, cx| {
-                                v.folder = None;
-                                cx.notify()
-                            },
-                            Self::choose,
-                        ))
-                    }),
-            )
-            .child(hint(tr("red-manual-note")))
-    }
     fn done(&self, _cx: &Context<Self>) -> Div {
         let batch = self.batch.as_ref().unwrap();
         let mut body = form::stack();
@@ -672,6 +634,15 @@ impl Render for Panel {
         let hosted = w.window_handle().downcast::<Hosted>().is_some();
         let base = form::inline(&self.focus, dark).on_key_down(cx.listener(
             move |v, e: &gpui::KeyDownEvent, w, cx| {
+                if v.page == Page::Setup && e.keystroke.key == "f1" {
+                    v.open_help(
+                        e.keystroke.modifiers.shift && v.matches.mode == SearchMode::Regex,
+                        w,
+                        cx,
+                    );
+                    cx.stop_propagation();
+                    return;
+                }
                 if hosted
                     && v.page == Page::Review
                     && !v.after
@@ -756,19 +727,23 @@ impl Render for Panel {
         } else {
             (action("red-close", true, cx, Self::back), self.done(cx))
         };
-        self.pickers
-            .scope(base)
-            .child(form::header(
-                small(crate::shelf::source_count(&self.sources)),
-                Self::back,
-                "red-title",
-                Some(submit),
-                dark,
-                cx,
-            ))
-            .when_some(self.note, |r, n| r.child(form::validation(tr(n))))
-            .child(form::scroll("red-body", &self.scroll).child(body.flex_none()))
-            .into_any_element()
+        let root = self.pickers.scope(base).child(form::header(
+            small(crate::shelf::source_count(&self.sources)),
+            Self::back,
+            "red-title",
+            Some(submit),
+            dark,
+            cx,
+        ));
+        let scroll = form::scroll("red-body", &self.scroll);
+        if self.page == Page::Setup {
+            let root = root.child(scroll.child(self.measure_setup(body, cx)));
+            self.setup_help(root, w, cx)
+        } else {
+            root.when_some(self.note, |r, n| r.child(form::validation(tr(n))))
+                .child(scroll.child(body.flex_none()))
+                .into_any_element()
+        }
     }
 }
 #[cfg(test)]
