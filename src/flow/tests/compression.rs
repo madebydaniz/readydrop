@@ -1,7 +1,7 @@
 use super::*;
 use job::{Delivery, Destination};
 
-fn jpeg(quality: u8) -> Vec<u8> {
+pub(super) fn jpeg(quality: u8) -> Vec<u8> {
     let pixels = (0..256 * 256 * 3)
         .map(|x: u32| x.wrapping_mul(2654435761).rotate_left(11) as u8)
         .collect::<Vec<_>>();
@@ -28,6 +28,7 @@ fn compress_preserves_exact_input_until_strictly_smaller() {
     let normal = pixels::process(&png(48, 36, 120), Compress, Options::default()).unwrap();
     for (name, original, gain) in [
         ("low.jpg", low, false),
+        ("small.jpg", metadata::tests::sample(), false),
         ("large.jpg", jpeg(100), true),
         ("equal.webp", webp, false),
         ("tagged.webp", tagged, false),

@@ -516,10 +516,9 @@ fn same_kind_edits_commit_actual_content_and_preserve_noops() {
     let dir = tempfile::tempdir().unwrap();
     let mut pdf = book(&[&png(2, 2, 42)]);
     pdf.extend(vec![b' '; 16384]);
-    let jpeg = metadata::tests::sample();
     for (tool, name, original) in [
-        (Strip, "tags.jpg", jpeg.clone()),
-        (Compress, "small.jpg", jpeg),
+        (Strip, "tags.jpg", metadata::tests::sample()),
+        (Compress, "large.jpg", compression::jpeg(100)),
         (Optimize, "doc.pdf", pdf),
     ] {
         let path = dir.path().join(name);
