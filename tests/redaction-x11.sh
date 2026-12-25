@@ -43,11 +43,13 @@ sleep 2
 eval "$(xdotool getwindowgeometry --shell "$id")"
 echo "Smart Redaction ${WIDTH}x${HEIGHT}"
 test "$WIDTH" = 408
-test "$HEIGHT" = 524
+# The three destination choices use one or two rows depending on font metrics.
+[[ "$HEIGHT" = 524 || "$HEIGHT" = 555 ]]
+setup_height=$HEIGHT
 xdotool key F1
 sleep 0.3
 eval "$(xdotool getwindowgeometry --shell "$id")"
-test "$HEIGHT" = 524
+test "$HEIGHT" = "$setup_height"
 xdotool key Escape
 xdotool key Tab
 sleep 0.3
