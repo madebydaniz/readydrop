@@ -189,12 +189,13 @@ fn snapshot(path: &Path) -> Result<Snapshot> {
     let mut files = Snapshot::new();
     for entry in fs::read_dir(path).map_err(io)? {
         let e = entry.map_err(io)?;
-        if eligible(&e.path()) && e.file_type().map_err(io)?.is_file() {
+        let path = e.path();
+        if eligible(&path) && e.file_type().map_err(io)?.is_file() {
             if files.len() >= 10000 {
                 return Err("flow-limit".into());
             }
             let meta = e.metadata().map_err(io)?;
-            files.insert(e.path(), (meta.len(), meta.modified().map_err(io)?));
+            files.insert(path, (meta.len(), meta.modified().map_err(io)?));
         }
     }
     Ok(files)
@@ -212,13 +213,16 @@ impl Watch {
         if let Some(prior) = &self.prior {
             self.baseline.retain(|p, id| files.get(p) == Some(id));
             self.finished.retain(|p, (id, _)| files.get(p) == Some(id));
-            for (path, id) in &files {
-                if id.0 > 0
-                    && prior.get(path) == Some(id)
-                    && !self.baseline.contains_key(path)
-                    && !self.finished.contains_key(path)
-                {
-                    ready.push((path.clone(), *id));
+            // After retention every baseline entry still matches this snapshot.
+            if self.baseline.len() < files.len() {
+                for (path, id) in &files {
+                    if id.0 > 0
+                        && prior.get(path) == Some(id)
+                        && !self.baseline.contains_key(path)
+                        && !self.finished.contains_key(path)
+                    {
+                        ready.push((path.clone(), *id));
+                    }
                 }
             }
         } else {
@@ -322,6 +326,25 @@ mod tests {
         plan.append(Step::new(Tool::Mute));
         plan.recipe()
     }
+    #[test]
+    fn unchanged_folder_still_detects_replacements_and_reappearing_files() {
+        let path = PathBuf::from("a.mp4");
+        let snapshot = |n| Snapshot::from([(path.clone(), (n, SystemTime::UNIX_EPOCH))]);
+        let mut watch = Watch::default();
+        assert!(watch.poll(snapshot(1)).is_empty());
+        assert!(watch.poll(snapshot(1)).is_empty());
+        assert!(watch.poll(snapshot(2)).is_empty());
+        let changed = (path.clone(), (2, SystemTime::UNIX_EPOCH));
+        assert_eq!(watch.poll(snapshot(2)), std::slice::from_ref(&changed));
+        watch
+            .finished
+            .insert(path.clone(), (changed.1, Outcome::Succeeded));
+        assert!(watch.poll(snapshot(2)).is_empty());
+        assert!(watch.poll(Snapshot::new()).is_empty());
+        assert!(watch.poll(snapshot(2)).is_empty());
+        assert_eq!(watch.poll(snapshot(2)), [changed]);
+    }
+
     #[test]
     fn unrelated_shelf_change_preserves_folder_jobs_until_success() {
         let Some(rt) = super::super::tests::rt() else {
