@@ -149,6 +149,10 @@ pub(crate) fn preview(
     };
     if image {
         return div()
+            // Each paste has a unique path. Keep decoded pixels only while its preview is visible.
+            .when(content == crate::content::Kind::Image, |el| {
+                el.image_cache(gpui::retain_all(std::sync::Arc::<Path>::from(path)))
+            })
             .size(px(side))
             .rounded(px(7.))
             .shadow_sm()
@@ -165,4 +169,40 @@ pub(crate) fn preview(
             .into_any_element();
     }
     document()
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn shelf_thumbnail_does_not_pin_the_image_in_the_app_cache(cx: &mut gpui::TestAppContext) {
+    use crate::content::{Kind, Offer, Store};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path());
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(32, 32)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let paths = store
+        .import(vec![Offer {
+            image: Some(png.into_inner()),
+            ..Default::default()
+        }])
+        .unwrap();
+    cx.update(|cx| cx.set_global(store));
+    let (owner, w) = cx.add_window_view(crate::ShelfWindow::new);
+    owner.update(w, |view, cx| {
+        view.shelf.add(&paths);
+        view.shelf.apply_scan(view.shelf.scan()());
+        cx.notify();
+    });
+    w.run_until_parked();
+    owner.read_with(w, |view, _| {
+        assert_eq!(view.shelf.items[0].content, Kind::Image);
+        assert!(view.shelf.items[0].available());
+    });
+    w.update(|window, _| window.remove_window());
+    drop(owner);
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!gpui::ImageSource::from(paths[0].clone()).is_asset_cached(cx)));
+    assert!(paths[0].is_file());
 }
