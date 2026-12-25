@@ -406,13 +406,13 @@ impl ShelfWindow {
         cx: &mut Context<Self>,
     ) {
         self.shelf.add(paths);
-        self.shelf.cleared = false;
+        self.shelf.cleared = selected.is_empty();
         for item in &mut self.shelf.items {
             item.selected = selected.contains(&item.path);
-            if item.selected && paths.contains(&item.path) {
-                item.withdrawn = false;
+            if paths.contains(&item.path) {
                 item.reference.remember(&item.path);
                 if let Ok(meta) = item.source().checked_metadata() {
+                    item.withdrawn = false;
                     item.bytes = Some(meta.len());
                     item.availability = crate::shelf::Availability::Available;
                 }

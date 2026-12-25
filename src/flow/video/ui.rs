@@ -108,7 +108,9 @@ pub(super) fn publications(reports: &[Report], replace: bool) -> Results {
                 continue;
             }
             if file.reused {
-                results.prior.push(file.path.clone());
+                results
+                    .prior
+                    .push((file.path.clone(), Some(file.receipt.identity.clone())));
             } else {
                 results.files.push(Publication {
                     source: source.clone(),
@@ -863,7 +865,8 @@ fn check_last_result(cx: &mut gpui::TestAppContext, action: &'static str) {
     });
 
     // Keep length and file identity, change the bytes in the disposable result.
-    let mut edited = fs::read(&output).unwrap();
+    let expected = fs::read(&output).unwrap();
+    let mut edited = expected.clone();
     edited[0] ^= 1;
     fs::write(&output, &edited).unwrap();
     form::click(w, action);
@@ -883,6 +886,32 @@ fn check_last_result(cx: &mut gpui::TestAppContext, action: &'static str) {
             );
         }));
     };
+    w.update(|_, cx| assert_withdrawn(cx));
+
+    fs::write(&output, &expected).unwrap();
+    let restored = fs::metadata(&output).unwrap().modified().unwrap();
+    form::click(w, "flow-retry");
+    w.run_until_parked();
+    panel.read_with(w, |p, _| {
+        assert_eq!(p.result_id, id);
+        assert_eq!(p.report[0].error, None);
+        let files = &p.report[0].files;
+        assert_eq!(files.len(), 1);
+        assert!(files[0].reused && files[0].path == output);
+    });
+    w.update(|_, cx| {
+        assert!(super::super::ui::present::with_shelf(id, cx, |v, _, _| {
+            assert_eq!(v.shelf.items.len(), 1);
+            assert!(!v.shelf.items[0].withdrawn);
+            assert_eq!(v.shelf.batch_paths(), vec![(output.clone(), false)]);
+            assert!(crate::transfer::Batch::for_drag(&v.shelf).contains(&output));
+        }));
+    });
+    assert_eq!(fs::metadata(&output).unwrap().modified().unwrap(), restored);
+    assert_eq!(fs::read(&output).unwrap(), expected);
+    fs::write(&output, &edited).unwrap();
+    form::click(w, action);
+    w.run_until_parked();
     w.update(|_, cx| assert_withdrawn(cx));
 
     // Force a failed retry by changing the source title in place.

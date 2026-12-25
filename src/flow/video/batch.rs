@@ -9,7 +9,7 @@ use std::time::SystemTime;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Receipt {
-    identity: Identity,
+    pub(super) identity: Identity,
     hash: [u8; 32],
     bytes: u64,
 }

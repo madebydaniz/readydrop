@@ -388,7 +388,7 @@ impl Panel {
                     .collect();
                 let results = present::Results {
                     files,
-                    prior: prior.into_iter().collect(),
+                    prior: prior.into_iter().map(|path| (path, None)).collect(),
                     new_shelf: Some(v.new_shelf),
                     in_place: false,
                 };

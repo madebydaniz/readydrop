@@ -128,7 +128,7 @@ fn complete_and_partial_retries_reject_stale_products_in_a_mixed_batch() {
     let reports = batch::run(rt, plan.tasks().unwrap(), &dest, &p, prior);
     verify(rt, &plan, &reports);
     let publication = ui::publications(&reports, false);
-    assert_eq!(publication.prior, vec![good.clone()]);
+    assert_eq!(publication.prior, vec![(good.clone(), Some(id.clone()))]);
     assert_eq!(publication.files.len(), 3);
     assert!(publication.files.iter().all(|f| f.path != bad));
     assert_eq!(fs::read(&bad).unwrap(), bogus);
@@ -352,5 +352,89 @@ fn retry_reopens_new_shelf_with_the_retained_and_new_product(cx: &mut gpui::Test
                 1
             );
         }
+        dest[0].update(cx, |_, win, _| win.remove_window()).unwrap();
     });
+    w.run_until_parked();
+    let reused = batch::run(rt, plan.tasks().unwrap(), &Delivery::Beside, &p, retried);
+    verify(rt, &plan, &reused);
+    assert!(reused[0].files.iter().all(|f| f.reused));
+    w.update(|win, cx| {
+        let mut results = ui::publications(&reused, false);
+        results.new_shelf = Some(id);
+        owner.update(cx, |v, cx| {
+            results.publish_after(Some(vec![]), Show::New, v, win, cx)
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| assert!(destination(cx).is_empty()));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn retry_restores_current_shelf_without_overriding_deselect_all(cx: &mut gpui::TestAppContext) {
+    use crate::{ShelfWindow, flow::ui::quick::Show, transfer::Batch, ui::components::form};
+    let Some(rt) = rt() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let src = fixture(rt, d.path());
+    let original = fs::read(&src).unwrap();
+    let plan = chain(std::slice::from_ref(&src));
+    let run = |prior, progress: &Progress| {
+        batch::run(
+            rt,
+            plan.tasks().unwrap(),
+            &Delivery::Beside,
+            progress,
+            prior,
+        )
+    };
+    let p = Progress::default();
+    let mut reports = run(vec![], &p);
+    verify(rt, &plan, &reports);
+    let paths = reports[0]
+        .files
+        .iter()
+        .map(|f| f.path.clone())
+        .collect::<Vec<_>>();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    let publish =
+        |reports: &[batch::Report], previous, w: &mut gpui::Window, cx: &mut gpui::App| {
+            owner.update(cx, |v, cx| {
+                ui::publications(reports, false).publish_after(previous, Show::Current, v, w, cx)
+            });
+        };
+    w.update(|win, cx| {
+        owner.update(cx, |v, cx| v.toggle(win, cx));
+        publish(&reports, None, win, cx);
+    });
+    w.run_until_parked();
+    form::click(w, "bulk-clear");
+    owner.read_with(w, |v, _| assert!(v.shelf.batch().is_empty()));
+    let mut edited = fs::read(&paths[1]).unwrap();
+    edited[0] ^= 1;
+    fs::write(&paths[1], &edited).unwrap();
+
+    let cancelled = Progress::default();
+    cancelled.stop();
+    reports = run(reports, &cancelled);
+    assert_eq!(reports[0].error.as_deref(), Some(CANCEL));
+    w.update(|win, cx| publish(&reports, Some(paths.clone()), win, cx));
+    owner.read_with(w, |v, _| assert!(v.shelf.items.iter().all(|i| i.withdrawn)));
+    reports = run(reports, &p);
+    verify(rt, &plan, &reports);
+    assert!(reports[0].files[0].reused && !reports[0].files[1].reused);
+    assert_eq!(reports[0].files[0].path, paths[0]);
+    assert_ne!(reports[0].files[1].path, paths[1]);
+    w.update(|win, cx| publish(&reports, Some(vec![]), win, cx));
+    owner.read_with(w, |v, _| {
+        assert_eq!(v.shelf.items.len(), 3);
+        assert!(v.shelf.batch().is_empty());
+        assert_eq!(Batch::for_drag(&v.shelf).len(), 0);
+        for item in &v.shelf.items {
+            assert_eq!(item.withdrawn, item.path == paths[1]);
+            assert!(!item.selected);
+        }
+    });
+    assert_eq!(fs::read(&src).unwrap(), original);
+    assert_eq!(fs::read(&paths[1]).unwrap(), edited);
+    w.update(|win, _| win.remove_window());
 }

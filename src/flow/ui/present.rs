@@ -10,7 +10,7 @@ pub(in crate::flow) struct Publication {
 #[derive(Default)]
 pub(in crate::flow) struct Results {
     pub files: Vec<Publication>,
-    pub prior: Vec<PathBuf>,
+    pub prior: Vec<(PathBuf, Option<Identity>)>,
     pub new_shelf: Option<Uuid>,
     pub in_place: bool,
 }
@@ -23,22 +23,45 @@ impl Results {
         view: &mut ShelfWindow,
         cx: &mut Context<ShelfWindow>,
     ) {
-        if paths.is_empty() {
+        Self::reconcile(show, id, paths, vec![], view, cx);
+    }
+
+    fn reconcile(
+        show: Show,
+        id: Option<Uuid>,
+        removed: Vec<PathBuf>,
+        verified: Vec<(PathBuf, Option<Identity>)>,
+        view: &mut ShelfWindow,
+        cx: &mut Context<ShelfWindow>,
+    ) {
+        if removed.is_empty() && verified.is_empty() {
             return;
         }
-        let clear = move |v: &mut ShelfWindow, cx: &mut Context<ShelfWindow>| {
+        let update = move |v: &mut ShelfWindow, cx: &mut Context<ShelfWindow>| {
             for item in &mut v.shelf.items {
-                if paths.contains(&item.path) {
+                if removed.contains(&item.path) {
                     item.selected = false;
                     item.withdrawn = true;
+                } else if item.withdrawn
+                    && let Some((_, Some(id))) =
+                        verified.iter().find(|(path, _)| path == &item.path)
+                    && item.reference.identity().as_ref() == Some(id)
+                    && let Ok(meta) = item.source().checked_metadata()
+                    && meta.is_file()
+                {
+                    // Retry already verified the content. Recheck the live reference
+                    // after dispatch without changing the user's selection.
+                    item.withdrawn = false;
+                    item.bytes = Some(meta.len());
+                    item.availability = Availability::Available;
                 }
             }
             cx.notify();
         };
         match (show, id) {
-            (Show::Current, _) => clear(view, cx),
+            (Show::Current, _) => update(view, cx),
             (Show::New, Some(id)) => cx.defer(move |cx| {
-                with_shelf(id, cx, |v, _, cx| clear(v, cx));
+                with_shelf(id, cx, |v, _, cx| update(v, cx));
             }),
             _ => {}
         }
@@ -93,8 +116,8 @@ impl Results {
     ) {
         let retry = previous.is_some();
         if let Some(mut paths) = previous {
-            paths.retain(|p| !self.prior.contains(p));
-            Self::withdraw(show, self.new_shelf, paths, view, cx);
+            paths.retain(|p| !self.prior.iter().any(|(path, _)| path == p));
+            Self::reconcile(show, self.new_shelf, paths, self.prior.clone(), view, cx);
         }
         if self.files.is_empty() {
             return;
@@ -109,7 +132,11 @@ impl Results {
                             cx: &mut Context<ShelfWindow>,
                             paths: &[PathBuf],
                             mut selected: Vec<PathBuf>| {
-            if retry {
+            if retry && v.shelf.has_selection() && v.shelf.selection_count() == 0 {
+                selected.clear();
+            } else if retry {
+                selected
+                    .retain(|path| !v.shelf.items.iter().any(|i| i.withdrawn && i.path == *path));
                 selected.extend(
                     v.shelf
                         .items
@@ -154,7 +181,7 @@ impl Results {
     fn selection(&self) -> Vec<PathBuf> {
         self.prior
             .iter()
-            .cloned()
+            .map(|(path, _)| path.clone())
             .chain(self.files.iter().map(|f| f.path.clone()))
             .collect()
     }
@@ -223,7 +250,9 @@ impl Panel {
                         .iter()
                         .any(|old| old.key == f.key && old.path == f.path && old.stamp == f.stamp)
                 {
-                    results.prior.push(f.path.clone());
+                    results
+                        .prior
+                        .push((f.path.clone(), Some(f.stamp.identity.clone())));
                     return None;
                 }
                 let source = self
