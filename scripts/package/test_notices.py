@@ -1,4 +1,4 @@
-"""Offline tests for the Cargo notice collector, without building a package."""
+"""Offline tests for the notice collector, without building a package."""
 import json
 from pathlib import Path
 import tempfile
@@ -6,7 +6,25 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from notices import HERE, crate_files, digest, rust_notices
+from notices import HERE, crate_files, digest, ffmpeg_details, rust_notices
+
+
+class HelperNotices(unittest.TestCase):
+    def test_feature_flags_exclude_build_paths_and_preserve_license_checks(self):
+        banner = ('ffmpeg version 8.1.4\nbuilt with clang\n'
+                  'configuration: --enable-gpl --enable-libx264 --disable-network '
+                  '--extra-cflags=-I/private/tmp/work/prefix/include '
+                  r'--extra-ldflags=-LC:\Users\builder\prefix\lib')
+        self.assertEqual(ffmpeg_details(banner, '8.1.4'), [
+            'ffmpeg version 8.1.4', 'built with clang',
+            'configuration (feature flags): --enable-gpl --enable-libx264 --disable-network'])
+        for invalid in (banner + ' --enable-nonfree', banner.replace('--enable-gpl', '--disable-gpl')):
+            with self.assertRaisesRegex(ValueError, 'license'):
+                ffmpeg_details(invalid, '8.1.4')
+        with self.assertRaisesRegex(ValueError, 'version'):
+            ffmpeg_details(banner, '8.1')
+        private = banner.replace('clang', '/tmp/toolchain/clang')
+        self.assertNotIn('/tmp', '\n'.join(ffmpeg_details(private, '8.1.4')))
 
 
 class CrateNotices(unittest.TestCase):

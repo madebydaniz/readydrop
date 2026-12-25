@@ -175,6 +175,22 @@ def dependencies(path):
     return [s.strip().split(' (0x')[0] for s in libs.splitlines()]
 
 
+def ffmpeg_details(banner, expected):
+    version, compiler, config = banner.splitlines()[:3]
+    if version.split()[:3] != ['ffmpeg', 'version', expected]:
+        raise ValueError('Unexpected FFmpeg version')
+    # Compiler and linker arguments can contain absolute build directories.
+    flags = [arg for arg in config.split() if re.fullmatch(r'--(?:enable|disable)-[\w-]+', arg)]
+    if '--enable-gpl' not in flags or '--enable-nonfree' in config:
+        raise ValueError('Unexpected helper license')
+    if re.search(r'[/\\]', version):
+        version = 'ffmpeg version ' + expected
+    details = [version]
+    if not re.search(r'[/\\]', compiler):
+        details.append(compiler)
+    return [*details, 'configuration (feature flags): ' + ' '.join(flags)]
+
+
 def write(root, exe, helpers, dest, revision, version, build, release):
     package = root / 'video-runtime'
     ocr = root / 'ocr-runtime'
@@ -194,15 +210,12 @@ def write(root, exe, helpers, dest, revision, version, build, release):
                    'Requires a C/C++ toolchain, pkg-config, make, CMake, tar and NASM on x64.\n'
                    'sources.py applies the CMake compatibility edits to x265.\n')
     binaries = [exe, ocr / ('node' + SUFFIX), package / ('ffmpeg' + SUFFIX), package / ('ffprobe' + SUFFIX)]
-    version_info = output(binaries[2], '-version').splitlines()[:3]
-    if not version_info[0].startswith('ffmpeg version ' + next(d['version'] for d in deps if d['name'] == 'ffmpeg')):
-        raise ValueError(version_info)
-    if '--enable-gpl' not in version_info[2] or '--enable-nonfree' in version_info[2]:
-        raise ValueError('Unexpected helper license')
+    expected = next(d['version'] for d in deps if d['name'] == 'ffmpeg')
+    version_info = ffmpeg_details(output(binaries[2], '-version'), expected)
     upstream = json.loads((ocr / 'manifest.json').read_text())
     if not output(binaries[1], '--version').startswith('v24.24.0'):
         raise ValueError('Unexpected Node version')
-    if not output(binaries[3], '-version').startswith('ffprobe version ' + version_info[0].split()[2]):
+    if output(binaries[3], '-version').split()[:3] != ['ffprobe', 'version', expected]:
         raise ValueError('Mismatched ffprobe')
     inventory = {p.name: dependencies(p) for p in binaries}
     shutil.copyfile('LICENSE', root / 'ReadyDrop-LICENSE.txt')
