@@ -291,13 +291,12 @@ pub(crate) fn install(cx: &mut App) {
                     .presets
                     .get(&job.name)
                     .cloned();
-                Some((job, recipe, p))
-            });
-            if let Some((job, recipe, p)) = next {
                 let work = job.clone();
-                let result = cx
-                    .background_spawn(async move { work.run(&recipe.ok_or(INVALID)?, &p) })
-                    .await;
+                let task = p.spawn(cx, move |p| work.run(&recipe.ok_or(INVALID)?, &p));
+                Some((job, task))
+            });
+            if let Some((job, task)) = next {
+                let result = task.await;
                 cx.update(|cx| complete(&job, result, cx));
             }
         }

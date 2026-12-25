@@ -232,6 +232,16 @@ struct Progress {
     stage: Arc<AtomicU64>,
 }
 impl Progress {
+    fn spawn<T, F>(&self, cx: &gpui::App, run: F) -> impl Future<Output = T> + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce(Self) -> T + Send + 'static,
+    {
+        let cancel = self.clone();
+        let progress = self.clone();
+        super::spawn_job(cx, move || cancel.stop(), move || run(progress))
+    }
+
     fn check(&self) -> Result<()> {
         if self.cancel.load(Relaxed) {
             Err(CANCEL.into())

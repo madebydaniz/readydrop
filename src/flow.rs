@@ -23,6 +23,32 @@ const INVALID: &str = "flow-damaged";
 const LIMIT: &str = "flow-limit";
 const UNSUPPORTED: &str = "flow-unsupported";
 
+// Window teardown requests cancellation but can leave a helper alive on quit.
+// Keep GPUI's bounded shutdown open until the worker drops its staging files.
+fn spawn_job<T, C, F>(cx: &gpui::App, cancel: C, run: F) -> impl Future<Output = T> + use<T, C, F>
+where
+    T: Send + 'static,
+    C: Fn() + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let (worker, finished) = async_channel::bounded::<()>(1);
+    let quit = cx.on_app_quit(move |_| {
+        cancel();
+        let finished = finished.clone();
+        async move {
+            let _ = finished.recv().await;
+        }
+    });
+    let task = cx.background_executor().spawn(async move {
+        let _worker = worker;
+        run()
+    });
+    async move {
+        let _quit = quit;
+        task.await
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Tool {
     Resize,

@@ -2,6 +2,26 @@ use super::super::job::Delivery;
 use super::*;
 use crate::shelf::Source;
 mod retry;
+
+#[gpui::test]
+fn quitting_cancels_video_and_waits_for_staging_cleanup(cx: &mut gpui::TestAppContext) {
+    let app = cx.new_app();
+    let progress = Progress::default();
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().to_owned();
+    let task = app.update(|cx| {
+        progress.spawn(cx, move |p| {
+            let _scratch = scratch;
+            assert!(p.check().is_err());
+        })
+    });
+    assert!(path.exists());
+    app.quit();
+    assert!(progress.check().is_err());
+    assert!(!path.exists());
+    drop(task);
+}
+
 fn plan_for(files: Vec<Source>, steps: &[Step]) -> Plan {
     let mut plan = Plan {
         files: files

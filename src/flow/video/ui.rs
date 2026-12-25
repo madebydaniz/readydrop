@@ -539,9 +539,8 @@ impl Panel {
             .target
             .delivery(self.folder.as_deref(), false, None, false);
         self.progress = Progress::default();
-        let p = self.progress.clone();
         self.show(Page::Run, cx);
-        let job = cx.background_spawn(async move {
+        let job = self.progress.spawn(cx, move |p| {
             let result = batch::run(rt, tasks, &delivery, &p, prior);
             (result, work_guard)
         });
@@ -653,7 +652,6 @@ impl Panel {
             sample: true,
             ..Default::default()
         };
-        let p = self.progress.clone();
         let rt = self.rt.unwrap();
         self.pending = true;
         if self.step().tool != Tool::Crop {
@@ -662,8 +660,8 @@ impl Panel {
         self.note = None;
         self.sample = self.plan.steps.clone();
         cx.notify();
-        let ticket = p.cancel.clone();
-        let job = cx.background_spawn(async move {
+        let ticket = self.progress.cancel.clone();
+        let job = self.progress.spawn(cx, move |p| {
             let _guard = work_guard;
             inputs
                 .into_iter()

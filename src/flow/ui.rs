@@ -572,10 +572,12 @@ impl Panel {
         };
         self.preview = None;
         self.markdown_file = None;
-        let work = cx.background_spawn(async move {
-            let result = job.execute(&p, &prior, cache, models);
-            (result, work_guard)
-        });
+        let cancel = p.clone();
+        let work = spawn_job(
+            cx,
+            move || cancel.cancel.store(true, Relaxed),
+            move || (job.execute(&p, &prior, cache, models), work_guard),
+        );
         self.task = Some(cx.spawn_in(w, async move |this, cx| {
             let (mut report, _work) = work.await;
             let _ = this.update_in(cx, |s, w, cx| {
