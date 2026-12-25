@@ -342,13 +342,15 @@ impl Package {
                 continue;
             }
             let mut body = String::new();
+            // macOS text readers require a relative target for the package root.
+            let prefix = if source.is_empty() { "" } else { "/" };
             for (id, rel) in links {
                 if matches!(rel.role, Discard | Link) {
                     continue;
                 }
                 let (kind, target) = (&rel.kind, &rel.target);
                 body.push_str(&format!(
-                    r#"<Relationship Id="{id}" Type="{kind}" Target="/{target}"/>"#
+                    r#"<Relationship Id="{id}" Type="{kind}" Target="{prefix}{target}"/>"#
                 ));
             }
             if !body.is_empty() {

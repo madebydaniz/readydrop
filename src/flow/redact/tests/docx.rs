@@ -117,6 +117,13 @@ fn redaction_docx_run_mapping_independent_hits_and_clean_export() {
     assert_eq!(read(&data, &p, true).unwrap().1, expected);
     assert_eq!(fs::read(path).unwrap(), CONTACTS);
     let mut archive = ZipArchive::new(Cursor::new(data)).unwrap();
+    let mut root = String::new();
+    archive
+        .by_name("_rels/.rels")
+        .unwrap()
+        .read_to_string(&mut root)
+        .unwrap();
+    assert!(root.contains(r#"Target="word/document.xml""#));
     for i in 0..archive.len() {
         let mut part = archive.by_index(i).unwrap();
         let mut xml = String::new();
