@@ -370,8 +370,13 @@ fn practice_browse_reopens_without_losing_notes_or_picker(cx: &mut TestAppContex
     click(w, "tour-try");
     assert_eq!(bounds, w.update(|win, _| win.viewport_size()));
     click(w, "tour-add");
-    click(w, "tour-first");
     w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Catalog, win, cx)));
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.book.view, View::Exercise);
+        assert!(v.samples.is_some() && v.shelf.selection_count() == 0);
+    });
+    click(w, "tour-first");
+    w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Quick, win, cx)));
     panel.read_with(w, |v, _| assert_eq!(v.shelf.selection_count(), 1));
     click(w, "tour-second");
     click(w, "arc-create-zip");
@@ -408,4 +413,57 @@ fn practice_close_while_browsing_never_creates_samples(cx: &mut TestAppContext) 
         click(w, "tour-close");
         assert!(owner.read_with(w, |v, _| v.practice().is_none()));
     }
+}
+
+#[gpui::test]
+fn practice_idle_zip_menu_reuses_same_panel_and_restores_focus(cx: &mut TestAppContext) {
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|win, cx| {
+        owner.update(cx, |v, cx| {
+            win.focus(&v.focus, cx);
+            v.open_tour(Entry::Zip, win, cx);
+        })
+    });
+    w.run_until_parked();
+    let initial = owner.read_with(w, |v, _| v.practice().unwrap());
+    let bounds = w.update(|win, _| win.viewport_size());
+    for (entry, expected) in [
+        (Entry::Zip, View::Exercise),
+        (Entry::Catalog, View::Catalog(0)),
+        (Entry::Zip, View::Exercise),
+        (Entry::Quick, View::Guide),
+        (Entry::Zip, View::Exercise),
+        (Entry::Quick, View::Guide),
+    ] {
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(entry, win, cx)));
+        w.run_until_parked();
+        w.update(|win, cx| {
+            let view = owner.read(cx).practice().unwrap();
+            assert_eq!(view.entity_id(), initial.entity_id());
+            assert_eq!(win.viewport_size(), bounds);
+            let p = view.read(cx);
+            assert_eq!(p.book.view, expected);
+            assert!(p.book.short && p.shelf.items.is_empty() && p.samples.is_none() && !p.busy());
+            assert!(p.focus.is_focused(win));
+        });
+    }
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    w.update(|win, cx| {
+        let v = owner.read(cx);
+        assert!(v.practice().is_none() && v.focus.is_focused(win));
+    });
+}
+
+#[gpui::test]
+fn practice_idle_zip_menu_quick_opens_first_lesson(cx: &mut TestAppContext) {
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for entry in [Entry::Zip, Entry::Quick] {
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(entry, win, cx)));
+        w.run_until_parked();
+    }
+    assert!(w.debug_bounds("tour-list").is_some());
+    click(w, "tour-try");
+    click(w, "tour-back");
+    assert!(w.debug_bounds("tour-list").is_some());
 }

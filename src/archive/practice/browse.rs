@@ -195,11 +195,14 @@ impl Browse {
         use Nav::*;
         use View::{Exercise, Guide};
         match (self.view, nav) {
-            (Guide, Nav::Catalog) => {
+            (Guide | Exercise, Nav::Catalog) => {
                 let Some((topic, _)) = self.current() else {
                     return false;
                 };
-                self.view = View::Catalog(topic);
+                self.view = match self.origin.take() {
+                    Some(View::Catalog(previous)) => View::Catalog(previous),
+                    _ => View::Catalog(topic),
+                };
             }
             (View::Catalog(_), Back) => self.view = Guide,
             (Exercise, Back) => {
@@ -212,7 +215,10 @@ impl Browse {
                 self.origin = Some(self.view);
                 self.view = Exercise;
             }
-            (Guide | View::Catalog(_), Quick | Full) if !self.full.is_empty() => {
+            (Guide | View::Catalog(_), Quick | Full) | (Exercise, Quick)
+                if !self.full.is_empty() =>
+            {
+                self.origin = None;
                 self.short = nav == Quick;
                 self.pos = 0;
                 self.view = Guide;
@@ -331,5 +337,32 @@ mod tests {
         assert_eq!(none.view, View::Exercise);
         assert!(none.current().is_none());
         assert!(!none.navigate(Back));
+    }
+
+    #[test]
+    fn tour_idle_zip_menu_routes_keep_topic_and_clear_stale_origin() {
+        let mut b = Browse::new(Entry::Zip, |id| matches!(id, "pin" | "protect"));
+        assert!(!b.navigate(Practice));
+        assert!(b.navigate(Catalog));
+        assert_eq!(b.view, View::Catalog(1));
+        assert!(b.navigate(Topic(6)));
+        assert!(b.navigate(Practice));
+        assert!(b.navigate(Catalog));
+        assert_eq!(b.view, View::Catalog(6));
+        assert!(!b.can_return());
+        assert!(b.navigate(Jump(1)));
+        assert!(b.navigate(Practice));
+        assert!(b.navigate(Back));
+        assert_eq!(b.current().unwrap().1.id, "protect");
+        assert!(!b.short);
+        assert!(b.navigate(Practice));
+        assert!(b.navigate(Quick));
+        assert!(b.short && !b.can_return());
+        assert_eq!(b.current().unwrap().1.id, "pin");
+        let mut empty = Browse::new(Entry::Zip, |_| false);
+        for nav in [Catalog, Quick, Back] {
+            assert!(!empty.navigate(nav));
+            assert_eq!(empty.view, View::Exercise);
+        }
     }
 }

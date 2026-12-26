@@ -13,13 +13,14 @@ use gpui::{Context, Div, Window, div, prelude::*};
 
 impl Practice {
     pub(crate) fn reopen(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
-        if self.book.view == View::Exercise {
+        // An unsuccessful Add can leave a retry notice without any samples.
+        if self.notice.is_some() || self.result.is_some() {
             return;
         }
         match entry {
             Entry::Zip => self.navigate(Nav::Practice, w, cx),
-            Entry::Catalog if self.book.view == View::Guide => self.navigate(Nav::Catalog, w, cx),
-            Entry::Quick if matches!(self.book.view, View::Catalog(_)) || !self.book.short => {
+            Entry::Catalog => self.navigate(Nav::Catalog, w, cx),
+            Entry::Quick if self.book.view != View::Guide || !self.book.short => {
                 self.navigate(Nav::Quick, w, cx)
             }
             _ => {}
