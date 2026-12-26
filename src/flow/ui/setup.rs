@@ -312,7 +312,7 @@ impl Render for LanguagesForm {
                 form::line()
                     .px(pad)
                     .gap(px(10.))
-                    .my(px(if compact { 3. } else { 9. }))
+                    .my(px(if compact { 3. } else { 6. }))
                     .flex_none()
                     .child(self.input("model-search", Search, cx))
                     .child(layout.language_note(colors, count, false)),
@@ -459,7 +459,7 @@ impl Render for LanguagesForm {
                     .flex_col()
                     .items_center()
                     .flex_none()
-                    .py(px(if compact { 4. } else { 11. }))
+                    .py(px(if compact { 3. } else { 6. }))
                     .child(layout.language_note(colors, note, error.is_some()))
                     .children(available),
             )

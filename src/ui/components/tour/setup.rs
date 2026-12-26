@@ -8,6 +8,7 @@ impl Layout<'_> {
             .px(px(self.pick(15., 9.)))
             .text_size(px(self.pick(13., 11.5)))
             .font_weight(FontWeight::SEMIBOLD)
+            .whitespace_nowrap()
             .child(label.clone());
         Control::plain(self.glass(id, label, face))
     }
@@ -60,23 +61,12 @@ impl Layout<'_> {
             .child(trailing)
     }
 
-    fn backdrop(self, colors: Palette, height: f32) -> Div {
-        div()
-            .relative()
-            .flex_none()
-            .w_full()
-            .h(px(height))
-            .overflow_hidden()
-            .flex()
-            .justify_center()
-            .items_center()
-            .child(coast(colors))
-    }
-
     fn heading(self, colors: Palette, id: &'static str) -> impl IntoElement + use<> {
         let title = self.labels.text(id);
         div()
             .id(id)
+            .w_full()
+            .whitespace_nowrap()
             .role(Role::Heading)
             .aria_label(title.clone())
             .text_center()
@@ -90,9 +80,8 @@ impl Layout<'_> {
     }
 
     pub fn welcome(self, colors: Palette, all: Control, skip: Button, start: Button) -> Div {
-        let h = self.pick(271., if self.short { 108. } else { 143. });
-        let k = h / 271.;
-        let mut hero = self.backdrop(colors, h);
+        let k = (self.art - 1.) / 271.;
+        let mut hero = div().relative().w(px(600. * k)).h(px(self.art - 1.));
         for (art, x, y, width) in [
             (art!("explore/lake-ccw12"), 129., 73., 177.),
             (art!("explore/plan-cw11"), 333., 51., 135.),
@@ -101,7 +90,7 @@ impl Layout<'_> {
             hero = hero.child(
                 img(art)
                     .absolute()
-                    .left(px((self.width - 600. * k) / 2. + x * k))
+                    .left(px(x * k))
                     .top(px(y * k))
                     .size(px(width * k))
                     .object_fit(ObjectFit::Contain),
@@ -113,7 +102,8 @@ impl Layout<'_> {
             .items_center()
             .flex_1()
             .min_h_0()
-            .pt(px(self.pick(24., 10.)))
+            .justify_center()
+            .pb(px(self.pick(16., 5.)))
             .px(px(self.pick(76., 24.)))
             .child(self.heading(colors, "setup-title"))
             .child(
@@ -139,13 +129,13 @@ impl Layout<'_> {
             .flex()
             .flex_col()
             .size_full()
-            .child(hero.child(self.top_link(all)))
+            .child(self.hero(colors, hero).child(self.top_link(all)))
             .child(body)
             .child(self.setup_footer(skip, start))
     }
 
     pub fn languages_header(self, colors: Palette, open: Control) -> Div {
-        let h = self.pick(98., if self.short { 45. } else { 66. });
+        let h = (self.art - 1.) * 0.88;
         let k = h / 148.;
         let mut scene = div().relative().w(px(224. * k)).h(px(h)).child(
             img(art!("explore/scan-ccw3"))
@@ -187,17 +177,14 @@ impl Layout<'_> {
                     .child(title),
             )
         }
-        let art = self
-            .backdrop(colors, h)
-            .child(scene)
-            .child(self.top_link(open));
+        let art = self.hero(colors, scene).child(self.top_link(open));
         div()
             .w_full()
             .flex_none()
             .child(art)
             .child(
                 div()
-                    .mt(px(self.pick(15., 3.)))
+                    .mt(px(self.pick(8., 3.)))
                     .child(self.heading(colors, "setup-languages")),
             )
             .when(!self.compact, |s| {

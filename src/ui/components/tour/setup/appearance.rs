@@ -150,7 +150,7 @@ impl Layout<'_> {
             .justify_between()
             .px(px(15.))
             .w_full()
-            .h(px(self.pick(34., if self.short { 28. } else { 26. })))
+            .h(px(self.pick(35., if self.short { 29. } else { 26. })))
             .mb(px(4.))
             .rounded(px(10.))
             .text_size(px(self.pick(15., 13.)))
@@ -202,19 +202,19 @@ impl Layout<'_> {
         list: form::ControlGroup,
         next: Button,
     ) -> Div {
-        let h = self.pick(148., if self.short { 51. } else { 69. });
+        let scale = (self.art - 1.) / 177.;
         div()
             .flex()
             .flex_col()
             .size_full()
             .items_center()
             .child(
-                self.backdrop(colors, h)
-                    .child(translation_picture(h / 148.))
+                self.hero(colors, translation_picture(scale))
                     .child(self.top_link(all)),
             )
             .child(
                 div()
+                    .w_full()
                     .my(px(self.pick(12., 4.)))
                     .child(self.heading(colors, "setup-choose-language")),
             )
@@ -276,14 +276,13 @@ impl Layout<'_> {
         back: Button,
         next: Button,
     ) -> Div {
-        let h = self.pick(211., if self.short { 80. } else { 103. });
+        let scale = (self.art - 1.) / 192.;
         div()
             .flex()
             .flex_col()
             .size_full()
             .child(
-                self.backdrop(colors, h)
-                    .child(settings_picture(h / 211.))
+                self.hero(colors, settings_picture(scale))
                     .child(self.top_link(all)),
             )
             .child(

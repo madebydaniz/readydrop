@@ -272,9 +272,9 @@ fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut Test
     click(w, "tour-try");
     click(w, "tour-add");
     for (width, height, tw, th) in [
-        (600., 520., 143., 179.),
-        (400., 304., 117., 101.),
-        (400., 264., 117., 101.),
+        (600., 520., 143., 174.),
+        (400., 304., 117., 92.),
+        (400., 264., 117., 71.),
     ] {
         let viewport = size(px(width), px(height));
         w.simulate_resize(viewport);
@@ -283,6 +283,8 @@ fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut Test
         let other = w.debug_bounds("tour-second").unwrap();
         assert_eq!(tile.size, size(px(tw), px(th)));
         assert_eq!(tile.size, other.size);
+        let art = w.debug_bounds("tour-art").unwrap();
+        assert!(art.top() <= tile.top() && tile.bottom() <= art.bottom());
         assert!(tile.right() <= other.left() || other.right() <= tile.left());
         let action = w.debug_bounds("arc-create-zip").unwrap();
         assert!(tile.bottom() < action.top() && action.bottom() <= viewport.height);
@@ -525,6 +527,26 @@ fn first_run_standalone_setup_and_skip_all_never_install(cx: &mut TestAppContext
         assert_eq!(FirstRun::resume(dir), Some(FirstRun::Skipped));
         assert!(!dir.join("OCR/models-v1/fra.traineddata").exists());
         owner.read_with(w, |v, _| assert!(v.practice().is_none()));
+    }
+}
+
+#[gpui::test]
+fn first_run_keeps_the_illustration_boundary_across_steps(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| crate::settings::profile::install(dir.path(), "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    let art = w.debug_bounds("tour-art").unwrap();
+    for key in [
+        "setup-next",
+        "setup-next",
+        "setup-start",
+        "tour-next",
+        "setup-skip",
+    ] {
+        click(w, key);
+        assert_eq!(w.debug_bounds("tour-art"), Some(art), "{key}");
     }
 }
 

@@ -134,20 +134,13 @@ impl<'a> Layout<'a> {
     }
 
     fn art_height(size: Size<Pixels>) -> f32 {
-        let height = size.height.as_f32();
-        let compact = Self::compact(size);
-        let short = height < 300.;
-        let art: f32 = if compact {
-            if short { 120. } else { 143. }
+        if !Self::compact(size) {
+            192.
+        } else if size.height < px(300.) {
+            78.
         } else {
-            280.
-        };
-        let reserve = if compact {
-            if short { 144. } else { 161. }
-        } else {
-            240.
-        };
-        art.min((height - reserve).max(108.))
+            100.
+        }
     }
 
     fn pick(self, regular: f32, compact: f32) -> f32 {
@@ -160,6 +153,7 @@ impl<'a> Layout<'a> {
 
     pub fn hero(self, colors: Palette, content: impl IntoElement) -> Div {
         div()
+            .debug_selector(|| "tour-art".into())
             .relative()
             .flex_none()
             .w_full()
@@ -195,9 +189,10 @@ impl<'a> Layout<'a> {
         let border = if selected { 2. } else { 1. };
         let inset = self.pick(7., 4.5) - border;
         let front = if selected { 0x0456c7ff } else { 0x082051c0 };
+        let height = self.pick(118., if self.short { 39. } else { 57. });
         let note = img(if first { plan() } else { art!("notes") })
-            .w(px(self.pick(123., 67.) * 112. / 144.))
-            .h(px(self.pick(123., 67.)))
+            .w(px(height * 112. / 144.))
+            .h(px(height))
             .object_fit(ObjectFit::Contain);
         let tick = div()
             .absolute()
@@ -221,7 +216,7 @@ impl<'a> Layout<'a> {
             });
         let label = div()
             .absolute()
-            .bottom(px(self.pick(13., 7.) - border))
+            .bottom(px(self.pick(13., 5.) - border))
             .w(px(self.pick(116., 96.)))
             .h(px(self.pick(27., 21.)))
             .rounded_full()
@@ -249,7 +244,7 @@ impl<'a> Layout<'a> {
             .flex_col()
             .items_center()
             .w(px(self.pick(143., 117.)))
-            .h(px(self.pick(179., 101.)))
+            .h(px(self.pick(174., if self.short { 71. } else { 92. })))
             .rounded(px(radius))
             .bg(rgba(if selected { 0xffffff52 } else { 0xffffff2b }))
             .border(px(border))
@@ -327,7 +322,7 @@ impl<'a> Layout<'a> {
             .flex_col()
             .items_center()
             .px(px(self.pick(26., 10.)))
-            .pt(px(self.pick(28., if self.short { 11. } else { 17. })))
+            .pt(px(self.pick(53., if self.short { 25. } else { 32. })))
             .gap(px(self.pick(10., 6.)))
             .text_center()
             .child(
