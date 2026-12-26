@@ -25,7 +25,11 @@ const UNSUPPORTED: &str = "flow-unsupported";
 
 // Window teardown requests cancellation but can leave a helper alive on quit.
 // Keep GPUI's bounded shutdown open until the worker drops its staging files.
-fn spawn_job<T, C, F>(cx: &gpui::App, cancel: C, run: F) -> impl Future<Output = T> + use<T, C, F>
+pub(crate) fn spawn_job<T, C, F>(
+    cx: &gpui::App,
+    cancel: C,
+    run: F,
+) -> impl Future<Output = T> + use<T, C, F>
 where
     T: Send + 'static,
     C: Fn() + 'static,

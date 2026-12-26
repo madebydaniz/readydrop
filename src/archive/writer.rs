@@ -21,7 +21,7 @@ use zip::{AesMode, CompressionMethod, ZipWriter, write::SimpleFileOptions};
 pub struct Partial {
     #[serde(with = "crate::path_serde::single")]
     path: PathBuf,
-    id: Identity,
+    pub(super) id: Identity,
 }
 impl Partial {
     pub(crate) fn track(file: &NamedTempFile) -> io::Result<Self> {
@@ -169,6 +169,11 @@ impl Entry {
 }
 
 impl Job {
+    pub fn run_guarded(self, stage: Staging) -> Result<u64, String> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(stage)))
+            .unwrap_or_else(|_| Err(tr("arc-failed")))
+    }
+
     pub fn run(self, mut staging: Staging) -> Result<u64, String> {
         #[cfg(test)]
         self.progress.writer_starts.fetch_add(1, Ordering::SeqCst);

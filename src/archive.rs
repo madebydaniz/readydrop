@@ -1,4 +1,5 @@
 mod plan;
+pub(crate) mod practice;
 pub mod ui;
 mod writer;
 pub(crate) use writer::Partial;

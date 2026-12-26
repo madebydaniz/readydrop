@@ -228,6 +228,23 @@ impl Shelf {
         }
     }
 
+    pub(crate) fn add_results(&mut self, paths: &[PathBuf], selected: &[PathBuf]) {
+        self.add(paths);
+        self.cleared = selected.is_empty();
+        for item in &mut self.items {
+            item.selected = selected.contains(&item.path);
+            if paths.contains(&item.path) {
+                item.reference.remember(&item.path);
+                if let Ok(meta) = item.source().checked_metadata() {
+                    item.withdrawn = false;
+                    item.bytes = Some(meta.len());
+                    item.availability = crate::shelf::Availability::Available;
+                }
+            }
+        }
+        self.sort_by(self.sort);
+    }
+
     pub fn add(&mut self, paths: &[PathBuf]) -> usize {
         let mut seen: HashSet<&Path> = self.items.iter().map(|item| item.path.as_path()).collect();
         let mut skipped = 0;
@@ -423,7 +440,7 @@ impl Shelf {
         self.cleared || self.items.iter().any(|i| i.selected)
     }
 
-    fn set_selection(&mut self, all: bool) {
+    pub(crate) fn set_selection(&mut self, all: bool) {
         for item in &mut self.items {
             item.selected = all && item.available();
         }

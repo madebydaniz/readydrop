@@ -1,0 +1,253 @@
+use super::*;
+use crate::{
+    archive::{Format, Protection},
+    shelf::window::RevealRequests,
+    ui::components::form::{activate_key, click},
+};
+use gpui::{ExternalPaths, TestAppContext, px, size};
+use std::fs;
+
+#[gpui::test]
+fn practice_picker_retry_reveal_finish_and_replay(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let normal = temp.path().join("normal.txt");
+    fs::write(&normal, b"real").unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    let focus = w.update(|win, cx| {
+        cx.set_global(RevealRequests::default());
+        let focus = win.focused(cx).unwrap();
+        owner.update(cx, |v, cx| {
+            v.shelf
+                .add_results(std::slice::from_ref(&normal), std::slice::from_ref(&normal));
+            v.archive.format = Some(Format::SevenZip);
+            v.archive.protection = Some(Protection::Saved);
+            v.start_practice(win, cx);
+        });
+        focus
+    });
+    w.run_until_parked();
+    w.simulate_resize(size(px(400.), px(264.)));
+    w.run_until_parked();
+    click(w, "tour-add");
+    let samples = owner.read_with(w, |v, cx| {
+        v.practice()
+            .unwrap()
+            .read(cx)
+            .samples
+            .as_ref()
+            .unwrap()
+            .paths()
+    });
+    assert_eq!(samples.len(), 2);
+    click(w, "tour-first");
+    click(w, "arc-create-zip");
+    assert!(!w.did_prompt_for_paths());
+    click(w, "tour-second");
+    let result = temp.path().join("ReadyDrop Demo.zip");
+    click(w, "arc-create-zip");
+    assert!(w.did_prompt_for_paths());
+    w.simulate_path_prompt_response(|opts| {
+        assert!(opts.directories && !opts.files);
+        None
+    });
+    w.run_until_parked();
+    assert!(!result.exists());
+    fs::write(&result, b"existing").unwrap();
+    let save = |w: &mut gpui::VisualTestContext| {
+        click(w, "arc-retry");
+        w.simulate_path_prompt_response(|_| Some(vec![temp.path().into()]));
+        w.run_until_parked();
+    };
+    save(w);
+    assert_eq!(fs::read(&result).unwrap(), b"existing");
+    fs::remove_file(&result).unwrap();
+    save(w);
+    assert!(samples.iter().all(|p| p.is_file()));
+    assert_eq!(
+        zip::ZipArchive::new(fs::File::open(&result).unwrap())
+            .unwrap()
+            .len(),
+        2
+    );
+    click(w, "video-reveal");
+    w.update(|_, cx| {
+        assert_eq!(
+            cx.global::<RevealRequests>().0,
+            std::slice::from_ref(&result)
+        )
+    });
+    fs::remove_file(&result).unwrap();
+    click(w, "video-reveal");
+    assert!(w.debug_bounds("tour-finish").is_none());
+    save(w);
+    click(w, "tour-finish");
+    w.update(|win, cx| {
+        assert!(focus.is_focused(win));
+        let v = owner.read(cx);
+        assert!(v.action_panel.is_none());
+        assert_eq!(v.archive.format, Some(Format::SevenZip));
+        assert_eq!(v.archive.protection, Some(Protection::Saved));
+        assert_eq!(v.shelf.selection_count(), 1);
+        assert_eq!(v.shelf.items[0].path, normal);
+    });
+    assert!(result.is_file());
+    assert!(samples.iter().all(|p| !p.exists()));
+    assert_eq!(fs::read(normal).unwrap(), b"real");
+}
+
+#[gpui::test]
+fn practice_invite_keyboard_and_incoming_work(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update(w, |v, cx| v.offer_practice(cx));
+    w.run_until_parked();
+    click(w, "tour-start");
+    w.simulate_resize(size(px(400.), px(264.)));
+    w.run_until_parked();
+    w.simulate_keystrokes("tab tab");
+    activate_key(w, "enter");
+    w.simulate_keystrokes("tab tab");
+    activate_key(w, "space");
+    w.simulate_keystrokes("tab");
+    activate_key(w, "space");
+    owner.read_with(w, |v, cx| {
+        assert_eq!(v.practice().unwrap().read(cx).shelf.selection_count(), 2)
+    });
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    assert!(w.debug_bounds("tour-start").is_none());
+    for (i, dropped) in [true, false].into_iter().enumerate() {
+        let path = temp.path().join(format!("personal-{i}"));
+        fs::write(&path, "private").unwrap();
+        w.update(|win, cx| owner.update(cx, |v, cx| v.start_practice(win, cx)));
+        w.run_until_parked();
+        click(w, "tour-add");
+        let paths = ExternalPaths(vec![path.clone()].into());
+        if dropped {
+            w.update(|win, cx| {
+                owner.update(cx, |v, cx| {
+                    v.receive(gpui::Task::ready(Ok(Some(paths))), true, win, cx)
+                })
+            });
+        } else {
+            w.update(|_, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem {
+                    entries: vec![gpui::ClipboardEntry::ExternalPaths(paths)],
+                })
+            });
+            w.simulate_keystrokes("ctrl-v ctrl-v");
+        }
+        w.run_until_parked();
+        w.update(|win, cx| {
+            let v = owner.read(cx);
+            assert!(v.action_panel.is_none());
+            assert!(v.focus.is_focused(win));
+            assert_eq!(v.shelf.items.len(), i + 1);
+            assert!(v.shelf.items.iter().any(|item| item.path == path));
+        });
+    }
+}
+
+#[gpui::test]
+fn practice_exit_ignores_old_picker_and_cancels_worker(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    let enter = |w: &mut gpui::VisualTestContext| {
+        w.update(|win, cx| owner.update(cx, |v, cx| v.start_practice(win, cx)));
+        w.run_until_parked();
+        w.simulate_resize(size(px(400.), px(304.)));
+        w.run_until_parked();
+        click(w, "tour-add");
+        w.update(|win, cx| {
+            let panel = owner.read(cx).practice().unwrap();
+            panel.update(cx, |v, cx| {
+                let paths = v.samples.as_ref().unwrap().paths();
+                v.add(win, cx);
+                assert_eq!(paths, v.samples.as_ref().unwrap().paths());
+                assert_eq!(v.shelf.items.len(), 2);
+                v.shelf.set_selection(true);
+                cx.notify();
+            });
+            panel
+        })
+    };
+    let old = enter(w);
+    w.run_until_parked();
+    click(w, "arc-create-zip");
+    assert!(w.did_prompt_for_paths());
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    let current = enter(w);
+    w.simulate_path_prompt_response(|_| Some(vec![temp.path().into()]));
+    w.run_until_parked();
+    w.update(|win, cx| {
+        assert!(old.read(cx).samples.is_none());
+        assert!(current.read(cx).result.is_none());
+        current.update(cx, |v, cx| {
+            let path = v.samples.as_ref().unwrap().paths()[0].clone();
+            v.create(temp.path().into(), cx);
+            let progress = v.job.clone().unwrap();
+            v.exit(win, cx);
+            assert!(progress.check().is_err());
+            assert!(path.exists(), "worker still holds samples");
+        });
+        owner.update(cx, |v, cx| v.start_practice(win, cx));
+    });
+    w.run_until_parked();
+    owner.read_with(w, |v, cx| {
+        let p = v.practice().unwrap();
+        assert_ne!(p, current);
+        assert!(p.read(cx).shelf.items.is_empty() && !p.read(cx).busy());
+    });
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn practice_cleanup_preserves_changes_even_when_replaced_with_identical_bytes() {
+    let samples = Samples::create().unwrap();
+    let paths = samples.paths();
+    let dir = paths[0].parent().unwrap();
+    let extra = dir.join("extra");
+    let moved = dir.join("moved");
+    fs::write(&extra, "other").unwrap();
+    fs::rename(&paths[0], &moved).unwrap();
+    fs::copy(&moved, &paths[0]).unwrap();
+    fs::write(&paths[1], "modified").unwrap();
+    let mut shelf = Shelf::default();
+    shelf.add_results(&paths, &paths);
+    let out = tempfile::tempdir().unwrap();
+    assert!(
+        samples
+            .archive(shelf.batch(), out.path(), Progress::default())
+            .is_err()
+    );
+    assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
+    drop(samples);
+    assert_eq!(fs::read(&paths[0]).unwrap(), fs::read(&moved).unwrap());
+    assert_eq!(fs::read(&paths[1]).unwrap(), b"modified");
+    assert_eq!(fs::read(&extra).unwrap(), b"other");
+    for p in [&paths[0], &paths[1], &extra, &moved] {
+        fs::remove_file(p).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
+    fs::remove_dir(dir.parent().unwrap()).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn practice_never_follows_a_redirected_folder() {
+    let samples = Samples::create().unwrap();
+    let paths = samples.paths();
+    let dir = paths[0].parent().unwrap();
+    let moved = dir.with_file_name("relocated");
+    fs::rename(dir, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, dir).unwrap();
+    drop(samples);
+    assert!(dir.is_symlink() && paths.iter().all(|p| p.is_file()));
+    fs::remove_file(dir).unwrap();
+    for p in &paths {
+        fs::remove_file(moved.join(p.file_name().unwrap())).unwrap();
+    }
+    fs::remove_dir(moved).unwrap();
+    fs::remove_dir(dir.parent().unwrap()).unwrap();
+}

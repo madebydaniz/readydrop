@@ -3,6 +3,7 @@ use crate::content::Kind;
 use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::{Control, icon_button as control};
 use crate::ui::components::edge_handle::{self, Direction};
+use crate::ui::components::form;
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
 
@@ -200,6 +201,13 @@ impl ShelfWindow {
                         })
                         .map(item),
                 );
+                if self.can_practice() {
+                    rows.push(
+                        row("tour-replay", INFO)
+                            .on_click(cx.listener(|this, _, w, cx| this.start_practice(w, cx)))
+                            .into_any_element(),
+                    );
+                }
                 if self.motion.is_some() {
                     rows.push(
                         row("snap-edge", "M3 4h18v16H3zM7 4v16m9-12-4 4 4 4")
@@ -473,16 +481,31 @@ impl ShelfWindow {
                     .right(px(7.))
                     .top(px(7.)),
             );
-            panel.child(
-                div()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(colors.disabled))
-                    .max_w(px(174.))
-                    .text_center()
-                    .line_height(px(19.))
-                    .child(tr("drop-files")),
-            )
+            panel
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(colors.disabled))
+                        .max_w(px(174.))
+                        .text_center()
+                        .line_height(px(19.))
+                        .child(tr("drop-files")),
+                )
+                .when(self.invite, |panel| {
+                    panel.gap_2().pt_4().child(
+                        form::stack()
+                            .items_center()
+                            .max_w(px(170.))
+                            .child(form::hint(tr("tour-invite")))
+                            .child(form::action("tour-start", true, cx, Self::start_practice))
+                            .child(form::action("transfer-skip", false, cx, |v, w, cx| {
+                                v.invite = false;
+                                w.focus(&v.focus, cx);
+                                cx.notify();
+                            })),
+                    )
+                })
         }
     }
 
@@ -962,7 +985,13 @@ impl Render for ShelfWindow {
                 .h(self.requested.height - px(2.))
         };
         if let Some(panel) = &self.action_panel {
-            let surface = surface.id("action-shelf");
+            let surface = surface
+                .id("action-shelf")
+                .when(self.practice().is_some(), |s| {
+                    s.on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| {
+                        this.dropped(paths.paths(), w, cx);
+                    }))
+                });
             if constrained && !panel.scrolls_body {
                 return surface
                     .overflow_scroll()
@@ -1056,6 +1085,10 @@ impl Render for ShelfWindow {
                             this.popup = Some((ShelfMenu::Actions, button));
                         }
                         cx.stop_propagation();
+                        cx.notify();
+                    } else if this.invite {
+                        this.invite = false;
+                        window.focus(&this.focus, cx);
                         cx.notify();
                     } else if this.expanded {
                         this.toggle(window, cx);

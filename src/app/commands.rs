@@ -36,6 +36,7 @@ fn dispatch(action: StatusAction, cx: &mut App) {
         StatusAction::About => about::open(cx),
         StatusAction::Preferences => preferences::open(cx),
         StatusAction::Updates => preferences::check_updates(cx),
+        StatusAction::Practice => super::replay(cx),
         StatusAction::Quit => cx.quit(),
         StatusAction::Clear => recovery::clear(cx),
         StatusAction::Reopen(index) => recovery::reopen(index, cx),

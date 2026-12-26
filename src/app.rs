@@ -148,6 +148,52 @@ pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
     }
 }
 
+fn fresh_profile(dir: &Path) -> bool {
+    match fs::read_dir(dir) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+fn open_practice(cx: &mut App, invite: bool) {
+    let task = build_window(cx, None, None, false, None);
+    cx.spawn(async move |cx| {
+        let handle = task.await?;
+        handle.update(cx, |v, w, cx| {
+            if invite {
+                v.offer_practice(cx);
+            } else if v.shelf.items.is_empty() {
+                v.start_practice(w, cx);
+            }
+        })
+    })
+    .detach_and_log_err(cx);
+}
+
+#[cfg(target_os = "macos")]
+fn replay(cx: &mut App) {
+    // AppKit's ordered windows can omit floating Shelf panels.
+    let active = cx.active_window();
+    let target = cx
+        .windows()
+        .into_iter()
+        .filter_map(|h| {
+            let window = h.downcast::<ShelfWindow>()?;
+            let view = window.read(cx).ok()?;
+            let ongoing = view.practice().is_some();
+            (ongoing || view.can_practice()).then_some(((!ongoing, Some(h) != active), window))
+        })
+        .min_by_key(|(priority, _)| *priority);
+    if let Some((_, window)) = target {
+        let _ = window.update(cx, |v, w, cx| {
+            v.start_practice(w, cx);
+            w.activate_window();
+        });
+    } else {
+        open_practice(cx, false);
+    }
+}
+
 pub fn run() -> io::Result<()> {
     let dir = if let Some(test) = option_env!("RD_UPDATER_TEST_PROFILE") {
         std::path::PathBuf::from(test)
@@ -156,6 +202,8 @@ pub fn run() -> io::Result<()> {
             .ok_or_else(|| io::Error::other("no local data directory"))?
             .join("ReadyDrop")
     };
+    // The persistent instance lock also records prior use, even after Skip.
+    let fresh = fresh_profile(&dir);
     let Some(_lock) = lock_instance(&dir)? else {
         return Ok(());
     };
@@ -180,13 +228,36 @@ pub fn run() -> io::Result<()> {
         commands::install(cx);
         let _recovered = recovery::recover(cx);
         crate::updates::install(cx);
-        #[cfg(not(target_os = "macos"))]
-        {
-            if !_recovered {
-                open_shelf(cx);
-            }
-            cx.activate(true);
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        let startup: Vec<_> = args
+            .iter()
+            .take_while(|arg| !arg.to_string_lossy().starts_with('-'))
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute() && p.exists())
+            .collect();
+        if !startup.is_empty() {
+            open_window(cx, None, Some(ExternalPaths(startup.into())), false);
+        } else if !_recovered && fresh && args.is_empty() && cx.windows().is_empty() {
+            open_practice(cx, true);
+        } else if !_recovered {
+            #[cfg(not(target_os = "macos"))]
+            open_shelf(cx);
         }
+        #[cfg(not(target_os = "macos"))]
+        cx.activate(true);
     });
     Ok(())
+}
+
+#[test]
+fn practice_only_on_an_unused_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(fresh_profile(dir.path()));
+    assert!(fresh_profile(&dir.path().join("new")));
+    let lock = lock_instance(dir.path()).unwrap().unwrap();
+    drop(lock);
+    assert!(!fresh_profile(dir.path()));
+    let legacy = tempfile::tempdir().unwrap();
+    fs::write(legacy.path().join("unknown"), "").unwrap();
+    assert!(!fresh_profile(legacy.path()));
 }

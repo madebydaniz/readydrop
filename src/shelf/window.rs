@@ -42,6 +42,7 @@ pub(crate) fn panel_size(expanded: bool) -> Size<Pixels> {
 pub(crate) struct InlinePanel {
     view: gpui::AnyView,
     scrolls_body: bool,
+    previous: Option<FocusHandle>,
     _resize: gpui::Subscription,
 }
 
@@ -73,6 +74,7 @@ pub(crate) struct ShelfWindow {
     pub(crate) overrides: crate::settings::profile::Overrides,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
+    invite: bool,
     pub(crate) expanded: bool,
     pub(crate) grid: bool,
     pub(crate) popup: Option<(ShelfMenu, Bounds<Pixels>)>,
@@ -130,6 +132,7 @@ impl ShelfWindow {
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
             media: Default::default(),
+            invite: false,
             action_panel: None,
             #[cfg(test)]
             move_requests: 0,
@@ -326,6 +329,7 @@ impl ShelfWindow {
             if shelf.read(cx).action_panel.is_some() || shelf.read(cx).running.is_some() {
                 return;
             }
+            let previous = w.focused(cx);
             let panel = cx.new(|cx| build(w, cx));
             shelf.update(cx, |view, cx| {
                 let mut size = measure(panel.read(cx), cx);
@@ -347,6 +351,7 @@ impl ShelfWindow {
                 view.action_panel = Some(InlinePanel {
                     view: panel.into(),
                     scrolls_body,
+                    previous,
                     _resize: resize,
                 });
                 cx.notify();
@@ -366,9 +371,59 @@ impl ShelfWindow {
             .unwrap()
     }
 
+    pub(crate) fn offer_practice(&mut self, cx: &mut Context<Self>) {
+        if self.shelf.items.is_empty() && self.can_practice() {
+            self.invite = true;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn can_practice(&self) -> bool {
+        self.action_panel.is_none()
+            && self.running.is_none()
+            && self.retry.is_none()
+            && self.transfer_dialog.is_none()
+            && !self.transferring
+            && self.outgoing.is_none()
+            && self.dock.edge().is_none()
+            && self.editor.is_none()
+    }
+
+    pub(crate) fn practice(&self) -> Option<gpui::Entity<archive::practice::Practice>> {
+        self.action_panel.as_ref()?.view.clone().downcast().ok()
+    }
+
+    pub(crate) fn start_practice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_practice() {
+            return;
+        }
+        if self.invite || self.popup.is_some() {
+            w.focus(&self.focus, cx);
+        }
+        self.invite = false;
+        self.popup = None;
+        Self::inline_scrolling_body(
+            w,
+            cx,
+            |_, _| panel_size(true),
+            archive::practice::Practice::new,
+        );
+    }
+
+    pub(crate) fn interrupt_practice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.invite = false;
+        if let Some(panel) = self.practice() {
+            panel.update(cx, |v, _| v.stop());
+            self.restore_shelf(w, cx);
+        }
+    }
+
     pub(crate) fn restore_shelf(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let previous = self
+            .practice()
+            .and_then(|_| self.action_panel.as_ref()?.previous.clone());
         self.action_panel = None;
-        w.focus(&self.focus, cx);
+        w.focus(previous.as_ref().unwrap_or(&self.focus), cx);
         self.resize_panel(panel_size(self.expanded), w, cx);
     }
 
@@ -420,20 +475,8 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.shelf.add(paths);
-        self.shelf.cleared = selected.is_empty();
-        for item in &mut self.shelf.items {
-            item.selected = selected.contains(&item.path);
-            if paths.contains(&item.path) {
-                item.reference.remember(&item.path);
-                if let Ok(meta) = item.source().checked_metadata() {
-                    item.withdrawn = false;
-                    item.bytes = Some(meta.len());
-                    item.availability = crate::shelf::Availability::Available;
-                }
-            }
-        }
-        self.shelf.sort_by(self.shelf.sort);
+        self.interrupt_practice(window, cx);
+        self.shelf.add_results(paths, selected);
         self.watch_files(window, cx);
         self.refresh_title(window, cx);
         cx.notify();
@@ -445,6 +488,7 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.interrupt_practice(window, cx);
         self.popup = None;
         self.dismiss_editor(window, cx);
         let before = self.shelf.items.len();

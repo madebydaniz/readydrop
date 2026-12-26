@@ -172,6 +172,12 @@ fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, cx: &mut App
     });
 }
 
+pub(super) fn output_path(folder: &Path, name: &str, options: &Options) -> Option<PathBuf> {
+    folder
+        .is_absolute()
+        .then(|| folder.join(format!("{}.{}", basename(name), options.format.extension())))
+}
+
 fn basename(name: &str) -> String {
     let name = name.trim().trim_end_matches(['.', ' ']);
     let stem = Path::new(name);
@@ -384,13 +390,7 @@ impl Panel {
         self.prepare(cx);
     }
     fn output(&self, options: &Options) -> Option<PathBuf> {
-        self.folder.is_absolute().then(|| {
-            self.folder.join(format!(
-                "{}.{}",
-                basename(&self.name),
-                options.format.extension()
-            ))
-        })
+        output_path(&self.folder, &self.name, options)
     }
     fn prepare(&mut self, cx: &mut Context<Self>) {
         self.progress.cancel();
@@ -700,11 +700,8 @@ impl Panel {
                 {
                     return Err(tr("history-error"));
                 }
-                cx.background_spawn(async move {
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task.run(stage)))
-                        .unwrap_or_else(|_| Err(tr("arc-failed")))
-                })
-                .await
+                cx.background_spawn(async move { task.run_guarded(stage) })
+                    .await
             }
             .await;
             let _ = owner.update(cx, |view, w, cx| {

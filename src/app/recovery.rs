@@ -364,6 +364,7 @@ pub fn present(saved: Arc<SavedShelf>, files: Option<gpui::ExternalPaths>, cx: &
                 if let Some(files) = files {
                     view.collect(files.paths(), window, cx);
                 }
+                view.interrupt_practice(window, cx);
                 view.reveal_docked(cx);
                 window.activate_window();
             });

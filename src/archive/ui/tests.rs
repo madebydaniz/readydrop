@@ -495,3 +495,69 @@ fn shelf_panels_keep_app_defaults_read_only(cx: &mut gpui::TestAppContext) {
     });
     assert_eq!(std::fs::read(path).unwrap(), saved);
 }
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn ordinary_zip_after_practice_keeps_the_selected_input_and_defaults(
+    cx: &mut gpui::TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("normal.txt");
+    let other = dir.path().join("other.txt");
+    let history = dir.path().join("history.json");
+    let defaults = dir.path().join("archives.json");
+    fs::write(&path, "normal").unwrap();
+    fs::write(&other, "unselected").unwrap();
+    cx.update(|cx| {
+        install(cx, defaults.clone());
+        recovery::install(cx, history.clone());
+        cx.global_mut::<Defaults>()
+            .save(Options {
+                compression: Compression::Fast,
+                ..Default::default()
+            })
+            .unwrap();
+    });
+    let initial = fs::read(&defaults).unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|win, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf
+                .add_results(&[path.clone(), other], std::slice::from_ref(&path));
+            v.start_practice(win, cx);
+        })
+    });
+    w.run_until_parked();
+    use crate::ui::components::form::click;
+    click(w, "tour-add");
+    click(w, "transfer-skip");
+    w.update(|win, cx| owner.update(cx, |v, cx| v.perform(crate::ShelfAction::Archive, win, cx)));
+    w.run_until_parked();
+    w.executor().advance_clock(Duration::from_millis(150));
+    w.run_until_parked();
+    w.update(|win, cx| {
+        let panel = owner.read(cx).panel::<Panel>();
+        panel.update(cx, |p, cx| {
+            assert_eq!(p.options(cx).compression, Compression::Fast);
+            assert_eq!(p.sources.len(), 1);
+            assert_eq!(p.sources[0].path, path);
+            p.folder = dir.path().into();
+            p.show_in = ShowIn::Current;
+            p.start(win, cx);
+        });
+    });
+    w.run_until_parked();
+    let mut zip =
+        zip::ZipArchive::new(fs::File::open(dir.path().join("normal.zip")).unwrap()).unwrap();
+    assert_eq!(zip.len(), 1);
+    assert_eq!(
+        std::io::read_to_string(zip.by_name("normal.txt").unwrap()).unwrap(),
+        "normal"
+    );
+    assert_eq!(fs::read(defaults).unwrap(), initial);
+    assert!(
+        !fs::read_to_string(history)
+            .unwrap()
+            .contains("readydrop-practice")
+    );
+}
