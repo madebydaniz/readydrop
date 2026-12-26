@@ -206,15 +206,28 @@ struct Watch {
     prior: Option<Snapshot>,
     baseline: Snapshot,
     finished: HashMap<PathBuf, (Version, Outcome)>,
+    #[cfg(test)]
+    traversals: usize,
 }
 impl Watch {
     fn poll(&mut self, files: Snapshot) -> Vec<(PathBuf, Version)> {
         let mut ready = vec![];
         if let Some(prior) = &self.prior {
             self.baseline.retain(|p, id| files.get(p) == Some(id));
-            self.finished.retain(|p, (id, _)| files.get(p) == Some(id));
-            // After retention every baseline entry still matches this snapshot.
-            if self.baseline.len() < files.len() {
+            // Count the union: a late completion can overlap the baseline.
+            let mut covered = self.baseline.len();
+            self.finished.retain(|p, (id, _)| {
+                let current = files.get(p) == Some(id);
+                if current && !self.baseline.contains_key(p) {
+                    covered += 1;
+                }
+                current
+            });
+            if covered < files.len() {
+                #[cfg(test)]
+                {
+                    self.traversals += 1;
+                }
                 for (path, id) in &files {
                     if id.0 > 0
                         && prior.get(path) == Some(id)
@@ -343,6 +356,49 @@ mod tests {
         assert!(watch.poll(Snapshot::new()).is_empty());
         assert!(watch.poll(snapshot(2)).is_empty());
         assert_eq!(watch.poll(snapshot(2)), [changed]);
+    }
+
+    #[test]
+    fn finished_versions_skip_traversal_without_hiding_untracked_files() {
+        let version = |n| (n, SystemTime::UNIX_EPOCH);
+        let a = PathBuf::from("a.mp4");
+        let b = PathBuf::from("b.mp4");
+        let c = PathBuf::from("c.mp4");
+        let mut files = Snapshot::from([(a.clone(), version(1)), (b.clone(), version(1))]);
+        let mut watch = Watch::default();
+        assert!(watch.poll(files.clone()).is_empty());
+        files.insert(a.clone(), version(2));
+        assert!(watch.poll(files.clone()).is_empty());
+        assert_eq!(watch.poll(files.clone()), [(a.clone(), version(2))]);
+        watch
+            .finished
+            .insert(a.clone(), (version(2), Outcome::Succeeded));
+        let before = watch.traversals;
+        assert!(watch.poll(files.clone()).is_empty());
+        assert_eq!(watch.traversals, before);
+
+        // A late completion may also be represented in the baseline.
+        watch
+            .finished
+            .insert(b.clone(), (version(1), Outcome::Cancelled));
+        files.insert(c.clone(), version(0));
+        assert!(watch.poll(files.clone()).is_empty());
+        assert!(watch.poll(files.clone()).is_empty());
+        for size in [4, 7] {
+            files.insert(c.clone(), version(size));
+            assert!(watch.poll(files.clone()).is_empty());
+        }
+        assert_eq!(watch.poll(files.clone()), [(c.clone(), version(7))]);
+        watch
+            .finished
+            .insert(c.clone(), (version(7), Outcome::Failed));
+        assert!(watch.poll(files.clone()).is_empty());
+        files.remove(&c);
+        let d = PathBuf::from("d.mp4");
+        files.insert(d.clone(), version(7));
+        assert!(watch.poll(files.clone()).is_empty());
+        assert!(!watch.finished.contains_key(&c));
+        assert_eq!(watch.poll(files), [(d, version(7))]);
     }
 
     #[test]
