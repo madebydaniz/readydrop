@@ -170,7 +170,16 @@ fn redaction_regex_pdf_and_image_word_boxes_are_page_local() {
             .1;
         assert!(search(doc, pattern).unwrap().added > 0);
         let hit = doc.hits.iter().find(|h| h.boxes == [expected]).unwrap();
-        assert!(hit.selected && hit.category == REGEX);
+        assert_eq!(hit.category, REGEX);
+        assert!(doc.partial_word(hit) && !hit.selected && doc.needs_inspection());
+        assert!(!doc.confirm(true));
+        doc.hits
+            .iter_mut()
+            .find(|h| h.boxes == [expected])
+            .unwrap()
+            .selected = true;
+        assert!(doc.confirm(true));
+        assert!(doc.selected_boxes().any(|b| b == expected));
     }
     assert!(b.files[1].pages[0].as_ref().unwrap().hits.is_empty());
 }

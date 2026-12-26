@@ -248,7 +248,11 @@ impl Panel {
             index: id,
             value,
             location,
-            context,
+            context: if doc.partial_word(h) {
+                tr("red-whole-word")
+            } else {
+                context
+            },
             checked: h.selected,
             current: pos.active == Some(id),
             category: tr(match h.category {
@@ -619,7 +623,11 @@ impl Panel {
         view.child(tools).child(area).child(help)
     }
     pub(super) fn confirm(&mut self, cx: &mut Context<Self>) {
-        if self.applying || self.mutation_pending() {
+        self.decide(false, cx)
+    }
+
+    fn decide(&mut self, unchanged: bool, cx: &mut Context<Self>) {
+        if self.page != Page::Review || self.applying || self.mutation_pending() {
             return;
         }
         if self.document().is_some_and(Review::needs_inspection)
@@ -630,15 +638,23 @@ impl Panel {
             cx.notify();
             return;
         }
-        let visible = self.after && self.image.as_ref().is_some_and(|img| !img.needs_detail());
+        let visible = self.after
+            && self.image.as_ref().is_some_and(|img| {
+                self.document()
+                    .is_some_and(|d| img.shows_masks(d.selected_boxes()))
+            });
         let m = &mut self.model;
         let batch = m.batch.as_mut().unwrap();
         let i = m.active;
         let n = m.locations[i].page;
-        if !batch.files[i].pages[n]
-            .as_mut()
-            .is_some_and(|d| d.confirm(visible))
-        {
+        if !batch.files[i].pages[n].as_mut().is_some_and(|d| {
+            !d.reviewed
+                && if unchanged {
+                    visible && d.needs_inspection() && d.leave_unchanged()
+                } else {
+                    d.confirm(visible)
+                }
+        }) {
             return;
         }
         let files = &batch.files;
@@ -677,15 +693,28 @@ impl Panel {
         let current = self.document();
         let n = self.locations[i].page;
         let summary = ReviewSummary::new(batch, scanning);
+        let conflict = current.is_some_and(Review::conflict);
         let state = if f.output.is_some() {
             "red-created"
         } else if f.error.is_some() {
             "red-failed"
         } else if let Some(d) = current {
-            if d.needs_inspection() && !d.reviewed {
+            if conflict {
+                "red-mask-conflict"
+            } else if d.needs_inspection() && !d.reviewed && self.after && d.selected() == 0 {
+                if f.pdf {
+                    "red-unmasked-page"
+                } else {
+                    "red-no-image"
+                }
+            } else if !d.reviewed && d.overlaps_rejected(true) {
+                "red-mask-replaced"
+            } else if d.needs_inspection() && !d.reviewed {
                 "red-verify-regions"
             } else if f.pdf && f.reviewed() && f.selected() == 0 {
                 "red-pdf-skip"
+            } else if f.pdf && d.reviewed && d.selected() == 0 {
+                "red-page-unchanged"
             } else if !f.pdf && d.reviewed && d.selected() == 0 {
                 "red-skipped"
             } else if d.reviewed && !f.pdf {
@@ -831,7 +860,9 @@ impl Panel {
         let checking = self.mutation_pending();
         let inspect =
             doc.is_some_and(Review::needs_inspection) && (!self.after || self.compact_list);
+        let leave = !inspect && doc.is_some_and(|r| r.needs_inspection() && r.selected() == 0);
         let check = !checking
+            && !conflict
             && !self.applying
             && doc.is_some_and(|r| {
                 !r.reviewed
@@ -850,6 +881,48 @@ impl Panel {
             .flex_none()
             .child(form::summary(summary.label()))
             .when(width >= 950., |r| r.child(small(tr(reason)).truncate()));
+        let decision = button::with_state(
+            if leave {
+                "red-leave"
+            } else if inspect {
+                "red-inspect"
+            } else {
+                "red-confirm"
+            },
+            if inspect {
+                "red-inspect-first"
+            } else if leave {
+                if f.pdf {
+                    "red-leave-page"
+                } else {
+                    "red-skip-image"
+                }
+            } else if f.pdf {
+                "red-confirm-page"
+            } else {
+                "red-confirm"
+            },
+            ButtonStyle::Normal,
+            check.into(),
+        )
+        .on_click(cx.listener(move |v, event: &gpui::ClickEvent, _, cx| {
+            if !check
+                || event.click_count() > 1
+                || v.active != i
+                || v.locations.get(i).is_none_or(|p| p.page != n)
+            {
+                return;
+            }
+            if inspect {
+                v.compact_list = false;
+                v.show_after(true, cx);
+                cx.notify();
+            } else if leave {
+                v.decide(true, cx);
+            } else {
+                v.confirm(cx);
+            }
+        }));
         let controls = row()
             .flex_none()
             .child(action(
@@ -870,22 +943,9 @@ impl Panel {
                     .truncate(),
                 )
             })
-            .child(div().flex_1())
-            .child(
-                button::with_state(
-                    "red-confirm",
-                    if inspect {
-                        "red-inspect-first"
-                    } else if f.pdf {
-                        "red-confirm-page"
-                    } else {
-                        "red-confirm"
-                    },
-                    ButtonStyle::Normal,
-                    check.into(),
-                )
-                .on_click(cx.listener(|v, _, _, cx| v.confirm(cx))),
-            )
+            .when(!leave, |row| row.child(div().flex_1()))
+            .child(decision)
+            .when(leave, |row| row.child(div().flex_1()))
             .child(button::counted_submit(
                 "red-batch",
                 if summary.retry {

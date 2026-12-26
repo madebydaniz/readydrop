@@ -186,8 +186,11 @@ fn redaction_xlsx_regex_mixed_batch_per_format_evidence() {
             names[i],
             page + 1
         );
-        doc.hits[rejected].selected = false;
-        doc.reviewed = true;
+        for (index, hit) in doc.hits.iter_mut().enumerate() {
+            hit.selected = index != rejected;
+        }
+        assert_eq!(doc.selected(), count - 1);
+        assert!(doc.confirm(true));
         assert_eq!(doc.search(literal).unwrap(), 0);
         assert_eq!(search(doc, expr).unwrap().duplicates, count);
         assert!(doc.reviewed && !doc.hits[rejected].selected);
@@ -202,7 +205,7 @@ fn redaction_xlsx_regex_mixed_batch_per_format_evidence() {
             .all(|d| d.hits.is_empty())
     );
     for doc in b.files[4].pages[2..].iter_mut().flatten() {
-        doc.reviewed = true;
+        assert!(doc.leave_unchanged());
     }
     assert!(b.can_apply());
     b.apply(&p);

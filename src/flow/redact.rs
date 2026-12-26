@@ -321,8 +321,10 @@ impl Review {
             return Err(LIMIT);
         }
         let mut boxes = vec![];
-        if let Some(pic) = &self.picture {
+        let mut selected = true;
+        if let Some(pic) = &mut self.picture {
             boxes = word_boxes(pic.words(), &range);
+            selected = pic.preselect(&range);
             if boxes.is_empty() {
                 return Ok(());
             }
@@ -331,7 +333,7 @@ impl Review {
             category,
             range,
             boxes,
-            selected: !self.needs_inspection(),
+            selected,
         });
         Ok(())
     }

@@ -201,9 +201,9 @@ impl Matches {
             return Err("red-regex-cap");
         }
         if added != 0 {
-            if doc.needs_inspection() {
+            if let Some(pic) = &mut doc.picture {
                 for hit in &mut additions {
-                    hit.selected = false;
+                    hit.selected = pic.preselect(&hit.range);
                 }
             }
             doc.hits.extend(additions);

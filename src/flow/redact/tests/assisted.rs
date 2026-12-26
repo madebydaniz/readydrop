@@ -38,3 +38,84 @@ fn punctuation_preserves_lexical_identity_and_direction() {
     }
     assert!(errors.is_empty(), "{errors:?}");
 }
+
+#[test]
+fn latin_only_recognition_needs_visual_review() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let b = inspected("rtl-scan.pdf", [true, false, false]);
+    let d = b.files[0].pages[0].as_ref().unwrap();
+    assert!(!d.text.is_empty());
+    assert!(d.needs_inspection());
+}
+
+#[test]
+fn no_mask_requires_deliberate_choice() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let mut b = inspected("rtl-digits.pdf", [true; 3]);
+    let d = b.files[0].pages[0].as_mut().unwrap();
+    assert!(d.search("۱۳۳").unwrap() > 0);
+    assert!(!d.confirm(true));
+    assert!(!d.confirmed());
+    d.reviewed = true;
+    assert!(!d.confirmed());
+    assert!(d.leave_unchanged() && d.confirmed());
+    assert_eq!(d.search("۱۳۳"), Ok(0));
+    assert!(d.confirmed());
+    d.manual([1, 1, 6, 6]).unwrap();
+    assert!(!d.confirmed() && !d.leave_unchanged());
+    assert!(d.confirm(true));
+    assert!(!b.can_apply());
+}
+
+#[test]
+fn conflicting_decisions_cannot_authorize_one_region() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let mut b = inspected("rtl-digits.pdf", [true; 3]);
+    let d = b.files[0].pages[0].as_mut().unwrap();
+    assert_eq!(d.search("۱۳۳").unwrap(), 4);
+    assert_eq!(d.hits[0].boxes, d.hits[1].boxes);
+    d.hits[0].selected = true;
+    assert!(!d.confirm(true));
+    assert_eq!(super::patterns::search(d, "۱۳۳").unwrap().duplicates, 4);
+    assert!(d.conflict() && !d.hits[1].selected);
+    for h in &mut d.hits {
+        h.selected = true;
+    }
+    assert!(!d.conflict() && d.confirm(true));
+    d.hits[1].selected = false;
+    assert!(!d.confirmed());
+    d.invalidate_review();
+    let [l, t, r, b] = d.hits[1].boxes[0];
+    d.hits[0].boxes[0] = [l - 2, t, l + 1, b];
+    assert!(d.conflict() && !d.confirm(true));
+    d.hits[0].boxes[0][2] = l;
+    assert!(!d.conflict() && d.confirm(true));
+    d.invalidate_review();
+    for h in &mut d.hits {
+        h.selected = false;
+    }
+    d.manual([l + 1, t, r - 2, b]).unwrap();
+    assert!(d.overlaps_rejected(true) && !d.conflict() && d.confirm(true));
+}
+
+#[test]
+fn partial_native_id_requires_inspection() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let mut b = inspected("rtl-cairo.pdf", [true; 3]);
+    let d = b.files[0].pages[1].as_mut().unwrap();
+    assert!(d.search("Dro").unwrap() > 0);
+    assert_eq!(d.selected(), 0);
+    assert!(d.needs_inspection());
+    assert!(d.partial_word(&d.hits[0]));
+    assert_eq!(d.search("ReadyDrop").unwrap(), 1);
+    assert_eq!(d.hits[0].boxes, d.hits[1].boxes);
+    assert!(d.conflict() && !d.confirm(true));
+}

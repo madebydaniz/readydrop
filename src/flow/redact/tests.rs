@@ -272,13 +272,12 @@ fn local_ocr_real_image_to_review_to_png() {
     b.scan(&p, Ok(None));
     assert_eq!(b.files[0].error, None);
     let doc = b.files[0].pages[0].as_mut().unwrap();
-    let rect = doc
-        .hits
-        .iter()
-        .find(|h| h.category == CUSTOM)
-        .unwrap()
-        .boxes[0];
-    doc.reviewed = true;
+    let id = doc.hits.iter().position(|h| h.category == CUSTOM).unwrap();
+    let rect = doc.hits[id].boxes[0];
+    assert!(doc.partial_word(&doc.hits[id]));
+    assert!(!doc.hits[id].selected);
+    doc.hits[id].selected = true;
+    assert!(doc.confirm(true));
     b.apply(&p);
     let out = &b.files[0].output.as_ref().unwrap().0;
     let pixels = image::open(out).unwrap().into_rgba8();
@@ -464,12 +463,12 @@ fn pdf_review_resume_and_rebuild_visible_pages() {
                 .collect::<Vec<_>>(),
         );
         if n != 3 {
-            d.reviewed = true
+            assert!(d.confirm(true));
         }
     }
     b.apply(&p);
     assert!(b.files[0].output.is_none());
-    b.files[0].pages[3].as_mut().unwrap().reviewed = true;
+    assert!(b.files[0].pages[3].as_mut().unwrap().leave_unchanged());
     b.apply(&p);
     assert_eq!(b.files[0].error, None);
     let (out, _) = b.files[0].output.as_ref().unwrap();
@@ -587,8 +586,8 @@ fn pdf_cancel_during_export_never_publishes_a_prefix() {
     assert_eq!(pdf::raster::count(&fs::read(path).unwrap()), Ok(4));
 }
 
+mod assisted;
 mod docx;
 mod patterns;
 mod privacy;
 mod workbooks;
-mod assisted;

@@ -2,7 +2,11 @@ use gpui::{
     App, Bounds, ImageSource, MouseButton, MouseMoveEvent, Pixels, RenderImage, canvas, div, img,
     prelude::*, px, rgb, rgba,
 };
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
 type Rect = [u32; 4];
 type Point = [u32; 2];
@@ -158,11 +162,17 @@ impl RegionPreview {
     }
 }
 
+struct PaintedMasks {
+    zoom: u32,
+    boxes: Vec<Rect>,
+}
+
 pub(crate) struct Regions {
     image: Arc<RenderImage>,
     full_resolution: bool,
     size: Point,
     drag: Rc<Cell<Option<Gesture>>>,
+    painted: Rc<RefCell<Option<PaintedMasks>>>,
     pub position: Position,
 }
 impl Regions {
@@ -179,11 +189,21 @@ impl Regions {
             full_resolution: preview.full_resolution,
             size: preview.size,
             drag: Rc::default(),
+            painted: Rc::default(),
             position: Position::default(),
         }
     }
     pub fn needs_detail(&self) -> bool {
         !self.full_resolution && self.position.zoom > 0
+    }
+
+    pub fn shows_masks(&self, boxes: impl Iterator<Item = Rect>) -> bool {
+        !self.needs_detail()
+            && self
+                .painted
+                .borrow()
+                .as_ref()
+                .is_some_and(|p| p.zoom == self.position.zoom && boxes.eq(p.boxes.iter().copied()))
     }
 
     pub fn set_detail(&mut self, frame: Arc<RenderImage>) {
@@ -244,14 +264,7 @@ impl Regions {
             .w(px(width))
             .h(px(height))
             .bg(rgb(0x696b70))
-            .child(img(ImageSource::Render(self.image.clone())).size_full())
-            .child(
-                canvas(move |b, _, _| measured.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-            );
+            .child(img(ImageSource::Render(self.image.clone())).size_full());
         for ([x, y, r, d], index) in &regions {
             let active = selected == Some(*index);
             let overlay = div()
@@ -287,6 +300,24 @@ impl Regions {
                 );
             }
         }
+        // A mode change can arrive before GPUI paints the new overlays.
+        let painted = self.painted.clone();
+        let snapshot = (mode == Mode::After && !self.needs_detail()).then(|| PaintedMasks {
+            zoom: pos.zoom,
+            boxes: regions.iter().map(|(r, _)| *r).collect(),
+        });
+        area = area.child(
+            canvas(
+                move |b, _, _| measured.set(b),
+                move |_, _, _, _| {
+                    painted.replace(snapshot);
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        );
         let change = Rc::new(change);
         let select = change.clone();
         let finish = drag.clone();

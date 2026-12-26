@@ -952,11 +952,34 @@ fn rtl_pdf_requires_the_visible_mask_preview_before_confirmation(cx: &mut gpui::
         assert_eq!(doc.hits.len(), 1);
         assert_eq!(doc.selected(), 0);
     });
+    let inspect = w.debug_bounds("red-inspect-first").unwrap().center();
     form::click(w, "red-inspect-first");
+    w.simulate_click(inspect, Default::default());
+    w.run_until_parked();
     panel.read_with(w, |v, _| {
         assert!(v.after && !v.document().unwrap().reviewed);
         assert!(!v.batch.as_ref().unwrap().can_apply());
     });
-    form::click(w, "red-confirm-page");
+    assert!(w.debug_bounds("red-confirm-page").is_none());
+    panel.update(w, |v, cx| {
+        v.confirm(cx);
+        assert!(!v.document().unwrap().reviewed);
+    });
+    form::click(w, "red-leave-page");
     assert!(panel.read_with(w, |v, _| v.batch.as_ref().unwrap().files[0].reviewed()));
+    form::click(w, "check-match-0");
+    panel.update(w, |v, cx| {
+        assert!(!v.document().unwrap().reviewed);
+        let d = v.model.batch.as_mut().unwrap().files[0].pages[0]
+            .as_mut()
+            .unwrap();
+        d.hits[0].boxes[0][0] += 1;
+        d.invalidate_review();
+        v.confirm(cx);
+        assert!(!v.document().unwrap().reviewed, "stale painted masks");
+        cx.notify();
+    });
+    w.run_until_parked();
+    form::click(w, "red-confirm-page");
+    assert!(panel.read_with(w, |v, _| v.batch.as_ref().unwrap().can_apply()));
 }
