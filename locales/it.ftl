@@ -146,3 +146,89 @@ app-data = Dati dell’app
 manage = Gestisci…
 clear-help = Cancellando la cronologia si conservano originali e backup.
 cancel = Annulla
+
+setup-open = Configurazione iniziale…
+setup-choose-language = Scegli la lingua dell’app
+setup-choose-theme = Scegli il tema
+setup-back = Indietro
+setup-title = Ti diamo il benvenuto in ReadyDrop
+setup-intro = Scopri la mensola in sette passi o vai alla configurazione.
+setup-intro-config = Puoi scegliere le lingue OCR anche nelle impostazioni.
+setup-start = Avvia guida
+setup-skip = Salta guida
+setup-all = Salta tutto
+setup-next = Continua
+setup-shelf = Apri mensola
+setup-later = Salta passaggio
+setup-languages = Quali lingue leggi?
+setup-hint = Scegli le lingue per il riconoscimento del testo in foto e documenti.
+setup-installed = Installato
+setup-available = Scarica
+setup-private = Si scaricano solo le lingue. I file restano sul dispositivo.
+setup-local = OCR locale
+setup-save = Salva e continua
+setup-download = Scarica e continua
+setup-retry = Riprova
+setup-downloading = Download delle lingue…
+setup-cancel = Annulla download
+setup-cancelled = Download annullato.
+setup-use = Usa solo lingue installate
+setup-changed = Impostazioni cambiate. Verifica la selezione.
+setup-ocr = Lingue OCR
+setup-selected = { $count } di { $total }
+pref-system = Sistema
+pref-light = Chiaro
+pref-dark = Scuro
+model-search = Cerca lingue
+model-no-matches = Nessuna lingua trovata.
+ocr-language = Scegli almeno una lingua.
+ocr-runtime = OCR non disponibile. Verifica l’installazione.
+flow-store-error = Impossibile leggere o salvare i flussi.
+model-pending = In attesa delle attività
+model-invalid = Modello non valido o incompleto. Riprova.
+model-network = Download non riuscito. Verifica la connessione.
+
+tour-explore-ui-next = Avanti
+tour-explore-ui-quick = Guida rapida
+tour-explore-ui-full = Guida completa
+tour-explore-ui-close = Chiudi
+tour-explore-ui-practice = Prova ZIP
+tour-explore-ui-all = Tutte le funzioni
+tour-explore-ui-again = Ripeti
+tour-explore-ui-more = Altro su { $name }
+tour-explore-ui-count = { $count } funzioni
+tour-explore-chapter-1 = Mensola
+tour-explore-chapter-2 = Organizzazione
+tour-explore-chapter-3 = Immagini
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Testo e privacy
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Flussi e ZIP
+tour-explore-shake = Scuoti per aprire la mensola
+tour-explore-shake-hint = Scuoti il file mentre lo trascini.
+    Rilascialo sulla mensola quando appare.
+tour-explore-direct = Rilascia un file
+tour-explore-direct-hint = Trascina un file sulla mensola aperta.
+    Rilascialo per aggiungerlo.
+tour-explore-rename = Rinomina più file
+tour-explore-rename-hint = Usa Photo_#counter partendo da 1.
+    Verifica Photo_1.jpg nell’anteprima.
+tour-explore-compress = Riduci il peso delle foto
+tour-explore-compress-hint = Comprimi e confronta le dimensioni.
+    Un file più grande non sostituisce l’originale.
+tour-explore-images = Crea un PDF con le foto
+tour-explore-images-hint = Ordina le foto per pagina.
+    Salvale in un solo PDF.
+tour-explore-ocr = Leggi una scansione
+tour-explore-ocr-hint = Scegli una lingua OCR installata.
+    Controlla il testo prima di copiarlo.
+tour-explore-vcompress = Comprimi un video
+tour-explore-vcompress-hint = Con FFmpeg scegli la qualità.
+    Confronta il risultato con l’originale.
+tour-explore-workflow = Salva un flusso
+tour-explore-workflow-hint = Ridimensiona e converti in WebP.
+    Salva i passaggi per il prossimo gruppo.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 file

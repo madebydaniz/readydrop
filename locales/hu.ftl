@@ -142,3 +142,89 @@ app-data = Alkalmazásadatok
 manage = Kezelés…
 clear-help = Az előzmények törlésekor az eredetik és a biztonsági másolatok megmaradnak.
 cancel = Mégse
+
+setup-open = Kezdeti beállítás…
+setup-choose-language = Válassz nyelvet az alkalmazáshoz
+setup-choose-theme = Válassz témát
+setup-back = Vissza
+setup-title = Üdvözöl a ReadyDrop
+setup-intro = Ismerd meg a polcot hét lépésben, vagy lépj a beállításokhoz.
+setup-intro-config = Az OCR nyelveit később is kiválaszthatod.
+setup-start = Bemutató
+setup-skip = Kihagyás
+setup-all = Mind kihagyása
+setup-next = Tovább
+setup-shelf = Polc megnyitása
+setup-later = Lépés kihagyása
+setup-languages = Milyen nyelveken olvasol?
+setup-hint = Válaszd ki a képek és dokumentumok szövegfelismerési nyelveit.
+setup-installed = Telepítve
+setup-available = Letöltés
+setup-private = Csak a nyelvi csomagokat töltjük le. A fájlok itt maradnak.
+setup-local = Helyi OCR
+setup-save = Mentés és tovább
+setup-download = Letöltés és tovább
+setup-retry = Újra
+setup-downloading = Nyelvek letöltése…
+setup-cancel = Megszakítás
+setup-cancelled = Letöltés megszakítva.
+setup-use = Csak a telepítettek
+setup-changed = Módosultak a beállítások. Ellenőrizd a választást.
+setup-ocr = OCR-nyelvek
+setup-selected = { $count } / { $total }
+pref-system = Rendszer
+pref-light = Világos
+pref-dark = Sötét
+model-search = Nyelvek keresése
+model-no-matches = Nincs találat.
+ocr-language = Válassz legalább egy nyelvet.
+ocr-runtime = Nincs OCR. Ellenőrizd a telepítést.
+flow-store-error = A folyamatok nem olvashatók vagy menthetők.
+model-pending = Várakozás a feladatokra
+model-invalid = Hibás vagy hiányos modell. Próbáld újra.
+model-network = Sikertelen letöltés. Ellenőrizd a kapcsolatot.
+
+tour-explore-ui-next = Tovább
+tour-explore-ui-quick = Rövid túra
+tour-explore-ui-full = Teljes túra
+tour-explore-ui-close = Bezárás
+tour-explore-ui-practice = ZIP-próba
+tour-explore-ui-all = Minden funkció
+tour-explore-ui-again = Újra
+tour-explore-ui-more = Továbbiak: { $name }
+tour-explore-ui-count = { $count } funkció
+tour-explore-chapter-1 = Polc
+tour-explore-chapter-2 = Rendezés
+tour-explore-chapter-3 = Képek
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Szöveg és adatvédelem
+tour-explore-chapter-6 = Videó
+tour-explore-chapter-7 = Folyamatok és ZIP
+tour-explore-shake = Nyisd meg a polcot rázással
+tour-explore-shake-hint = Húzás közben rázd meg a fájlt.
+    Engedd el a megjelenő polcon.
+tour-explore-direct = Adj hozzá egy fájlt
+tour-explore-direct-hint = Húzd a fájlt a nyitott polcra.
+    Engedd el a hozzáadáshoz.
+tour-explore-rename = Csoportos átnevezés
+tour-explore-rename-hint = Photo_#counter, 1-től.
+    Ellenőrizd az előnézetet: Photo_1.jpg.
+tour-explore-compress = Kisebb képek
+tour-explore-compress-hint = Tömöríts és hasonlítsd össze a méretet.
+    A nagyobb fájl nem írja felül az eredetit.
+tour-explore-images = Képekből PDF
+tour-explore-images-hint = Rendezd sorba a képeket.
+    Mentsd őket egy PDF-be.
+tour-explore-ocr = Szöveg beolvasása
+tour-explore-ocr-hint = Válassz telepített OCR-nyelvet.
+    Másolás előtt ellenőrizd a szöveget.
+tour-explore-vcompress = Videótömörítés
+tour-explore-vcompress-hint = FFmpeg esetén válassz minőséget.
+    Vesd össze az eredetivel.
+tour-explore-workflow = Folyamat mentése
+tour-explore-workflow-hint = Átméretezés után válts WebP-re.
+    Mentsd el mindkét lépést későbbre.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 fájl

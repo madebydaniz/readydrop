@@ -142,3 +142,89 @@ app-data = Uygulama verileri
 manage = Yönet…
 clear-help = Geçmişi silmek asıl dosyaları ve yedekleri korur.
 cancel = İptal
+
+setup-open = İlk kurulum…
+setup-choose-language = Uygulama dilini seç
+setup-choose-theme = Temayı seç
+setup-back = Geri
+setup-title = ReadyDrop’a hoş geldin
+setup-intro = Rafı yedi adımda tanı veya kuruluma geç.
+setup-intro-config = OCR dillerini daha sonra ayarlardan da seçebilirsin.
+setup-start = Turu başlat
+setup-skip = Turu atla
+setup-all = Tümünü atla
+setup-next = Devam
+setup-shelf = Rafı aç
+setup-later = Bu adımı atla
+setup-languages = Hangi dillerde okuyorsun?
+setup-hint = Fotoğraf ve belgelerde metin tanıma için dilleri seç.
+setup-installed = Yüklü
+setup-available = İndir
+setup-private = Yalnızca dil paketleri indirilir. Dosyalar cihazında kalır.
+setup-local = Yerel OCR
+setup-save = Kaydet ve devam et
+setup-download = İndir ve devam et
+setup-retry = Tekrar dene
+setup-downloading = Dil paketleri indiriliyor…
+setup-cancel = İptal
+setup-cancelled = İndirme iptal edildi.
+setup-use = Yalnızca yüklü diller
+setup-changed = Ayarlar değişti. Seçimini gözden geçir.
+setup-ocr = OCR dilleri
+setup-selected = { $count } / { $total }
+pref-system = Sistem
+pref-light = Açık
+pref-dark = Koyu
+model-search = Dil ara
+model-no-matches = Dil bulunamadı.
+ocr-language = En az bir dil seç.
+ocr-runtime = OCR kullanılamıyor. Kurulumu kontrol et.
+flow-store-error = İş akışları okunamıyor veya kaydedilemiyor.
+model-pending = İşler bekleniyor
+model-invalid = Geçersiz veya eksik model. Tekrar dene.
+model-network = İndirme başarısız. Bağlantını kontrol et.
+
+tour-explore-ui-next = İleri
+tour-explore-ui-quick = Hızlı tur
+tour-explore-ui-full = Tam tur
+tour-explore-ui-close = Kapat
+tour-explore-ui-practice = ZIP dene
+tour-explore-ui-all = Tüm özellikler
+tour-explore-ui-again = Yeniden oynat
+tour-explore-ui-more = Daha fazla: { $name }
+tour-explore-ui-count = { $count } özellik
+tour-explore-chapter-1 = Raf
+tour-explore-chapter-2 = Düzen
+tour-explore-chapter-3 = Görseller
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Metin ve gizlilik
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = İş akışları ve ZIP
+tour-explore-shake = Raf için salla
+tour-explore-shake-hint = Dosyayı sürüklerken iki yana salla.
+    Raf görününce üzerine bırak.
+tour-explore-direct = Dosya bırak
+tour-explore-direct-hint = Dosyayı açık rafa sürükle.
+    Eklemek için bırak.
+tour-explore-rename = Toplu ad değiştir
+tour-explore-rename-hint = Photo_#counter kullan, 1’den başla.
+    Önizlemede Photo_1.jpg dosyasına bak.
+tour-explore-compress = Fotoğrafları küçült
+tour-explore-compress-hint = Sıkıştır ve boyutları karşılaştır.
+    Daha büyük dosya aslının yerini almaz.
+tour-explore-images = Fotoğrafları PDF yap
+tour-explore-images-hint = Fotoğrafları sayfa sırasına diz.
+    Tek PDF olarak kaydet.
+tour-explore-ocr = Taramadan metin oku
+tour-explore-ocr-hint = Yüklü bir OCR dili seç.
+    Kopyalamadan önce metni kontrol et.
+tour-explore-vcompress = Video sıkıştır
+tour-explore-vcompress-hint = FFmpeg varsa kaliteyi seç.
+    Aslıyla karşılaştır.
+tour-explore-workflow = İş akışını kaydet
+tour-explore-workflow-hint = Boyutlandır, sonra WebP’ye dönüştür.
+    İki adımı da sonraki grup için kaydet.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 dosya

@@ -142,3 +142,89 @@ app-data = 앱 데이터
 manage = 관리…
 clear-help = 기록을 지워도 원본과 백업은 유지됩니다.
 cancel = 취소
+
+setup-open = 초기 설정…
+setup-choose-language = 앱 언어 선택
+setup-choose-theme = 테마 선택
+setup-back = 뒤로
+setup-title = ReadyDrop에 오신 것을 환영합니다
+setup-intro = 7단계로 선반을 알아보거나 바로 설정으로 이동하세요.
+setup-intro-config = OCR 언어는 나중에 설정에서도 선택할 수 있습니다.
+setup-start = 둘러보기 시작
+setup-skip = 둘러보기 건너뛰기
+setup-all = 모두 건너뛰기
+setup-next = 계속
+setup-shelf = 선반 열기
+setup-later = 이 단계 건너뛰기
+setup-languages = 어떤 언어를 읽으시나요?
+setup-hint = 사진과 문서에서 텍스트를 인식할 기본 언어를 선택하세요.
+setup-installed = 설치됨
+setup-available = 다운로드
+setup-private = 언어 팩만 다운로드합니다. 파일은 기기에 남아 있습니다.
+setup-local = 기기 내 OCR
+setup-save = 저장하고 계속
+setup-download = 다운로드하고 계속
+setup-retry = 다시 시도
+setup-downloading = 언어 팩 다운로드 중…
+setup-cancel = 취소
+setup-cancelled = 다운로드가 취소되었습니다.
+setup-use = 설치된 언어만 사용
+setup-changed = 설정이 바뀌었습니다. 선택을 확인하세요.
+setup-ocr = OCR 언어
+setup-selected = { $total }개 중 { $count }개
+pref-system = 시스템
+pref-light = 라이트
+pref-dark = 다크
+model-search = 언어 검색
+model-no-matches = 일치하는 언어가 없습니다.
+ocr-language = 하나 이상의 언어를 선택하세요.
+ocr-runtime = OCR을 사용할 수 없습니다. 설치를 확인하세요.
+flow-store-error = 워크플로를 읽거나 저장할 수 없습니다.
+model-pending = 작업 완료 대기 중
+model-invalid = 모델이 잘못되었거나 불완전합니다. 다시 시도하세요.
+model-network = 다운로드 실패. 연결을 확인하세요.
+
+tour-explore-ui-next = 다음
+tour-explore-ui-quick = 빠른 안내
+tour-explore-ui-full = 전체 안내
+tour-explore-ui-close = 닫기
+tour-explore-ui-practice = ZIP 체험
+tour-explore-ui-all = 모든 기능
+tour-explore-ui-again = 다시 재생
+tour-explore-ui-more = { $name } 더 보기
+tour-explore-ui-count = 기능 { $count }개
+tour-explore-chapter-1 = 선반
+tour-explore-chapter-2 = 정리
+tour-explore-chapter-3 = 이미지
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = 텍스트 및 개인정보
+tour-explore-chapter-6 = 동영상
+tour-explore-chapter-7 = 워크플로 및 ZIP
+tour-explore-shake = 흔들어서 선반 열기
+tour-explore-shake-hint = 파일을 드래그하면서 좌우로 흔드세요.
+    선반이 나타나면 놓으세요.
+tour-explore-direct = 파일 놓기
+tour-explore-direct-hint = 열린 선반으로 파일을 드래그하세요.
+    놓아서 추가하세요.
+tour-explore-rename = 파일 이름 일괄 변경
+tour-explore-rename-hint = Photo_#counter를 1부터 시작하세요.
+    미리보기에서 Photo_1.jpg를 확인하세요.
+tour-explore-compress = 사진 용량 줄이기
+tour-explore-compress-hint = 사진을 압축한 후 크기를 비교하세요.
+    더 큰 파일은 원본을 대체하지 않습니다.
+tour-explore-images = 사진을 PDF로 변환
+tour-explore-images-hint = 페이지 순으로 사진을 정렬하세요.
+    한 PDF로 저장하세요.
+tour-explore-ocr = 스캔한 글자 읽기
+tour-explore-ocr-hint = 설치된 OCR 언어를 선택하세요.
+    복사하기 전에 확인하세요.
+tour-explore-vcompress = 동영상 압축
+tour-explore-vcompress-hint = FFmpeg가 있으면 화질을 선택하세요.
+    원본과 비교하세요.
+tour-explore-workflow = 워크플로 저장
+tour-explore-workflow-hint = 크기를 바꾸고 WebP로 변환하세요.
+    다음 작업을 위해 두 단계를 저장하세요.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 파일 1개

@@ -150,3 +150,89 @@ app-data = Données de l’app
 manage = Gérer…
 clear-help = Effacer l’historique conserve les originaux et les sauvegardes.
 cancel = Annuler
+
+setup-open = Configuration initiale…
+setup-choose-language = Choisissez la langue de l’app
+setup-choose-theme = Choisissez votre thème
+setup-back = Retour
+setup-title = Bienvenue dans ReadyDrop
+setup-intro = Découvrez l’étagère en sept étapes ou passez aux réglages.
+setup-intro-config = Vous pourrez modifier les langues OCR dans les réglages.
+setup-start = Démarrer
+setup-skip = Passer la visite
+setup-all = Tout passer
+setup-next = Continuer
+setup-shelf = Ouvrir l’étagère
+setup-later = Passer cette étape
+setup-languages = Quelles langues lisez-vous ?
+setup-hint = Choisissez les langues de reconnaissance des images et documents.
+setup-installed = Installé
+setup-available = Télécharger
+setup-private = Seuls les modules de langue sont téléchargés. Vos fichiers restent ici.
+setup-local = OCR sur l’appareil
+setup-save = Enregistrer et continuer
+setup-download = Télécharger et continuer
+setup-retry = Réessayer
+setup-downloading = Téléchargement des langues…
+setup-cancel = Annuler
+setup-cancelled = Téléchargement annulé.
+setup-use = Utiliser les langues installées
+setup-changed = Réglages modifiés. Vérifiez votre sélection.
+setup-ocr = Langues OCR
+setup-selected = { $count } sur { $total }
+pref-system = Système
+pref-light = Clair
+pref-dark = Sombre
+model-search = Rechercher une langue
+model-no-matches = Aucune langue trouvée.
+ocr-language = Choisissez au moins une langue.
+ocr-runtime = OCR indisponible. Vérifiez l’installation.
+flow-store-error = Impossible de lire ou d’enregistrer les flux.
+model-pending = En attente des tâches actives
+model-invalid = Modèle incomplet ou invalide. Réessayez.
+model-network = Échec du téléchargement. Vérifiez la connexion.
+
+tour-explore-ui-next = Suivant
+tour-explore-ui-quick = Visite rapide
+tour-explore-ui-full = Visite complète
+tour-explore-ui-close = Fermer
+tour-explore-ui-practice = Essayer ZIP
+tour-explore-ui-all = Tout voir
+tour-explore-ui-again = Rejouer
+tour-explore-ui-more = Plus sur { $name }
+tour-explore-ui-count = { $count } fonctions
+tour-explore-chapter-1 = Étagère
+tour-explore-chapter-2 = Organisation
+tour-explore-chapter-3 = Images
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Texte et vie privée
+tour-explore-chapter-6 = Vidéo
+tour-explore-chapter-7 = Flux et ZIP
+tour-explore-shake = Secouez pour ouvrir l’étagère
+tour-explore-shake-hint = Secouez le fichier en le faisant glisser.
+    Déposez-le sur l’étagère qui apparaît.
+tour-explore-direct = Déposez un fichier
+tour-explore-direct-hint = Glissez un fichier sur l’étagère ouverte.
+    Relâchez-le pour l’ajouter.
+tour-explore-rename = Renommez un lot
+tour-explore-rename-hint = Utilisez Photo_#counter à partir de 1.
+    Vérifiez Photo_1.jpg dans l’aperçu.
+tour-explore-compress = Allégez vos photos
+tour-explore-compress-hint = Compressez et comparez les tailles.
+    Un fichier plus gros ne remplace pas l’original.
+tour-explore-images = Créez un PDF de photos
+tour-explore-images-hint = Classez les photos dans l’ordre des pages.
+    Enregistrez-les dans un seul PDF.
+tour-explore-ocr = Lisez un document scanné
+tour-explore-ocr-hint = Choisissez une langue OCR installée.
+    Vérifiez le texte avant de le copier.
+tour-explore-vcompress = Compressez une vidéo
+tour-explore-vcompress-hint = Avec FFmpeg, choisissez la qualité.
+    Comparez le résultat à l’original.
+tour-explore-workflow = Enregistrez un flux
+tour-explore-workflow-hint = Redimensionnez puis convertissez en WebP.
+    Gardez ces étapes pour le prochain lot.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 fichier

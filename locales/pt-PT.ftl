@@ -150,3 +150,89 @@ app-data = Dados da aplicação
 manage = Gerir…
 clear-help = Limpar o histórico mantém os originais e as cópias de segurança.
 cancel = Cancelar
+
+setup-open = Configuração inicial…
+setup-choose-language = Escolha o idioma da aplicação
+setup-choose-theme = Escolha o tema
+setup-back = Voltar
+setup-title = Boas-vindas ao ReadyDrop
+setup-intro = Conheça a prateleira em sete passos ou avance para a configuração.
+setup-intro-config = Pode escolher os idiomas de OCR mais tarde nas definições.
+setup-start = Iniciar visita
+setup-skip = Saltar visita
+setup-all = Saltar tudo
+setup-next = Continuar
+setup-shelf = Abrir prateleira
+setup-later = Saltar este passo
+setup-languages = Que idiomas lê?
+setup-hint = Escolha os idiomas para reconhecer texto em fotos e documentos.
+setup-installed = Instalado
+setup-available = Descarregar
+setup-private = Só são descarregados idiomas. Os ficheiros ficam no dispositivo.
+setup-local = OCR local
+setup-save = Guardar e continuar
+setup-download = Descarregar e continuar
+setup-retry = Tentar novamente
+setup-downloading = A descarregar idiomas…
+setup-cancel = Cancelar
+setup-cancelled = Descarga cancelada.
+setup-use = Usar só os instalados
+setup-changed = Definições alteradas. Reveja a seleção.
+setup-ocr = Idiomas de OCR
+setup-selected = { $count } de { $total }
+pref-system = Sistema
+pref-light = Claro
+pref-dark = Escuro
+model-search = Procurar idiomas
+model-no-matches = Sem resultados.
+ocr-language = Escolha pelo menos um idioma.
+ocr-runtime = OCR indisponível. Verifique a instalação.
+flow-store-error = Erro ao ler ou guardar fluxos.
+model-pending = A aguardar tarefas ativas
+model-invalid = Modelo inválido ou incompleto. Tente de novo.
+model-network = Falha na descarga. Verifique a ligação.
+
+tour-explore-ui-next = Seguinte
+tour-explore-ui-quick = Visita rápida
+tour-explore-ui-full = Visita completa
+tour-explore-ui-close = Fechar
+tour-explore-ui-practice = Testar ZIP
+tour-explore-ui-all = Todas as funções
+tour-explore-ui-again = Repetir
+tour-explore-ui-more = Mais em { $name }
+tour-explore-ui-count = { $count } funções
+tour-explore-chapter-1 = Prateleira
+tour-explore-chapter-2 = Organização
+tour-explore-chapter-3 = Imagens
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Texto e privacidade
+tour-explore-chapter-6 = Vídeo
+tour-explore-chapter-7 = Fluxos e ZIP
+tour-explore-shake = Agite para abrir a prateleira
+tour-explore-shake-hint = Agite o ficheiro enquanto o arrasta.
+    Largue-o na prateleira quando aparecer.
+tour-explore-direct = Largue um ficheiro
+tour-explore-direct-hint = Arraste o ficheiro para a prateleira aberta.
+    Largue-o para adicionar.
+tour-explore-rename = Mude nomes em lote
+tour-explore-rename-hint = Use Photo_#counter a partir de 1.
+    Verifique Photo_1.jpg na pré-visualização.
+tour-explore-compress = Reduza as fotografias
+tour-explore-compress-hint = Comprima e compare os tamanhos.
+    Um ficheiro maior não substitui o original.
+tour-explore-images = Crie um PDF com fotos
+tour-explore-images-hint = Ordene as fotos por página.
+    Guarde-as num único PDF.
+tour-explore-ocr = Leia uma digitalização
+tour-explore-ocr-hint = Escolha um idioma OCR instalado.
+    Verifique o texto antes de o copiar.
+tour-explore-vcompress = Comprima um vídeo
+tour-explore-vcompress-hint = Com FFmpeg, escolha a qualidade.
+    Compare com o original.
+tour-explore-workflow = Guarde um fluxo
+tour-explore-workflow-hint = Redimensione e converta para WebP.
+    Guarde os passos para o lote seguinte.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 ficheiro

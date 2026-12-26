@@ -154,3 +154,89 @@ app-data = Данные приложения
 manage = Управлять…
 clear-help = Очистка истории сохраняет оригиналы и резервные копии.
 cancel = Отмена
+
+setup-open = Начальная настройка…
+setup-choose-language = Выберите язык приложения
+setup-choose-theme = Выберите тему
+setup-back = Назад
+setup-title = Добро пожаловать в ReadyDrop
+setup-intro = Изучите полку за семь шагов или перейдите к настройке.
+setup-intro-config = Языки распознавания можно выбрать позже в настройках.
+setup-start = Начать обзор
+setup-skip = Пропустить
+setup-all = Пропустить всё
+setup-next = Далее
+setup-shelf = Открыть полку
+setup-later = Пропустить шаг
+setup-languages = На каких языках вы читаете?
+setup-hint = Выберите языки для распознавания текста на фото и в документах.
+setup-installed = Установлен
+setup-available = Скачать
+setup-private = Скачиваются только языки. Файлы остаются на устройстве.
+setup-local = Локальное OCR
+setup-save = Сохранить и продолжить
+setup-download = Скачать и продолжить
+setup-retry = Повторить загрузку
+setup-downloading = Загрузка языков…
+setup-cancel = Отменить
+setup-cancelled = Загрузка отменена.
+setup-use = Только установленные
+setup-changed = Настройки изменились. Проверьте выбор.
+setup-ocr = Языки OCR
+setup-selected = { $count } из { $total }
+pref-system = Система
+pref-light = Светлая
+pref-dark = Тёмная
+model-search = Поиск языков
+model-no-matches = Ничего не найдено.
+ocr-language = Выберите хотя бы один язык.
+ocr-runtime = OCR недоступно. Проверьте установку.
+flow-store-error = Ошибка чтения или записи процессов.
+model-pending = Ожидание задач
+model-invalid = Модель повреждена. Скачайте ещё раз.
+model-network = Ошибка загрузки. Проверьте соединение.
+
+tour-explore-ui-next = Далее
+tour-explore-ui-quick = Краткий обзор
+tour-explore-ui-full = Полный обзор
+tour-explore-ui-close = Закрыть
+tour-explore-ui-practice = Создать ZIP
+tour-explore-ui-all = Все функции
+tour-explore-ui-again = Повторить
+tour-explore-ui-more = Подробнее: { $name }
+tour-explore-ui-count = Функций: { $count }
+tour-explore-chapter-1 = Полка
+tour-explore-chapter-2 = Порядок
+tour-explore-chapter-3 = Изображения
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Текст и приватность
+tour-explore-chapter-6 = Видео
+tour-explore-chapter-7 = Процессы и ZIP
+tour-explore-shake = Встряхните для открытия
+tour-explore-shake-hint = Покачайте файл при перетаскивании.
+    Отпустите на появившейся полке.
+tour-explore-direct = Добавьте файл
+tour-explore-direct-hint = Перетащите файл на открытую полку.
+    Отпустите, чтобы добавить.
+tour-explore-rename = Переименуйте группу
+tour-explore-rename-hint = Задайте Photo_#counter со значения 1.
+    Проверьте имя Photo_1.jpg.
+tour-explore-compress = Уменьшите фото
+tour-explore-compress-hint = Сожмите и сравните размеры.
+    Больший файл не заменит оригинал.
+tour-explore-images = Фото в PDF
+tour-explore-images-hint = Разложите фото по порядку страниц.
+    Сохраните их в одном PDF.
+tour-explore-ocr = Текст со скана
+tour-explore-ocr-hint = Выберите установленный язык OCR.
+    Проверьте текст перед копированием.
+tour-explore-vcompress = Сожмите видео
+tour-explore-vcompress-hint = При наличии FFmpeg выберите качество.
+    Сравните с оригиналом.
+tour-explore-workflow = Сохраните процесс
+tour-explore-workflow-hint = Измените размер и переведите в WebP.
+    Сохраните шаги для следующей группы.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 файл

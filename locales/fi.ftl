@@ -150,3 +150,89 @@ app-data = Apin tiedot
 manage = Hallitse…
 clear-help = Historian tyhjennys säilyttää alkuperäiset ja varmuuskopiot.
 cancel = Peruuta
+
+setup-open = Alkuasetukset…
+setup-choose-language = Valitse sovelluksen kieli
+setup-choose-theme = Valitse teema
+setup-back = Takaisin
+setup-title = Tervetuloa ReadyDropiin
+setup-intro = Tutustu hyllyyn seitsemässä vaiheessa tai siirry asetuksiin.
+setup-intro-config = Voit valita OCR-kielet myöhemmin asetuksista.
+setup-start = Aloita opastus
+setup-skip = Ohita opastus
+setup-all = Ohita kaikki
+setup-next = Jatka
+setup-shelf = Avaa hylly
+setup-later = Ohita tämä vaihe
+setup-languages = Mitä kieliä luet?
+setup-hint = Valitse kuvien ja asiakirjojen tekstintunnistuskielet.
+setup-installed = Asennettu
+setup-available = Lataa
+setup-private = Vain kielipaketit ladataan. Tiedostot pysyvät laitteella.
+setup-local = Paikallinen OCR
+setup-save = Tallenna ja jatka
+setup-download = Lataa ja jatka
+setup-retry = Yritä uudelleen
+setup-downloading = Ladataan kieliä…
+setup-cancel = Peru lataus
+setup-cancelled = Lataus peruttu.
+setup-use = Käytä vain asennettuja
+setup-changed = Asetukset muuttuivat. Tarkista valintasi.
+setup-ocr = OCR-kielet
+setup-selected = { $count } / { $total }
+pref-system = Järjestelmä
+pref-light = Vaalea
+pref-dark = Tumma
+model-search = Hae kieliä
+model-no-matches = Ei vastaavia kieliä.
+ocr-language = Valitse vähintään yksi kieli.
+ocr-runtime = OCR ei ole käytettävissä. Tarkista asennus.
+flow-store-error = Työnkulkujen luku tai tallennus epäonnistui.
+model-pending = Odotetaan tehtäviä
+model-invalid = Virheellinen tai vajaa malli. Yritä uudelleen.
+model-network = Lataus epäonnistui. Tarkista yhteys.
+
+tour-explore-ui-next = Seuraava
+tour-explore-ui-quick = Pikaopas
+tour-explore-ui-full = Koko opas
+tour-explore-ui-close = Sulje
+tour-explore-ui-practice = Kokeile ZIPiä
+tour-explore-ui-all = Kaikki toiminnot
+tour-explore-ui-again = Toista
+tour-explore-ui-more = Lisää: { $name }
+tour-explore-ui-count = { $count } toimintoa
+tour-explore-chapter-1 = Hylly
+tour-explore-chapter-2 = Järjestäminen
+tour-explore-chapter-3 = Kuvat
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Teksti ja tietosuoja
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Työnkulut ja ZIP
+tour-explore-shake = Avaa hylly ravistamalla
+tour-explore-shake-hint = Ravista tiedostoa vetäessäsi sitä.
+    Pudota se hyllylle, kun hylly tulee näkyviin.
+tour-explore-direct = Pudota tiedosto
+tour-explore-direct-hint = Vedä tiedosto avoimelle hyllylle.
+    Lisää se vapauttamalla.
+tour-explore-rename = Nimeä useita tiedostoja
+tour-explore-rename-hint = Käytä Photo_#counter alkaen luvusta 1.
+    Tarkista esikatselusta Photo_1.jpg.
+tour-explore-compress = Pienennä kuvia
+tour-explore-compress-hint = Pakkaa kuva ja vertaa kokoja.
+    Isompi tiedosto ei korvaa alkuperäistä.
+tour-explore-images = Tee kuvista PDF
+tour-explore-images-hint = Järjestä kuvat sivujärjestykseen.
+    Tallenna ne yhdeksi PDF-tiedostoksi.
+tour-explore-ocr = Lue skannaus
+tour-explore-ocr-hint = Valitse asennettu OCR-kieli.
+    Tarkista teksti ennen kopiointia.
+tour-explore-vcompress = Pakkaa video
+tour-explore-vcompress-hint = Valitse laatu, kun FFmpeg on käytössä.
+    Vertaa alkuperäiseen.
+tour-explore-workflow = Tallenna työnkulku
+tour-explore-workflow-hint = Muuta kokoa ja muunna WebP-muotoon.
+    Tallenna vaiheet seuraavaa erää varten.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 tiedosto

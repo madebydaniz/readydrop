@@ -152,3 +152,89 @@ app-data = Data aplikace
 manage = Spravovat…
 clear-help = Smazání historie zachová originály i zálohy.
 cancel = Zrušit
+
+setup-open = Úvodní nastavení…
+setup-choose-language = Vyberte jazyk aplikace
+setup-choose-theme = Vyberte vzhled
+setup-back = Zpět
+setup-title = Vítejte v ReadyDrop
+setup-intro = Projděte si sedm kroků nebo přejděte k nastavení.
+setup-intro-config = Jazyky OCR lze vybrat i později v nastavení.
+setup-start = Spustit průvodce
+setup-skip = Přeskočit
+setup-all = Přeskočit vše
+setup-next = Pokračovat
+setup-shelf = Otevřít poličku
+setup-later = Přeskočit krok
+setup-languages = V jakých jazycích čtete?
+setup-hint = Vyberte jazyky pro rozpoznávání textu na fotkách a v dokumentech.
+setup-installed = Nainstalováno
+setup-available = Stáhnout
+setup-private = Stahují se jen jazykové balíčky. Soubory zůstávají v zařízení.
+setup-local = Místní OCR
+setup-save = Uložit a pokračovat
+setup-download = Stáhnout a pokračovat
+setup-retry = Zkusit znovu
+setup-downloading = Stahuji jazyky…
+setup-cancel = Zrušit stahování
+setup-cancelled = Stahování zrušeno.
+setup-use = Jen nainstalované
+setup-changed = Nastavení se změnilo. Ověřte svůj výběr.
+setup-ocr = Jazyky OCR
+setup-selected = { $count } z { $total }
+pref-system = Systém
+pref-light = Světlý
+pref-dark = Tmavý
+model-search = Hledat jazyky
+model-no-matches = Žádná shoda.
+ocr-language = Vyberte alespoň jeden jazyk.
+ocr-runtime = OCR není dostupné. Zkontrolujte instalaci.
+flow-store-error = Nelze načíst nebo uložit postupy.
+model-pending = Čeká se na úlohy
+model-invalid = Neplatný či neúplný model. Zkuste to znovu.
+model-network = Stahování selhalo. Zkontrolujte připojení.
+
+tour-explore-ui-next = Další
+tour-explore-ui-quick = Rychlý přehled
+tour-explore-ui-full = Celý přehled
+tour-explore-ui-close = Zavřít
+tour-explore-ui-practice = Zkusit ZIP
+tour-explore-ui-all = Všechny funkce
+tour-explore-ui-again = Přehrát znovu
+tour-explore-ui-more = Více: { $name }
+tour-explore-ui-count = Funkce: { $count }
+tour-explore-chapter-1 = Polička
+tour-explore-chapter-2 = Uspořádání
+tour-explore-chapter-3 = Obrázky
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Text a soukromí
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Postupy a ZIP
+tour-explore-shake = Zatřesením otevřete poličku
+tour-explore-shake-hint = Při přetahování zatřeste souborem.
+    Pusťte ho na zobrazenou poličku.
+tour-explore-direct = Přidejte soubor
+tour-explore-direct-hint = Přetáhněte soubor na otevřenou poličku.
+    Pusťte ho mezi další soubory.
+tour-explore-rename = Hromadné přejmenování
+tour-explore-rename-hint = Použijte Photo_#counter od 1.
+    Ověřte v náhledu Photo_1.jpg.
+tour-explore-compress = Zmenšete fotky
+tour-explore-compress-hint = Komprimujte a porovnejte velikosti.
+    Větší soubor nenahradí originál.
+tour-explore-images = Fotky do PDF
+tour-explore-images-hint = Seřaďte fotky podle stránek.
+    Uložte je do jednoho PDF.
+tour-explore-ocr = Text ze skenu
+tour-explore-ocr-hint = Zvolte nainstalovaný jazyk OCR.
+    Před kopírováním text ověřte.
+tour-explore-vcompress = Komprese videa
+tour-explore-vcompress-hint = S FFmpeg vyberte kvalitu.
+    Porovnejte výsledek s originálem.
+tour-explore-workflow = Uložte postup
+tour-explore-workflow-hint = Změňte velikost a převeďte do WebP.
+    Uložte oba kroky pro příště.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 soubor

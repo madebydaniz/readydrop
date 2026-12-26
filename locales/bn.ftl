@@ -142,3 +142,89 @@ app-data = অ্যাপের ডেটা
 manage = পরিচালনা…
 clear-help = ইতিহাস মুছলেও মূল ফাইল ও ব্যাকআপ থাকবে।
 cancel = বাতিল
+
+setup-open = প্রাথমিক সেটআপ…
+setup-choose-language = অ্যাপের ভাষা বেছে নিন
+setup-choose-theme = থিম বেছে নিন
+setup-back = ফিরুন
+setup-title = ReadyDrop-এ স্বাগতম
+setup-intro = সাত ধাপে শেল্ফ চিনে নিন বা সরাসরি সেটআপে যান।
+setup-intro-config = পরে সেটিংস থেকেও OCR ভাষা বেছে নিতে পারবেন।
+setup-start = ভ্রমণ শুরু
+setup-skip = এড়িয়ে যান
+setup-all = সব এড়িয়ে যান
+setup-next = এগিয়ে যান
+setup-shelf = শেল্ফ খুলুন
+setup-later = এই ধাপ এড়ান
+setup-languages = আপনি কোন ভাষায় পড়েন?
+setup-hint = ছবি ও নথিতে লেখা শনাক্ত করার ভাষা বেছে নিন।
+setup-installed = ইনস্টল করা
+setup-available = ডাউনলোড
+setup-private = শুধু ভাষা প্যাক নামবে। ফাইল আপনার ডিভাইসেই থাকবে।
+setup-local = স্থানীয় OCR
+setup-save = সংরক্ষণ করে এগোন
+setup-download = ডাউনলোড করে এগোন
+setup-retry = আবার চেষ্টা করুন
+setup-downloading = ভাষা ডাউনলোড হচ্ছে…
+setup-cancel = বাতিল করুন
+setup-cancelled = ডাউনলোড বাতিল হয়েছে।
+setup-use = শুধু ইনস্টল করা ভাষা
+setup-changed = সেটিংস বদলেছে। নির্বাচন যাচাই করুন।
+setup-ocr = OCR ভাষা
+setup-selected = { $total } এর মধ্যে { $count }
+pref-system = সিস্টেম
+pref-light = হালকা
+pref-dark = গাঢ়
+model-search = ভাষা খুঁজুন
+model-no-matches = কোনো ভাষা মেলেনি।
+ocr-language = অন্তত একটি ভাষা বেছে নিন।
+ocr-runtime = OCR নেই। ইনস্টলেশন যাচাই করুন।
+flow-store-error = ওয়ার্কফ্লো পড়া বা সংরক্ষণ করা যায়নি।
+model-pending = কাজ শেষ হওয়ার অপেক্ষায়
+model-invalid = মডেল ভুল বা অসম্পূর্ণ। আবার চেষ্টা করুন।
+model-network = ডাউনলোড ব্যর্থ। সংযোগ যাচাই করুন।
+
+tour-explore-ui-next = পরবর্তী
+tour-explore-ui-quick = সংক্ষিপ্ত ভ্রমণ
+tour-explore-ui-full = পুরো ভ্রমণ
+tour-explore-ui-close = বন্ধ করুন
+tour-explore-ui-practice = ZIP চেষ্টা করুন
+tour-explore-ui-all = সব সুবিধা
+tour-explore-ui-again = আবার চালান
+tour-explore-ui-more = আরও: { $name }
+tour-explore-ui-count = { $count }টি সুবিধা
+tour-explore-chapter-1 = শেল্ফ
+tour-explore-chapter-2 = সাজানো
+tour-explore-chapter-3 = ছবি
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = লেখা ও গোপনীয়তা
+tour-explore-chapter-6 = ভিডিও
+tour-explore-chapter-7 = ওয়ার্কফ্লো ও ZIP
+tour-explore-shake = ঝাঁকিয়ে শেল্ফ খুলুন
+tour-explore-shake-hint = টানার সময় ফাইলটি ডানে বামে ঝাঁকান।
+    শেল্ফ দেখা দিলে সেখানে ছাড়ুন।
+tour-explore-direct = ফাইল ছাড়ুন
+tour-explore-direct-hint = খোলা শেল্ফে ফাইলটি টানুন।
+    যোগ করতে ছেড়ে দিন।
+tour-explore-rename = একসঙ্গে নাম বদলান
+tour-explore-rename-hint = Photo_#counter দিয়ে 1 থেকে শুরু করুন।
+    প্রিভিউতে Photo_1.jpg দেখুন।
+tour-explore-compress = ছোট ছবি বানান
+tour-explore-compress-hint = ছবি সংকুচিত করে আকার তুলনা করুন।
+    বড় ফাইল মূলটি বদলাবে না।
+tour-explore-images = ছবি থেকে PDF
+tour-explore-images-hint = পৃষ্ঠা অনুযায়ী ছবি সাজান।
+    একটি PDF হিসেবে সংরক্ষণ করুন।
+tour-explore-ocr = স্ক্যানের লেখা পড়ুন
+tour-explore-ocr-hint = ইনস্টল করা OCR ভাষা বাছুন।
+    কপি করার আগে লেখা যাচাই করুন।
+tour-explore-vcompress = ভিডিও সংকুচিত করুন
+tour-explore-vcompress-hint = FFmpeg থাকলে মান বেছে নিন।
+    মূলের সঙ্গে তুলনা করুন।
+tour-explore-workflow = ওয়ার্কফ্লো সংরক্ষণ
+tour-explore-workflow-hint = আকার বদলে WebP বানান।
+    পরের কাজের জন্য দুটি ধাপ রাখুন।
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = ১টি ফাইল

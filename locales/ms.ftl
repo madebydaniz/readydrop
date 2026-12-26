@@ -142,3 +142,89 @@ app-data = Data app
 manage = Urus…
 clear-help = Mengosongkan sejarah mengekalkan fail asal dan sandaran.
 cancel = Batal
+
+setup-open = Persediaan awal…
+setup-choose-language = Pilih bahasa aplikasi
+setup-choose-theme = Pilih tema
+setup-back = Kembali
+setup-title = Selamat datang ke ReadyDrop
+setup-intro = Kenali rak dalam tujuh langkah atau buka tetapan.
+setup-intro-config = Bahasa OCR juga boleh dipilih kemudian dalam tetapan.
+setup-start = Mula lawatan
+setup-skip = Langkau
+setup-all = Langkau semua
+setup-next = Teruskan
+setup-shelf = Buka rak
+setup-later = Langkau langkah
+setup-languages = Bahasa apa yang anda baca?
+setup-hint = Pilih bahasa untuk pengecaman teks dalam foto dan dokumen.
+setup-installed = Dipasang
+setup-available = Muat turun
+setup-private = Hanya pek bahasa dimuat turun. Fail kekal pada peranti.
+setup-local = OCR setempat
+setup-save = Simpan dan teruskan
+setup-download = Muat turun dan teruskan
+setup-retry = Cuba lagi
+setup-downloading = Memuat turun bahasa…
+setup-cancel = Batal
+setup-cancelled = Muat turun dibatalkan.
+setup-use = Guna yang dipasang sahaja
+setup-changed = Tetapan berubah. Semak pilihan anda.
+setup-ocr = Bahasa OCR
+setup-selected = { $count } daripada { $total }
+pref-system = Sistem
+pref-light = Cerah
+pref-dark = Gelap
+model-search = Cari bahasa
+model-no-matches = Tiada bahasa sepadan.
+ocr-language = Pilih sekurang-kurangnya satu bahasa.
+ocr-runtime = OCR tiada. Semak pemasangan.
+flow-store-error = Aliran kerja tidak dapat dibaca atau disimpan.
+model-pending = Menunggu tugas aktif
+model-invalid = Model tidak sah atau tidak lengkap. Cuba lagi.
+model-network = Muat turun gagal. Semak sambungan.
+
+tour-explore-ui-next = Seterusnya
+tour-explore-ui-quick = Lawatan ringkas
+tour-explore-ui-full = Lawatan penuh
+tour-explore-ui-close = Tutup
+tour-explore-ui-practice = Cuba ZIP
+tour-explore-ui-all = Semua ciri
+tour-explore-ui-again = Main semula
+tour-explore-ui-more = Lagi: { $name }
+tour-explore-ui-count = { $count } ciri
+tour-explore-chapter-1 = Rak
+tour-explore-chapter-2 = Susunan
+tour-explore-chapter-3 = Imej
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Teks dan privasi
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Aliran kerja dan ZIP
+tour-explore-shake = Goncang untuk buka rak
+tour-explore-shake-hint = Goncang fail semasa menyeretnya.
+    Lepaskan pada rak apabila muncul.
+tour-explore-direct = Letakkan fail
+tour-explore-direct-hint = Seret fail ke rak yang terbuka.
+    Lepaskan untuk menambah.
+tour-explore-rename = Namakan semula fail
+tour-explore-rename-hint = Guna Photo_#counter bermula dari 1.
+    Semak Photo_1.jpg dalam pratonton.
+tour-explore-compress = Kecilkan foto
+tour-explore-compress-hint = Mampatkan dan bandingkan saiz.
+    Fail lebih besar tidak menggantikan fail asal.
+tour-explore-images = Foto ke PDF
+tour-explore-images-hint = Susun foto mengikut halaman.
+    Simpan sebagai satu PDF.
+tour-explore-ocr = Baca imbasan
+tour-explore-ocr-hint = Pilih bahasa OCR yang dipasang.
+    Semak teks sebelum menyalin.
+tour-explore-vcompress = Mampatkan video
+tour-explore-vcompress-hint = Pilih kualiti dengan FFmpeg.
+    Bandingkan dengan video asal.
+tour-explore-workflow = Simpan aliran kerja
+tour-explore-workflow-hint = Ubah saiz dan tukar kepada WebP.
+    Simpan langkah untuk kumpulan seterusnya.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 fail

@@ -142,3 +142,89 @@ app-data = 应用数据
 manage = 管理…
 clear-help = 清除历史记录会保留原始文件和备份。
 cancel = 取消
+
+setup-open = 初始设置…
+setup-choose-language = 选择应用语言
+setup-choose-theme = 选择主题
+setup-back = 返回
+setup-title = 欢迎使用 ReadyDrop
+setup-intro = 用七步了解置物架，或直接进入设置。
+setup-intro-config = 你也可以稍后在设置中选择文字识别语言。
+setup-start = 开始导览
+setup-skip = 跳过导览
+setup-all = 全部跳过
+setup-next = 继续
+setup-shelf = 打开置物架
+setup-later = 跳过此步
+setup-languages = 你阅读哪些语言？
+setup-hint = 选择用于识别照片和文档中文字的默认语言。
+setup-installed = 已安装
+setup-available = 下载
+setup-private = 仅下载语言包。文件保留在此设备上。
+setup-local = 本机文字识别
+setup-save = 保存并继续
+setup-download = 下载并继续
+setup-retry = 重新下载
+setup-downloading = 正在下载语言包…
+setup-cancel = 取消下载
+setup-cancelled = 已取消下载。
+setup-use = 仅使用已安装的语言
+setup-changed = 设置已更改，请确认你的选择。
+setup-ocr = 文字识别语言
+setup-selected = 已选 { $count } / { $total }
+pref-system = 跟随系统
+pref-light = 浅色
+pref-dark = 深色
+model-search = 搜索语言
+model-no-matches = 未找到匹配语言。
+ocr-language = 请至少选择一种语言。
+ocr-runtime = 无法使用文字识别，请检查安装。
+flow-store-error = 无法读取或保存工作流。
+model-pending = 正在等待任务完成
+model-invalid = 模型无效或不完整，请重试。
+model-network = 下载失败，请检查网络连接。
+
+tour-explore-ui-next = 下一步
+tour-explore-ui-quick = 快速导览
+tour-explore-ui-full = 完整导览
+tour-explore-ui-close = 关闭
+tour-explore-ui-practice = 试用 ZIP
+tour-explore-ui-all = 所有功能
+tour-explore-ui-again = 重播
+tour-explore-ui-more = 更多：{ $name }
+tour-explore-ui-count = { $count } 项功能
+tour-explore-chapter-1 = 置物架
+tour-explore-chapter-2 = 整理
+tour-explore-chapter-3 = 图像
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = 文字与隐私
+tour-explore-chapter-6 = 视频
+tour-explore-chapter-7 = 工作流与 ZIP
+tour-explore-shake = 摇动以打开置物架
+tour-explore-shake-hint = 拖动文件时左右摇动。
+    置物架出现后，将文件放在上面。
+tour-explore-direct = 放入文件
+tour-explore-direct-hint = 将文件拖到打开的置物架上。
+    松开即可添加。
+tour-explore-rename = 批量重命名
+tour-explore-rename-hint = 使用 Photo_#counter，从 1 开始。
+    预览并检查 Photo_1.jpg。
+tour-explore-compress = 缩小照片
+tour-explore-compress-hint = 压缩后比较文件大小。
+    更大的文件不会替换原件。
+tour-explore-images = 将照片转为 PDF
+tour-explore-images-hint = 按页面顺序排列照片。
+    保存为一个 PDF。
+tour-explore-ocr = 识别扫描件
+tour-explore-ocr-hint = 选择已安装的文字识别语言。
+    复制前先检查识别结果。
+tour-explore-vcompress = 压缩视频
+tour-explore-vcompress-hint = 有 FFmpeg 时，选择画质。
+    与原视频比较。
+tour-explore-workflow = 保存工作流
+tour-explore-workflow-hint = 先调整尺寸，再转换为 WebP。
+    保存这两个步骤，方便下次使用。
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 个文件

@@ -150,3 +150,89 @@ app-data = נתוני היישום
 manage = ניהול…
 clear-help = ניקוי ההיסטוריה שומר את הקבצים המקוריים והגיבויים.
 cancel = ביטול
+
+setup-open = הגדרה ראשונית…
+setup-choose-language = בחירת שפת היישום
+setup-choose-theme = בחירת מראה
+setup-back = חזרה
+setup-title = ברוכים הבאים ל־ReadyDrop
+setup-intro = אפשר להכיר את המדף בשבעה צעדים או לעבור להגדרה.
+setup-intro-config = אפשר לבחור שפות זיהוי גם בהמשך בהגדרות.
+setup-start = התחלת הסיור
+setup-skip = דילוג על הסיור
+setup-all = דילוג על הכול
+setup-next = המשך
+setup-shelf = פתיחת המדף
+setup-later = דילוג על שלב זה
+setup-languages = באילו שפות אתם קוראים?
+setup-hint = בחרו שפות לזיהוי טקסט בתמונות ובמסמכים.
+setup-installed = מותקן
+setup-available = הורדה
+setup-private = רק חבילות שפה יורדות. הקבצים נשארים במכשיר.
+setup-local = זיהוי במכשיר
+setup-save = שמירה והמשך
+setup-download = הורדה והמשך
+setup-retry = ניסיון נוסף
+setup-downloading = מוריד חבילות שפה…
+setup-cancel = ביטול הורדה
+setup-cancelled = ההורדה בוטלה.
+setup-use = רק שפות מותקנות
+setup-changed = ההגדרות השתנו. בדקו את הבחירה.
+setup-ocr = שפות זיהוי
+setup-selected = { $count } מתוך { $total }
+pref-system = מערכת
+pref-light = בהיר
+pref-dark = כהה
+model-search = חיפוש שפות
+model-no-matches = אין תוצאות.
+ocr-language = בחרו שפה אחת לפחות.
+ocr-runtime = הזיהוי אינו זמין. בדקו את ההתקנה.
+flow-store-error = לא ניתן לטעון או לשמור תהליכים.
+model-pending = ממתין למשימות פעילות
+model-invalid = מודל פגום או חסר. נסו שוב.
+model-network = ההורדה נכשלה. בדקו את החיבור.
+
+tour-explore-ui-next = הבא
+tour-explore-ui-quick = סיור קצר
+tour-explore-ui-full = סיור מלא
+tour-explore-ui-close = סגירה
+tour-explore-ui-practice = ניסיון ZIP
+tour-explore-ui-all = כל התכונות
+tour-explore-ui-again = הפעלה חוזרת
+tour-explore-ui-more = עוד בנושא { $name }
+tour-explore-ui-count = { $count } תכונות
+tour-explore-chapter-1 = מדף
+tour-explore-chapter-2 = ארגון
+tour-explore-chapter-3 = תמונות
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = טקסט ופרטיות
+tour-explore-chapter-6 = וידאו
+tour-explore-chapter-7 = תהליכים ו־ZIP
+tour-explore-shake = ניעור לפתיחת המדף
+tour-explore-shake-hint = נערו את הקובץ הצידה בזמן הגרירה.
+    שחררו על המדף כשיופיע.
+tour-explore-direct = הנחת קובץ
+tour-explore-direct-hint = גררו קובץ אל מדף פתוח.
+    שחררו כדי להוסיף אותו.
+tour-explore-rename = שינוי שמות בקבוצה
+tour-explore-rename-hint = התחילו ב־1 עם Photo_#counter.
+    בדקו בתצוגה את Photo_1.jpg.
+tour-explore-compress = הקטנת תמונות
+tour-explore-compress-hint = דחסו והשוו את הגדלים.
+    קובץ גדול יותר לא יחליף את המקור.
+tour-explore-images = תמונות ל־PDF
+tour-explore-images-hint = סדרו את התמונות לפי העמודים.
+    שמרו אותן בקובץ PDF אחד.
+tour-explore-ocr = קריאת סריקה
+tour-explore-ocr-hint = בחרו שפת זיהוי מותקנת.
+    בדקו את הטקסט לפני העתקתו.
+tour-explore-vcompress = דחיסת וידאו
+tour-explore-vcompress-hint = עם FFmpeg בחרו איכות.
+    השוו את התוצאה למקור.
+tour-explore-workflow = שמירת תהליך
+tour-explore-workflow-hint = שנו גודל והמירו ל־WebP.
+    שמרו את השלבים לשימוש חוזר.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = קובץ אחד

@@ -1,13 +1,3 @@
-tour-explore-chapter-1 = قفسه
-tour-explore-chapter-2 = مدیریت فایل
-tour-explore-chapter-3 = عکس
-tour-explore-chapter-4 = سند PDF
-tour-explore-chapter-5 = متن و حریم خصوصی
-tour-explore-chapter-6 = ویدیو با FFmpeg
-tour-explore-chapter-7 = گردش کار و تحویل
-tour-explore-shake = قفسه را با تکان دادن باز کن
-tour-explore-shake-hint = هنگام کشیدن فایل، نشانگر را سریع به چپ و راست ببر.
-    وقتی قفسه باز شد، فایل را داخلش رها کن.
 tour-explore-collect = فایل‌ها را یک‌جا جمع کن
 tour-explore-collect-hint = عکس‌ها و سندها را از پوشه‌های مختلف روی یک قفسه بکش.
     فایل‌های اصلی سر جای خودشان می‌مانند.
@@ -29,9 +19,6 @@ tour-explore-pin-hint = قفسهٔ پروژه‌ات را سنجاق کن تا �
 tour-explore-history = قفسهٔ بسته را برگردان
 tour-explore-history-hint = از تاریخچه، قفسه‌ای را که بستی دوباره باز کن.
     فایل‌هایی که هنوز در دسترس‌اند برمی‌گردند.
-tour-explore-rename = چند فایل را با هم نام‌گذاری کن
-tour-explore-rename-hint = برای عکس‌ها یک نام و شمارهٔ شروع تعیین کن.
-    پیش از تغییر نام، نتیجه را در پیش‌نمایش ببین.
 tour-explore-transfer = کپی کن یا جابه‌جا کن
 tour-explore-transfer-hint = برای نگه داشتن نسخهٔ اصلی، کپی را انتخاب کن.
     برای تغییر محل فایل، آن را به پوشهٔ جدید منتقل کن.
@@ -44,15 +31,9 @@ tour-explore-resize-hint = برای تغییر اندازهٔ گروهی، ضل�
 tour-explore-convert = فرمت عکس را عوض کن
 tour-explore-convert-hint = برای استفاده در وب، عکس‌های PNG را انتخاب کن
     و نسخه‌های WebP بساز.
-tour-explore-compress = حجم عکس را کمتر کن
-tour-explore-compress-hint = کیفیت را تنظیم کن و حجم قبل و بعد را ببین.
-    اگر فایل کوچک‌تر نشود، نسخهٔ بزرگ‌تر جای آن را نمی‌گیرد.
 tour-explore-strip = موقعیت عکس را حذف کن
 tour-explore-strip-hint = پیش از ارسال، اطلاعات مکان را از فرادادهٔ عکس حذف کن.
     بقیهٔ اطلاعات را می‌توانی نگه داری.
-tour-explore-images = از چند عکس یک PDF بساز
-tour-explore-images-hint = عکس‌های رسیدها را به ترتیب دلخواه بچین.
-    هر عکس به یک صفحه از همان PDF تبدیل می‌شود.
 tour-explore-merge = چند PDF را یکی کن
 tour-explore-merge-hint = گزارش و پیوست‌های PDF را به ترتیب دلخواه بچین.
     همه را در یک فایل PDF ذخیره کن.
@@ -65,9 +46,6 @@ tour-explore-optimize-hint = از سندت یک نسخهٔ بهینه بساز.
 tour-explore-searchable = در PDF اسکن‌شده جست‌وجو کن
 tour-explore-searchable-hint = یکی از زبان‌های نصب‌شدهٔ OCR را انتخاب کن.
     در نسخهٔ جدید چند واژه را جست‌وجو کن.
-tour-explore-ocr = متن عکس را استخراج کن
-tour-explore-ocr-hint = زبان متن را از فهرست زبان‌های OCR انتخاب کن.
-    پیش از کپی، متن را با اصل سند تطبیق بده.
 tour-explore-copytext = متن چند فایل را یک‌جا کپی کن
 tour-explore-copytext-hint = فایل‌های متنی را انتخاب کن و محتوایشان را کپی کن.
     متن‌ها را یک‌جا و به همان ترتیب بچسبان.
@@ -83,9 +61,6 @@ tour-explore-manual-hint = دور اطلاعاتی که پیدا نشده کاد
 tour-explore-vconvert = فرمت ویدیو را عوض کن
 tour-explore-vconvert-hint = برای تبدیل ویدیو به FFmpeg نیاز داری.
     یکی از فرمت‌های در دسترس را انتخاب کن.
-tour-explore-vcompress = ویدیو را برای ارسال آماده کن
-tour-explore-vcompress-hint = کیفیت ویدیو را تنظیم کن و حجم خروجی را مقایسه کن.
-    ابزارهای ویدیو به FFmpeg نیاز دارند.
 tour-explore-mute = صدای ویدیو را حذف کن
 tour-explore-mute-hint = «حذف صدا» را انتخاب کن.
     یک نسخهٔ بی‌صدا برای اشتراک بساز.
@@ -95,9 +70,6 @@ tour-explore-gif-hint = یک ویدیوی کوتاه انتخاب کن و نرخ
 tour-explore-watch = پردازش ویدیو را خودکار کن
 tour-explore-watch-hint = پوشه و پیش‌تنظیم ویدیو را انتخاب کن.
     ویدیوهای جدید و سازگار در صف پردازش قرار می‌گیرند.
-tour-explore-workflow = چند کار را پشت سر هم انجام بده
-tour-explore-workflow-hint = مثلاً اول ابعاد عکس را تغییر بده و بعد آن را تبدیل کن.
-    این مراحل را برای عکس‌های بعدی ذخیره کن.
 tour-explore-compare = قبل و بعد را مقایسه کن
 tour-explore-compare-hint = در نتایج ویدیو، «قبل و بعد» را باز کن.
     تصویر و حجم دو نسخه را مقایسه کن.
@@ -110,22 +82,7 @@ tour-explore-archive-hint = فایل‌های دلخواهت را از قفسه 
 tour-explore-protect = برای آرشیو رمز بگذار
 tour-explore-protect-hint = هنگام ساخت آرشیو ZIP یا 7z می‌توانی رمز تعیین کنی.
     فایل تمرینی این آموزش بدون رمز ساخته می‌شود.
-tour-explore-direct = فایل را به قفسه بکش
-tour-explore-direct-hint = فایل را از پوشه به قفسهٔ باز بکش و رها کن.
-    می‌توانی فایل‌های پوشه‌های دیگر را هم اضافه کنی.
-tour-explore-ui-next = بعدی
-tour-explore-ui-prev = قبلی
-tour-explore-ui-quick = مرور سریع
-tour-explore-ui-back = بازگشت
-tour-explore-ui-full = مرور کامل
-tour-explore-ui-close = بستن
-tour-explore-ui-practice = تمرین ZIP
 tour-explore-ui-lesson = ساخت ZIP را امتحان کن
-tour-explore-ui-all = همهٔ امکانات
-tour-explore-ui-again = تکرار حرکت
 tour-explore-ui-caption = با دو یادداشت نمونه تمرین کن.
     فایل‌های خودت دست‌نخورده می‌مانند.
 tour-explore-ui-small = با دو یادداشت نمونه یک فایل ZIP بساز.
-tour-explore-ui-more = بیشتر در بخش { $name }
-tour-explore-ui-count = { $count } قابلیت
-tour-explore-ui-position = { $current } از { $total }

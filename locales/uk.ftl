@@ -154,3 +154,89 @@ app-data = Дані програми
 manage = Керувати…
 clear-help = Очищення історії збереже оригінали й резервні копії.
 cancel = Скасувати
+
+setup-open = Початкове налаштування…
+setup-choose-language = Виберіть мову програми
+setup-choose-theme = Виберіть тему
+setup-back = Назад
+setup-title = Вітаємо в ReadyDrop
+setup-intro = Огляньте полицю за сім кроків або перейдіть до налаштувань.
+setup-intro-config = Мови OCR можна змінити пізніше в налаштуваннях.
+setup-start = Почати огляд
+setup-skip = Пропустити
+setup-all = Пропустити все
+setup-next = Далі
+setup-shelf = Відкрити полицю
+setup-later = Пропустити крок
+setup-languages = Якими мовами ви читаєте?
+setup-hint = Виберіть мови для розпізнавання тексту на фото й у документах.
+setup-installed = Установлено
+setup-available = Завантажити
+setup-private = Завантажуються лише мови. Файли залишаються на пристрої.
+setup-local = Локальне OCR
+setup-save = Зберегти й далі
+setup-download = Завантажити й далі
+setup-retry = Повторити
+setup-downloading = Завантаження мов…
+setup-cancel = Скасувати
+setup-cancelled = Завантаження скасовано.
+setup-use = Лише встановлені
+setup-changed = Налаштування змінилися. Перевірте вибір.
+setup-ocr = Мови OCR
+setup-selected = { $count } з { $total }
+pref-system = Система
+pref-light = Світла
+pref-dark = Темна
+model-search = Пошук мов
+model-no-matches = Нічого не знайдено.
+ocr-language = Виберіть хоча б одну мову.
+ocr-runtime = OCR недоступне. Перевірте встановлення.
+flow-store-error = Помилка читання або запису процесів.
+model-pending = Очікування завдань
+model-invalid = Хибна або неповна модель. Спробуйте ще раз.
+model-network = Збій завантаження. Перевірте з’єднання.
+
+tour-explore-ui-next = Далі
+tour-explore-ui-quick = Огляд
+tour-explore-ui-full = Повний огляд
+tour-explore-ui-close = Закрити
+tour-explore-ui-practice = Спробувати ZIP
+tour-explore-ui-all = Усі функції
+tour-explore-ui-again = Повторити
+tour-explore-ui-more = Більше: { $name }
+tour-explore-ui-count = Функцій: { $count }
+tour-explore-chapter-1 = Полиця
+tour-explore-chapter-2 = Організація
+tour-explore-chapter-3 = Зображення
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Текст і приватність
+tour-explore-chapter-6 = Відео
+tour-explore-chapter-7 = Процеси та ZIP
+tour-explore-shake = Струсіть для відкриття
+tour-explore-shake-hint = Порухайте файлом під час перетягування.
+    Відпустіть на полиці, коли вона з’явиться.
+tour-explore-direct = Додайте файл
+tour-explore-direct-hint = Перетягніть файл на відкриту полицю.
+    Відпустіть, щоб додати.
+tour-explore-rename = Змініть назви групи
+tour-explore-rename-hint = Введіть Photo_#counter від 1.
+    Перевірте назву Photo_1.jpg.
+tour-explore-compress = Зменште фото
+tour-explore-compress-hint = Стисніть і порівняйте розміри.
+    Більший файл не замінить оригінал.
+tour-explore-images = Фото в PDF
+tour-explore-images-hint = Розкладіть фото за порядком сторінок.
+    Збережіть як один PDF.
+tour-explore-ocr = Текст зі скану
+tour-explore-ocr-hint = Виберіть установлену мову OCR.
+    Перевірте текст перед копіюванням.
+tour-explore-vcompress = Стисніть відео
+tour-explore-vcompress-hint = За наявності FFmpeg виберіть якість.
+    Порівняйте з оригіналом.
+tour-explore-workflow = Збережіть процес
+tour-explore-workflow-hint = Змініть розмір і перетворіть у WebP.
+    Збережіть кроки для наступної групи.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 файл

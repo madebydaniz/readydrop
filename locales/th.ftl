@@ -142,3 +142,89 @@ app-data = ข้อมูลแอป
 manage = จัดการ…
 clear-help = การล้างประวัติจะเก็บไฟล์ต้นฉบับและข้อมูลสำรองไว้
 cancel = ยกเลิก
+
+setup-open = การตั้งค่าเริ่มต้น…
+setup-choose-language = เลือกภาษาแอป
+setup-choose-theme = เลือกธีม
+setup-back = ย้อนกลับ
+setup-title = ยินดีต้อนรับสู่ ReadyDrop
+setup-intro = รู้จักชั้นวางในเจ็ดขั้นตอนหรือไปที่การตั้งค่า
+setup-intro-config = คุณเลือกภาษา OCR ภายหลังในการตั้งค่าได้
+setup-start = เริ่มแนะนำ
+setup-skip = ข้ามการแนะนำ
+setup-all = ข้ามทั้งหมด
+setup-next = ดำเนินการต่อ
+setup-shelf = เปิดชั้นวาง
+setup-later = ข้ามขั้นตอนนี้
+setup-languages = คุณอ่านภาษาอะไรบ้าง
+setup-hint = เลือกภาษาสำหรับการอ่านข้อความในรูปและเอกสาร
+setup-installed = ติดตั้งแล้ว
+setup-available = ดาวน์โหลด
+setup-private = ดาวน์โหลดเฉพาะชุดภาษา ไฟล์จะอยู่ในอุปกรณ์นี้
+setup-local = OCR ในเครื่อง
+setup-save = บันทึกและดำเนินการต่อ
+setup-download = ดาวน์โหลดและดำเนินการต่อ
+setup-retry = ลองอีกครั้ง
+setup-downloading = กำลังดาวน์โหลดภาษา…
+setup-cancel = ยกเลิก
+setup-cancelled = ยกเลิกการดาวน์โหลดแล้ว
+setup-use = ใช้เฉพาะที่ติดตั้ง
+setup-changed = การตั้งค่าเปลี่ยนไป โปรดตรวจสอบการเลือก
+setup-ocr = ภาษา OCR
+setup-selected = { $count } จาก { $total }
+pref-system = ระบบ
+pref-light = สว่าง
+pref-dark = มืด
+model-search = ค้นหาภาษา
+model-no-matches = ไม่พบภาษาที่ตรงกัน
+ocr-language = เลือกอย่างน้อยหนึ่งภาษา
+ocr-runtime = ใช้ OCR ไม่ได้ โปรดตรวจสอบการติดตั้ง
+flow-store-error = อ่านหรือบันทึกเวิร์กโฟลว์ไม่ได้
+model-pending = กำลังรองาน
+model-invalid = โมเดลไม่ถูกต้องหรือไม่สมบูรณ์ โปรดลองอีกครั้ง
+model-network = ดาวน์โหลดไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อ
+
+tour-explore-ui-next = ถัดไป
+tour-explore-ui-quick = แนะนำสั้น ๆ
+tour-explore-ui-full = แนะนำทั้งหมด
+tour-explore-ui-close = ปิด
+tour-explore-ui-practice = ลอง ZIP
+tour-explore-ui-all = ทุกคุณสมบัติ
+tour-explore-ui-again = เล่นอีกครั้ง
+tour-explore-ui-more = เพิ่มเติม: { $name }
+tour-explore-ui-count = { $count } คุณสมบัติ
+tour-explore-chapter-1 = ชั้นวาง
+tour-explore-chapter-2 = จัดระเบียบ
+tour-explore-chapter-3 = รูปภาพ
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = ข้อความและความเป็นส่วนตัว
+tour-explore-chapter-6 = วิดีโอ
+tour-explore-chapter-7 = เวิร์กโฟลว์และ ZIP
+tour-explore-shake = เขย่าเพื่อเปิดชั้นวาง
+tour-explore-shake-hint = เขย่าไฟล์ไปมาขณะลาก
+    ปล่อยบนชั้นวางเมื่อปรากฏ
+tour-explore-direct = วางไฟล์
+tour-explore-direct-hint = ลากไฟล์ไปยังชั้นวางที่เปิดอยู่
+    ปล่อยเพื่อเพิ่มไฟล์
+tour-explore-rename = เปลี่ยนชื่อหลายไฟล์
+tour-explore-rename-hint = ใช้ Photo_#counter เริ่มจาก 1
+    ตรวจสอบ Photo_1.jpg ในตัวอย่าง
+tour-explore-compress = ลดขนาดรูปภาพ
+tour-explore-compress-hint = บีบอัดแล้วเปรียบเทียบขนาด
+    ไฟล์ใหญ่กว่าจะไม่แทนที่ต้นฉบับ
+tour-explore-images = รวมรูปเป็น PDF
+tour-explore-images-hint = เรียงรูปตามลำดับหน้า
+    บันทึกเป็น PDF เดียว
+tour-explore-ocr = อ่านข้อความจากภาพสแกน
+tour-explore-ocr-hint = เลือกภาษา OCR ที่ติดตั้ง
+    ตรวจสอบก่อนคัดลอก
+tour-explore-vcompress = บีบอัดวิดีโอ
+tour-explore-vcompress-hint = เลือกคุณภาพเมื่อมี FFmpeg
+    เปรียบเทียบกับต้นฉบับ
+tour-explore-workflow = บันทึกเวิร์กโฟลว์
+tour-explore-workflow-hint = ปรับขนาดแล้วแปลงเป็น WebP
+    บันทึกทั้งสองขั้นตอนไว้ใช้ครั้งหน้า
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 ไฟล์

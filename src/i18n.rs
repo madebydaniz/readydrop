@@ -249,9 +249,17 @@ mod tests {
             for &key in &expected {
                 let mut args = FluentArgs::new();
                 match key {
-                    "file-count" | "item-count" | "skipped" | "drag-selected" => {
-                        args.set("count", 3)
+                    "setup-selected" | "tour-explore-ui-position" => {
+                        args.set("current", 2);
+                        args.set("count", 2);
+                        args.set("total", 17);
                     }
+                    "tour-explore-ui-more" => args.set("name", "PDF"),
+                    "file-count"
+                    | "item-count"
+                    | "skipped"
+                    | "drag-selected"
+                    | "tour-explore-ui-count" => args.set("count", 3),
                     _ => {}
                 }
                 let value =

@@ -146,3 +146,89 @@ app-data = Appdata
 manage = Hantera…
 clear-help = Original och säkerhetskopior behålls när historiken rensas.
 cancel = Avbryt
+
+setup-open = Grundinställningar…
+setup-choose-language = Välj språk för appen
+setup-choose-theme = Välj tema
+setup-back = Tillbaka
+setup-title = Välkommen till ReadyDrop
+setup-intro = Utforska hyllan i sju steg eller gå till inställningarna.
+setup-intro-config = Du kan även välja OCR-språk senare i inställningarna.
+setup-start = Starta guiden
+setup-skip = Hoppa över
+setup-all = Hoppa över allt
+setup-next = Fortsätt
+setup-shelf = Öppna hyllan
+setup-later = Hoppa över steget
+setup-languages = Vilka språk läser du?
+setup-hint = Välj språk för textigenkänning i bilder och dokument.
+setup-installed = Installerat
+setup-available = Hämta
+setup-private = Bara språkpaket hämtas. Filerna stannar på enheten.
+setup-local = Lokal OCR
+setup-save = Spara och fortsätt
+setup-download = Hämta och fortsätt
+setup-retry = Försök igen
+setup-downloading = Hämtar språkpaket…
+setup-cancel = Avbryt hämtning
+setup-cancelled = Hämtningen avbröts.
+setup-use = Använd bara installerade
+setup-changed = Inställningarna har ändrats. Granska ditt val.
+setup-ocr = OCR-språk
+setup-selected = { $count } av { $total }
+pref-system = System
+pref-light = Ljust
+pref-dark = Mörkt
+model-search = Sök språk
+model-no-matches = Inga språk hittades.
+ocr-language = Välj minst ett språk.
+ocr-runtime = OCR saknas. Kontrollera installationen.
+flow-store-error = Kan inte läsa eller spara flöden.
+model-pending = Väntar på aktiva jobb
+model-invalid = Ogiltig eller ofullständig modell. Försök igen.
+model-network = Hämtningen misslyckades. Kontrollera anslutningen.
+
+tour-explore-ui-next = Nästa
+tour-explore-ui-quick = Snabbtur
+tour-explore-ui-full = Hela turen
+tour-explore-ui-close = Stäng
+tour-explore-ui-practice = Prova ZIP
+tour-explore-ui-all = Alla funktioner
+tour-explore-ui-again = Spela igen
+tour-explore-ui-more = Mer om { $name }
+tour-explore-ui-count = { $count } funktioner
+tour-explore-chapter-1 = Hylla
+tour-explore-chapter-2 = Ordna
+tour-explore-chapter-3 = Bilder
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Text och integritet
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Arbetsflöden och ZIP
+tour-explore-shake = Skaka för att öppna hyllan
+tour-explore-shake-hint = Skaka filen i sidled medan du drar.
+    Släpp den på hyllan när den visas.
+tour-explore-direct = Släpp en fil
+tour-explore-direct-hint = Dra filen till den öppna hyllan.
+    Släpp den för att lägga till den.
+tour-explore-rename = Byt namn på flera filer
+tour-explore-rename-hint = Använd Photo_#counter från 1.
+    Kontrollera Photo_1.jpg i förhandsvisningen.
+tour-explore-compress = Gör bilder mindre
+tour-explore-compress-hint = Komprimera och jämför storlekar.
+    En större fil ersätter inte originalet.
+tour-explore-images = Skapa en PDF av bilder
+tour-explore-images-hint = Ordna bilderna i sidordning.
+    Spara dem i en enda PDF.
+tour-explore-ocr = Läs en skanning
+tour-explore-ocr-hint = Välj ett installerat OCR-språk.
+    Granska texten innan du kopierar.
+tour-explore-vcompress = Komprimera video
+tour-explore-vcompress-hint = Välj kvalitet med FFmpeg.
+    Jämför med originalet.
+tour-explore-workflow = Spara ett arbetsflöde
+tour-explore-workflow-hint = Ändra storlek och konvertera till WebP.
+    Spara stegen till nästa gång.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 fil

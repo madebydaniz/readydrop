@@ -142,3 +142,89 @@ app-data = داده‌های برنامه
 manage = مدیریت…
 clear-help = با پاک کردن تاریخچه، فایل‌های اصلی و نسخه‌های پشتیبان حفظ می‌شوند.
 cancel = لغو
+
+setup-open = تنظیمات اولیه…
+setup-choose-language = زبان برنامه را انتخاب کن
+setup-choose-theme = ظاهر برنامه را انتخاب کن
+setup-back = بازگشت
+setup-title = به ReadyDrop خوش آمدی
+setup-intro = در هفت قدم با قفسه آشنا شو یا مستقیم به تنظیمات برو.
+setup-intro-config = زبان‌های تشخیص متن را بعداً هم می‌توانی در تنظیمات انتخاب کنی.
+setup-start = شروع آموزش
+setup-skip = رد کردن آموزش
+setup-all = رد کردن همه
+setup-next = ادامه
+setup-shelf = ورود به قفسه
+setup-later = رد کردن این مرحله
+setup-languages = متن فایل‌هایت به چه زبانی است؟
+setup-hint = زبان‌های پیش‌فرض تشخیص متن را برای عکس و سند انتخاب کن.
+setup-installed = نصب‌شده
+setup-available = دانلود
+setup-private = فقط بستهٔ زبان دانلود می‌شود. فایل‌هایت روی دستگاه می‌مانند.
+setup-local = تشخیص متن روی دستگاه
+setup-save = ذخیره و ادامه
+setup-download = دانلود و ادامه
+setup-retry = تلاش دوباره برای دانلود
+setup-downloading = در حال دانلود بسته‌های زبان…
+setup-cancel = لغو دانلود
+setup-cancelled = دانلود لغو شد.
+setup-use = فقط زبان‌های نصب‌شده
+setup-changed = تنظیمات تغییر کرد. پیش از ذخیره انتخابت را بررسی کن.
+setup-ocr = زبان‌های تشخیص متن
+setup-selected = { $count } از { $total } زبان انتخاب شده
+pref-system = سیستم
+pref-light = روشن
+pref-dark = تیره
+model-search = جست‌وجوی زبان
+model-no-matches = زبان دیگری با این جست‌وجو پیدا نشد.
+ocr-language = حداقل یک زبان انتخاب کنید.
+ocr-runtime = منابع OCR در دسترس نیستند. نصب برنامه را بررسی کنید.
+flow-store-error = بارگذاری یا ذخیرهٔ گردش‌کار ممکن نیست
+model-pending = در انتظار پایان عملیات
+model-invalid = مدل نامعتبر یا ناقص است. دوباره دریافت کنید.
+model-network = دریافت ناموفق بود. اتصال را بررسی کنید.
+
+tour-explore-ui-next = بعدی
+tour-explore-ui-quick = مرور سریع
+tour-explore-ui-full = مرور کامل
+tour-explore-ui-close = بستن
+tour-explore-ui-practice = تمرین ZIP
+tour-explore-ui-all = همهٔ امکانات
+tour-explore-ui-again = تکرار حرکت
+tour-explore-ui-more = بیشتر در بخش { $name }
+tour-explore-ui-count = { $count } قابلیت
+tour-explore-chapter-1 = قفسه
+tour-explore-chapter-2 = مدیریت فایل
+tour-explore-chapter-3 = عکس
+tour-explore-chapter-4 = سند PDF
+tour-explore-chapter-5 = متن و حریم خصوصی
+tour-explore-chapter-6 = ویدیو با FFmpeg
+tour-explore-chapter-7 = گردش کار و تحویل
+tour-explore-shake = قفسه را با تکان دادن باز کن
+tour-explore-shake-hint = هنگام کشیدن فایل، نشانگر را سریع به چپ و راست ببر.
+    وقتی قفسه باز شد، فایل را داخلش رها کن.
+tour-explore-direct = فایل را به قفسه بکش
+tour-explore-direct-hint = فایل را از پوشه به قفسهٔ باز بکش و رها کن.
+    می‌توانی فایل‌های پوشه‌های دیگر را هم اضافه کنی.
+tour-explore-rename = چند فایل را با هم نام‌گذاری کن
+tour-explore-rename-hint = برای عکس‌ها یک نام و شمارهٔ شروع تعیین کن.
+    پیش از تغییر نام، نتیجه را در پیش‌نمایش ببین.
+tour-explore-compress = حجم عکس را کمتر کن
+tour-explore-compress-hint = کیفیت را تنظیم کن و حجم قبل و بعد را ببین.
+    اگر فایل کوچک‌تر نشود، نسخهٔ بزرگ‌تر جای آن را نمی‌گیرد.
+tour-explore-images = از چند عکس یک PDF بساز
+tour-explore-images-hint = عکس‌های رسیدها را به ترتیب دلخواه بچین.
+    هر عکس به یک صفحه از همان PDF تبدیل می‌شود.
+tour-explore-ocr = متن عکس را استخراج کن
+tour-explore-ocr-hint = زبان متن را از فهرست زبان‌های OCR انتخاب کن.
+    پیش از کپی، متن را با اصل سند تطبیق بده.
+tour-explore-vcompress = ویدیو را برای ارسال آماده کن
+tour-explore-vcompress-hint = کیفیت ویدیو را تنظیم کن و حجم خروجی را مقایسه کن.
+    ابزارهای ویدیو به FFmpeg نیاز دارند.
+tour-explore-workflow = چند کار را پشت سر هم انجام بده
+tour-explore-workflow-hint = مثلاً اول ابعاد عکس را تغییر بده و بعد آن را تبدیل کن.
+    این مراحل را برای عکس‌های بعدی ذخیره کن.
+tour-explore-ui-prev = قبلی
+tour-explore-ui-back = بازگشت
+tour-explore-ui-position = { $current } از { $total }
+tour-demo-count-label = ۱ فایل

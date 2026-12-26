@@ -150,3 +150,89 @@ app-data = ایپ کا ڈیٹا
 manage = انتظام کریں…
 clear-help = تاریخ صاف کرنے سے اصل فائلیں اور بیک اپ محفوظ رہتے ہیں۔
 cancel = منسوخ کریں
+
+setup-open = ابتدائی ترتیبات…
+setup-choose-language = ایپ کی زبان منتخب کریں
+setup-choose-theme = تھیم منتخب کریں
+setup-back = واپس
+setup-title = ReadyDrop میں خوش آمدید
+setup-intro = سات مراحل میں شیلف کے بارے میں جانیں یا ترتیبات پر جائیں۔
+setup-intro-config = متن کی شناخت کی زبانیں بعد میں بھی منتخب کر سکتے ہیں۔
+setup-start = تعارف شروع کریں
+setup-skip = تعارف چھوڑیں
+setup-all = سب چھوڑیں
+setup-next = جاری رکھیں
+setup-shelf = شیلف کھولیں
+setup-later = یہ مرحلہ چھوڑیں
+setup-languages = آپ کون سی زبانیں پڑھتے ہیں؟
+setup-hint = تصاویر اور دستاویزات میں متن کی شناخت کی زبانیں منتخب کریں۔
+setup-installed = نصب شدہ
+setup-available = ڈاؤن لوڈ
+setup-private = صرف زبان کے پیک ڈاؤن لوڈ ہوں گے۔ فائلیں آلے پر رہیں گی۔
+setup-local = مقامی شناخت
+setup-save = محفوظ کریں اور آگے بڑھیں
+setup-download = ڈاؤن لوڈ کریں اور آگے بڑھیں
+setup-retry = دوبارہ کوشش کریں
+setup-downloading = زبانیں ڈاؤن لوڈ ہو رہی ہیں…
+setup-cancel = منسوخ کریں
+setup-cancelled = ڈاؤن لوڈ منسوخ ہو گیا۔
+setup-use = صرف نصب شدہ زبانیں
+setup-changed = ترتیبات بدل گئی ہیں۔ انتخاب چیک کریں۔
+setup-ocr = شناخت کی زبانیں
+setup-selected = { $total } میں سے { $count }
+pref-system = سسٹم
+pref-light = روشن
+pref-dark = تاریک
+model-search = زبان تلاش کریں
+model-no-matches = کوئی زبان نہیں ملی۔
+ocr-language = کم از کم ایک زبان منتخب کریں۔
+ocr-runtime = شناخت دستیاب نہیں۔ تنصیب چیک کریں۔
+flow-store-error = ورک فلو پڑھنے یا محفوظ کرنے میں خرابی۔
+model-pending = کام مکمل ہونے کا انتظار
+model-invalid = ماڈل غلط یا نامکمل ہے۔ دوبارہ کوشش کریں۔
+model-network = ڈاؤن لوڈ ناکام۔ رابطہ چیک کریں۔
+
+tour-explore-ui-next = اگلا
+tour-explore-ui-quick = مختصر تعارف
+tour-explore-ui-full = مکمل تعارف
+tour-explore-ui-close = بند کریں
+tour-explore-ui-practice = ZIP آزمائیں
+tour-explore-ui-all = تمام خصوصیات
+tour-explore-ui-again = دوبارہ چلائیں
+tour-explore-ui-more = مزید: { $name }
+tour-explore-ui-count = { $count } خصوصیات
+tour-explore-chapter-1 = شیلف
+tour-explore-chapter-2 = ترتیب
+tour-explore-chapter-3 = تصاویر
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = متن اور رازداری
+tour-explore-chapter-6 = ویڈیو
+tour-explore-chapter-7 = ورک فلو اور ZIP
+tour-explore-shake = شیلف کھولنے کے لیے ہلائیں
+tour-explore-shake-hint = فائل کو کھینچتے وقت دائیں بائیں ہلائیں۔
+    شیلف ظاہر ہو تو اس پر چھوڑ دیں۔
+tour-explore-direct = فائل شامل کریں
+tour-explore-direct-hint = فائل کو کھلے شیلف پر کھینچیں۔
+    شامل کرنے کے لیے چھوڑ دیں۔
+tour-explore-rename = کئی نام ایک ساتھ بدلیں
+tour-explore-rename-hint = Photo_#counter کو 1 سے شروع کریں۔
+    پیش منظر میں Photo_1.jpg دیکھیں۔
+tour-explore-compress = تصاویر کا حجم کم کریں
+tour-explore-compress-hint = تصویر سکیڑ کر حجم کا موازنہ کریں۔
+    بڑی فائل اصل کی جگہ نہیں لے گی۔
+tour-explore-images = تصاویر سے PDF بنائیں
+tour-explore-images-hint = تصاویر صفحات کی ترتیب میں رکھیں۔
+    ایک PDF میں محفوظ کریں۔
+tour-explore-ocr = اسکین سے متن پڑھیں
+tour-explore-ocr-hint = نصب شدہ OCR زبان منتخب کریں۔
+    نقل سے پہلے متن چیک کریں۔
+tour-explore-vcompress = ویڈیو سکیڑیں
+tour-explore-vcompress-hint = FFmpeg کے ساتھ معیار منتخب کریں۔
+    اصل سے موازنہ کریں۔
+tour-explore-workflow = ورک فلو محفوظ کریں
+tour-explore-workflow-hint = سائز بدلیں، پھر WebP میں تبدیل کریں۔
+    دونوں مراحل اگلی بار کے لیے محفوظ کریں۔
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = ایک فائل

@@ -150,3 +150,89 @@ app-data = App data
 manage = Manage…
 clear-help = Clearing history keeps original files and backups.
 cancel = Cancel
+
+setup-open = Initial setup…
+setup-choose-language = Choose your app language
+setup-choose-theme = Choose your theme
+setup-back = Back
+setup-title = Welcome to ReadyDrop
+setup-intro = Take a seven-step tour or go straight to setup.
+setup-intro-config = You can also choose OCR languages later in Settings.
+setup-start = Start tour
+setup-skip = Skip tour
+setup-all = Skip all
+setup-next = Continue
+setup-shelf = Open Shelf
+setup-later = Skip this step
+setup-languages = Which languages do you read?
+setup-hint = Choose the default languages for text recognition in photos and documents.
+setup-installed = Installed
+setup-available = Download
+setup-private = Only language packs are downloaded. Your files stay on this device.
+setup-local = On-device OCR
+setup-save = Save and continue
+setup-download = Download and continue
+setup-retry = Retry download
+setup-downloading = Downloading language packs…
+setup-cancel = Cancel download
+setup-cancelled = Download cancelled.
+setup-use = Use installed only
+setup-changed = Settings changed. Review your selection before saving.
+setup-ocr = OCR languages
+setup-selected = { $count } of { $total } selected
+pref-system = System
+pref-light = Light
+pref-dark = Dark
+model-search = Search languages
+model-no-matches = No more matching languages.
+ocr-language = Choose at least one language.
+ocr-runtime = OCR resources unavailable. Check the app installation.
+flow-store-error = Cannot load or save workflows
+model-pending = Waiting for active jobs
+model-invalid = Invalid or incomplete model. Retry the download.
+model-network = Download failed. Check your connection.
+
+tour-explore-ui-next = Next
+tour-explore-ui-quick = Quick tour
+tour-explore-ui-full = Full tour
+tour-explore-ui-close = Close
+tour-explore-ui-practice = Try ZIP
+tour-explore-ui-all = All features
+tour-explore-ui-again = Replay animation
+tour-explore-ui-more = More in { $name }
+tour-explore-ui-count = { $count } features
+tour-explore-chapter-1 = Shelf basics
+tour-explore-chapter-2 = Organization
+tour-explore-chapter-3 = Images
+tour-explore-chapter-4 = PDFs
+tour-explore-chapter-5 = Text & privacy
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Workflows & ZIP
+tour-explore-shake = Shake to open a Shelf
+tour-explore-shake-hint = As you drag a file, shake it from side to side.
+    Drop it on the Shelf when it appears.
+tour-explore-direct = Drop a file on a Shelf
+tour-explore-direct-hint = Drag a file onto an open Shelf.
+    Release it to add it to your other files.
+tour-explore-rename = Rename files in a batch
+tour-explore-rename-hint = Use Photo_#counter and start at 1.
+    Check the preview for Photo_1.jpg.
+tour-explore-compress = Make photos smaller
+tour-explore-compress-hint = Compress an image and compare file sizes.
+    A larger result won’t replace your original.
+tour-explore-images = Turn photos into a PDF
+tour-explore-images-hint = Arrange the photos in page order.
+    Save them together as a single PDF.
+tour-explore-ocr = Read text from a scan
+tour-explore-ocr-hint = Choose an installed OCR language.
+    Check the recognized text before copying.
+tour-explore-vcompress = Compress a video
+tour-explore-vcompress-hint = Choose a quality level with FFmpeg available.
+    Compare the result with your original.
+tour-explore-workflow = Save a workflow
+tour-explore-workflow-hint = Resize photos, then convert them to WebP.
+    Save both steps to reuse on your next batch.
+tour-explore-ui-prev = Back
+tour-explore-ui-back = Back
+tour-explore-ui-position = { $current } of { $total }
+tour-demo-count-label = 1 file

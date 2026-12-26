@@ -150,3 +150,89 @@ app-data = Δεδομένα εφαρμογής
 manage = Διαχείριση…
 clear-help = Η εκκαθάριση ιστορικού διατηρεί τα πρωτότυπα και τα αντίγραφα ασφαλείας.
 cancel = Ακύρωση
+
+setup-open = Αρχική ρύθμιση…
+setup-choose-language = Επιλέξτε γλώσσα εφαρμογής
+setup-choose-theme = Επιλέξτε θέμα
+setup-back = Πίσω
+setup-title = Καλώς ήρθατε στο ReadyDrop
+setup-intro = Γνωρίστε το ράφι σε επτά βήματα ή προχωρήστε στις ρυθμίσεις.
+setup-intro-config = Οι γλώσσες OCR αλλάζουν και αργότερα στις ρυθμίσεις.
+setup-start = Ξενάγηση
+setup-skip = Παράλειψη
+setup-all = Παράλειψη όλων
+setup-next = Συνέχεια
+setup-shelf = Άνοιγμα ραφιού
+setup-later = Παράλειψη
+setup-languages = Σε ποιες γλώσσες διαβάζετε;
+setup-hint = Επιλέξτε γλώσσες αναγνώρισης κειμένου για εικόνες και έγγραφα.
+setup-installed = Εγκατεστημένο
+setup-available = Λήψη
+setup-private = Λήψη μόνο πακέτων γλώσσας. Τα αρχεία μένουν στη συσκευή.
+setup-local = Τοπικό OCR
+setup-save = Αποθήκευση και συνέχεια
+setup-download = Λήψη και συνέχεια
+setup-retry = Νέα προσπάθεια
+setup-downloading = Λήψη γλωσσών…
+setup-cancel = Ακύρωση
+setup-cancelled = Η λήψη ακυρώθηκε.
+setup-use = Μόνο εγκατεστημένες
+setup-changed = Οι ρυθμίσεις άλλαξαν. Ελέγξτε την επιλογή.
+setup-ocr = Γλώσσες OCR
+setup-selected = { $count } από { $total }
+pref-system = Σύστημα
+pref-light = Φωτεινό
+pref-dark = Σκούρο
+model-search = Αναζήτηση γλώσσας
+model-no-matches = Δεν βρέθηκε γλώσσα.
+ocr-language = Επιλέξτε τουλάχιστον μία γλώσσα.
+ocr-runtime = Το OCR λείπει. Ελέγξτε την εγκατάσταση.
+flow-store-error = Σφάλμα ανάγνωσης ή αποθήκευσης ροών.
+model-pending = Αναμονή εργασιών
+model-invalid = Μη έγκυρο ή ελλιπές μοντέλο. Δοκιμάστε ξανά.
+model-network = Η λήψη απέτυχε. Ελέγξτε τη σύνδεση.
+
+tour-explore-ui-next = Επόμενο
+tour-explore-ui-quick = Σύντομη ξενάγηση
+tour-explore-ui-full = Πλήρης ξενάγηση
+tour-explore-ui-close = Κλείσιμο
+tour-explore-ui-practice = Δοκιμή ZIP
+tour-explore-ui-all = Όλες οι λειτουργίες
+tour-explore-ui-again = Επανάληψη
+tour-explore-ui-more = Περισσότερα: { $name }
+tour-explore-ui-count = { $count } λειτουργίες
+tour-explore-chapter-1 = Ράφι
+tour-explore-chapter-2 = Οργάνωση
+tour-explore-chapter-3 = Εικόνες
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Κείμενο και απόρρητο
+tour-explore-chapter-6 = Βίντεο
+tour-explore-chapter-7 = Ροές και ZIP
+tour-explore-shake = Κουνήστε για άνοιγμα
+tour-explore-shake-hint = Κουνήστε το αρχείο καθώς το σύρετε.
+    Αφήστε το στο ράφι όταν εμφανιστεί.
+tour-explore-direct = Προσθήκη αρχείου
+tour-explore-direct-hint = Σύρετε το αρχείο στο ανοιχτό ράφι.
+    Αφήστε το για προσθήκη.
+tour-explore-rename = Μαζική μετονομασία
+tour-explore-rename-hint = Ορίστε Photo_#counter από το 1.
+    Ελέγξτε το Photo_1.jpg στην προεπισκόπηση.
+tour-explore-compress = Μικρότερες εικόνες
+tour-explore-compress-hint = Συμπιέστε και συγκρίνετε μεγέθη.
+    Μεγαλύτερο αρχείο δεν αντικαθιστά το αρχικό.
+tour-explore-images = Φωτογραφίες σε PDF
+tour-explore-images-hint = Βάλτε τις εικόνες σε σειρά σελίδων.
+    Αποθηκεύστε σε ένα PDF.
+tour-explore-ocr = Κείμενο από σάρωση
+tour-explore-ocr-hint = Επιλέξτε εγκατεστημένη γλώσσα OCR.
+    Ελέγξτε το κείμενο πριν την αντιγραφή.
+tour-explore-vcompress = Συμπίεση βίντεο
+tour-explore-vcompress-hint = Με FFmpeg, επιλέξτε ποιότητα.
+    Συγκρίνετε με το αρχικό.
+tour-explore-workflow = Αποθήκευση ροής
+tour-explore-workflow-hint = Αλλάξτε μέγεθος και μετατρέψτε σε WebP.
+    Αποθηκεύστε τα βήματα για επόμενη χρήση.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 αρχείο

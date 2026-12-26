@@ -150,3 +150,89 @@ app-data = Appdata
 manage = Administrer…
 clear-help = Originaler og sikkerhedskopier bevares, når historikken ryddes.
 cancel = Annuller
+
+setup-open = Første opsætning…
+setup-choose-language = Vælg sprog for appen
+setup-choose-theme = Vælg tema
+setup-back = Tilbage
+setup-title = Velkommen til ReadyDrop
+setup-intro = Udforsk hylden i syv trin, eller gå til opsætning.
+setup-intro-config = Du kan også vælge OCR-sprog senere i indstillingerne.
+setup-start = Start rundtur
+setup-skip = Spring over
+setup-all = Spring alt over
+setup-next = Fortsæt
+setup-shelf = Åbn hylden
+setup-later = Spring trinnet over
+setup-languages = Hvilke sprog læser du?
+setup-hint = Vælg sprog til tekstgenkendelse i billeder og dokumenter.
+setup-installed = Installeret
+setup-available = Hent
+setup-private = Kun sprogpakker hentes. Dine filer bliver på enheden.
+setup-local = Lokal OCR
+setup-save = Gem og fortsæt
+setup-download = Hent og fortsæt
+setup-retry = Prøv igen
+setup-downloading = Henter sprogpakker…
+setup-cancel = Annuller
+setup-cancelled = Hentning annulleret.
+setup-use = Brug kun installerede
+setup-changed = Indstillingerne er ændret. Tjek dit valg.
+setup-ocr = OCR-sprog
+setup-selected = { $count } af { $total }
+pref-system = System
+pref-light = Lyst
+pref-dark = Mørkt
+model-search = Søg efter sprog
+model-no-matches = Ingen sprog fundet.
+ocr-language = Vælg mindst ét sprog.
+ocr-runtime = OCR mangler. Tjek installationen.
+flow-store-error = Kan ikke læse eller gemme arbejdsgange.
+model-pending = Venter på aktive opgaver
+model-invalid = Ugyldig eller ufuldstændig model. Prøv igen.
+model-network = Hentning mislykkedes. Tjek forbindelsen.
+
+tour-explore-ui-next = Næste
+tour-explore-ui-quick = Kort tur
+tour-explore-ui-full = Hele turen
+tour-explore-ui-close = Luk
+tour-explore-ui-practice = Prøv ZIP
+tour-explore-ui-all = Alle funktioner
+tour-explore-ui-again = Afspil igen
+tour-explore-ui-more = Mere om { $name }
+tour-explore-ui-count = { $count } funktioner
+tour-explore-chapter-1 = Hylde
+tour-explore-chapter-2 = Organisering
+tour-explore-chapter-3 = Billeder
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Tekst og privatliv
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Arbejdsgange og ZIP
+tour-explore-shake = Ryst for at åbne hylden
+tour-explore-shake-hint = Ryst filen fra side til side, mens du trækker.
+    Slip den på hylden, når den vises.
+tour-explore-direct = Slip en fil
+tour-explore-direct-hint = Træk filen hen på den åbne hylde.
+    Slip for at tilføje den.
+tour-explore-rename = Omdøb flere filer
+tour-explore-rename-hint = Brug Photo_#counter fra 1.
+    Tjek Photo_1.jpg i eksemplet.
+tour-explore-compress = Gør billeder mindre
+tour-explore-compress-hint = Komprimer og sammenlign størrelser.
+    En større fil erstatter ikke originalen.
+tour-explore-images = Lav en PDF med fotos
+tour-explore-images-hint = Sæt billederne i siderækkefølge.
+    Gem dem i én PDF.
+tour-explore-ocr = Læs en scanning
+tour-explore-ocr-hint = Vælg et installeret OCR-sprog.
+    Tjek teksten, før du kopierer.
+tour-explore-vcompress = Komprimer video
+tour-explore-vcompress-hint = Vælg kvalitet med FFmpeg.
+    Sammenlign med originalen.
+tour-explore-workflow = Gem en arbejdsgang
+tour-explore-workflow-hint = Tilpas størrelsen og konvertér til WebP.
+    Gem trinnene til næste gang.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 fil

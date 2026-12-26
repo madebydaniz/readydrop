@@ -150,3 +150,89 @@ app-data = Appgegevens
 manage = Beheer…
 clear-help = Bij het wissen van de geschiedenis blijven originelen en back-ups behouden.
 cancel = Annuleer
+
+setup-open = Eerste instellingen…
+setup-choose-language = Kies de taal van de app
+setup-choose-theme = Kies je thema
+setup-back = Terug
+setup-title = Welkom bij ReadyDrop
+setup-intro = Verken de plank in zeven stappen of ga naar de instellingen.
+setup-intro-config = Je kunt de OCR-talen ook later instellen.
+setup-start = Rondleiding
+setup-skip = Overslaan
+setup-all = Alles overslaan
+setup-next = Verder
+setup-shelf = Plank openen
+setup-later = Stap overslaan
+setup-languages = Welke talen lees je?
+setup-hint = Kies de talen voor tekstherkenning in foto’s en documenten.
+setup-installed = Geïnstalleerd
+setup-available = Downloaden
+setup-private = Alleen taalpakketten worden gedownload. Je bestanden blijven hier.
+setup-local = Lokale OCR
+setup-save = Bewaren en verder
+setup-download = Downloaden en verder
+setup-retry = Opnieuw proberen
+setup-downloading = Taalpakketten downloaden…
+setup-cancel = Annuleren
+setup-cancelled = Download geannuleerd.
+setup-use = Alleen geïnstalleerde talen
+setup-changed = Instellingen gewijzigd. Controleer je keuze.
+setup-ocr = OCR-talen
+setup-selected = { $count } van { $total }
+pref-system = Systeem
+pref-light = Licht
+pref-dark = Donker
+model-search = Talen zoeken
+model-no-matches = Geen talen gevonden.
+ocr-language = Kies ten minste één taal.
+ocr-runtime = OCR niet beschikbaar. Controleer de installatie.
+flow-store-error = Kan taken niet lezen of opslaan.
+model-pending = Wachten op actieve taken
+model-invalid = Ongeldig of onvolledig model. Probeer opnieuw.
+model-network = Download mislukt. Controleer je verbinding.
+
+tour-explore-ui-next = Volgende
+tour-explore-ui-quick = Korte uitleg
+tour-explore-ui-full = Volledige uitleg
+tour-explore-ui-close = Sluiten
+tour-explore-ui-practice = Probeer ZIP
+tour-explore-ui-all = Alle functies
+tour-explore-ui-again = Herhalen
+tour-explore-ui-more = Meer over { $name }
+tour-explore-ui-count = { $count } functies
+tour-explore-chapter-1 = Plank
+tour-explore-chapter-2 = Ordenen
+tour-explore-chapter-3 = Afbeeldingen
+tour-explore-chapter-4 = Pdf
+tour-explore-chapter-5 = Tekst en privacy
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Taken en ZIP
+tour-explore-shake = Schud om de plank te openen
+tour-explore-shake-hint = Schud het bestand tijdens het slepen.
+    Laat het los op de plank die verschijnt.
+tour-explore-direct = Zet een bestand neer
+tour-explore-direct-hint = Sleep een bestand naar de open plank.
+    Laat los om het toe te voegen.
+tour-explore-rename = Hernoem een reeks
+tour-explore-rename-hint = Gebruik Photo_#counter vanaf 1.
+    Controleer het voorbeeld Photo_1.jpg.
+tour-explore-compress = Verklein foto’s
+tour-explore-compress-hint = Comprimeer en vergelijk de grootte.
+    Een groter bestand vervangt het origineel niet.
+tour-explore-images = Maak een pdf van foto’s
+tour-explore-images-hint = Zet de foto’s in de juiste volgorde.
+    Bewaar ze in één pdf.
+tour-explore-ocr = Lees een scan
+tour-explore-ocr-hint = Kies een geïnstalleerde OCR-taal.
+    Controleer de tekst voor het kopiëren.
+tour-explore-vcompress = Comprimeer video
+tour-explore-vcompress-hint = Kies met FFmpeg de kwaliteit.
+    Vergelijk met het origineel.
+tour-explore-workflow = Bewaar een taak
+tour-explore-workflow-hint = Pas het formaat aan en zet om naar WebP.
+    Bewaar de stappen voor de volgende reeks.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 bestand

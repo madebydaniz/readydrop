@@ -150,3 +150,89 @@ app-data = Anwendungsdaten
 manage = Verwalten …
 clear-help = Beim Löschen des Verlaufs bleiben Originaldateien und Backups erhalten.
 cancel = Abbrechen
+
+setup-open = Ersteinrichtung …
+setup-choose-language = App-Sprache wählen
+setup-choose-theme = Design wählen
+setup-back = Zurück
+setup-title = Willkommen bei ReadyDrop
+setup-intro = Lerne die Ablage in sieben Schritten kennen oder richte sie direkt ein.
+setup-intro-config = OCR-Sprachen kannst du auch später in den Einstellungen wählen.
+setup-start = Tour starten
+setup-skip = Tour überspringen
+setup-all = Alles überspringen
+setup-next = Weiter
+setup-shelf = Ablage öffnen
+setup-later = Schritt überspringen
+setup-languages = Welche Sprachen liest du?
+setup-hint = Wähle die Sprachen für die Texterkennung in Fotos und Dokumenten.
+setup-installed = Installiert
+setup-available = Download
+setup-private = Nur Sprachpakete werden geladen. Deine Dateien bleiben auf dem Gerät.
+setup-local = Lokale Texterkennung
+setup-save = Speichern und weiter
+setup-download = Herunterladen und weiter
+setup-retry = Erneut herunterladen
+setup-downloading = Sprachpakete werden geladen …
+setup-cancel = Download abbrechen
+setup-cancelled = Download abgebrochen.
+setup-use = Nur installierte verwenden
+setup-changed = Einstellungen geändert. Prüfe deine Auswahl vor dem Speichern.
+setup-ocr = OCR-Sprachen
+setup-selected = { $count } von { $total } gewählt
+pref-system = System
+pref-light = Hell
+pref-dark = Dunkel
+model-search = Sprachen suchen
+model-no-matches = Keine weiteren passenden Sprachen.
+ocr-language = Mindestens eine Sprache auswählen.
+ocr-runtime = OCR fehlt. App-Installation prüfen.
+flow-store-error = Abläufe konnten nicht geladen oder gesichert werden
+model-pending = Wartet auf laufende Aufgaben
+model-invalid = Ungültiges oder unvollständiges Modell. Download wiederholen.
+model-network = Download fehlgeschlagen. Verbindung prüfen.
+
+tour-explore-ui-next = Weiter
+tour-explore-ui-quick = Kurztour
+tour-explore-ui-full = Gesamte Tour
+tour-explore-ui-close = Schließen
+tour-explore-ui-practice = ZIP üben
+tour-explore-ui-all = Alle Funktionen
+tour-explore-ui-again = Animation wiederholen
+tour-explore-ui-more = Mehr zum Thema „{ $name }“
+tour-explore-ui-count = { $count } Funktionen
+tour-explore-chapter-1 = Erste Schritte
+tour-explore-chapter-2 = Organisieren
+tour-explore-chapter-3 = Bilder
+tour-explore-chapter-4 = PDFs
+tour-explore-chapter-5 = Text & Datenschutz
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Workflows & ZIP
+tour-explore-shake = Schütteln öffnet die Ablage
+tour-explore-shake-hint = Bewege die Datei beim Ziehen schnell hin und her.
+    Lass sie los, sobald die Ablage erscheint.
+tour-explore-direct = Datei auf die Ablage ziehen
+tour-explore-direct-hint = Ziehe eine Datei auf die geöffnete Ablage.
+    Lass die Datei über der Ablage los.
+tour-explore-rename = Mehrere Dateien umbenennen
+tour-explore-rename-hint = Nutze Photo_#zahler mit dem Startwert 1.
+    Prüfe in der Vorschau den Namen Photo_1.jpg.
+tour-explore-compress = Fotos komprimieren
+tour-explore-compress-hint = Komprimiere ein Foto und vergleiche die Dateigrößen.
+    Eine größere Datei ersetzt das Original nicht.
+tour-explore-images = Aus Fotos ein PDF erstellen
+tour-explore-images-hint = Ordne die Fotos in der gewünschten Reihenfolge an.
+    Speichere sie zusammen als ein PDF.
+tour-explore-ocr = Text aus einem Scan erkennen
+tour-explore-ocr-hint = Wähle eine installierte OCR-Sprache.
+    Prüfe den erkannten Text vor dem Kopieren.
+tour-explore-vcompress = Video komprimieren
+tour-explore-vcompress-hint = Wähle mit FFmpeg die gewünschte Qualität.
+    Vergleiche das Ergebnis mit dem Original.
+tour-explore-workflow = Workflow speichern
+tour-explore-workflow-hint = Verkleinere Fotos und wandle sie dann in WebP um.
+    Speichere beide Schritte für die nächsten Fotos.
+tour-explore-ui-prev = Zurück
+tour-explore-ui-back = Zurück
+tour-explore-ui-position = { $current } von { $total }
+tour-demo-count-label = 1 Datei

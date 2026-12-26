@@ -146,3 +146,89 @@ app-data = ऐप डेटा
 manage = प्रबंधित करें…
 clear-help = इतिहास साफ़ करने पर मूल फ़ाइलें और बैकअप सुरक्षित रहते हैं।
 cancel = रद्द करें
+
+setup-open = शुरुआती सेटअप…
+setup-choose-language = ऐप की भाषा चुनें
+setup-choose-theme = थीम चुनें
+setup-back = वापस
+setup-title = ReadyDrop में आपका स्वागत है
+setup-intro = सात चरणों में शेल्फ़ को जानें या सीधे सेटअप पर जाएँ।
+setup-intro-config = OCR भाषाएँ बाद में सेटिंग में भी चुन सकते हैं।
+setup-start = टूर शुरू करें
+setup-skip = टूर छोड़ें
+setup-all = सभी छोड़ें
+setup-next = आगे बढ़ें
+setup-shelf = शेल्फ़ खोलें
+setup-later = यह चरण छोड़ें
+setup-languages = आप कौन सी भाषाएँ पढ़ते हैं?
+setup-hint = फ़ोटो और दस्तावेज़ों में टेक्स्ट पहचानने की भाषाएँ चुनें।
+setup-installed = इंस्टॉल है
+setup-available = डाउनलोड
+setup-private = सिर्फ़ भाषा पैक डाउनलोड होंगे। फ़ाइलें डिवाइस पर रहेंगी।
+setup-local = डिवाइस पर OCR
+setup-save = सहेजें और आगे बढ़ें
+setup-download = डाउनलोड करके आगे बढ़ें
+setup-retry = फिर कोशिश करें
+setup-downloading = भाषाएँ डाउनलोड हो रही हैं…
+setup-cancel = रद्द करें
+setup-cancelled = डाउनलोड रद्द हुआ।
+setup-use = सिर्फ़ इंस्टॉल की गई भाषाएँ
+setup-changed = सेटिंग बदल गई है। अपना चयन जाँचें।
+setup-ocr = OCR भाषाएँ
+setup-selected = { $total } में से { $count }
+pref-system = सिस्टम
+pref-light = हल्की
+pref-dark = गहरी
+model-search = भाषा खोजें
+model-no-matches = कोई भाषा नहीं मिली।
+ocr-language = कम से कम एक भाषा चुनें।
+ocr-runtime = OCR उपलब्ध नहीं है। इंस्टॉलेशन जाँचें।
+flow-store-error = वर्कफ़्लो पढ़ या सहेज नहीं सके।
+model-pending = काम पूरे होने का इंतज़ार है
+model-invalid = मॉडल गलत या अधूरा है। फिर कोशिश करें।
+model-network = डाउनलोड नहीं हुआ। कनेक्शन जाँचें।
+
+tour-explore-ui-next = आगे
+tour-explore-ui-quick = छोटा टूर
+tour-explore-ui-full = पूरा टूर
+tour-explore-ui-close = बंद करें
+tour-explore-ui-practice = ZIP आज़माएँ
+tour-explore-ui-all = सभी सुविधाएँ
+tour-explore-ui-again = फिर चलाएँ
+tour-explore-ui-more = और देखें: { $name }
+tour-explore-ui-count = { $count } सुविधाएँ
+tour-explore-chapter-1 = शेल्फ़
+tour-explore-chapter-2 = व्यवस्था
+tour-explore-chapter-3 = चित्र
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = टेक्स्ट और निजता
+tour-explore-chapter-6 = वीडियो
+tour-explore-chapter-7 = वर्कफ़्लो और ZIP
+tour-explore-shake = शेल्फ़ खोलने के लिए हिलाएँ
+tour-explore-shake-hint = फ़ाइल खींचते हुए दाएँ-बाएँ हिलाएँ।
+    शेल्फ़ दिखने पर उस पर छोड़ें।
+tour-explore-direct = फ़ाइल छोड़ें
+tour-explore-direct-hint = फ़ाइल को खुली शेल्फ़ पर खींचें।
+    जोड़ने के लिए छोड़ें।
+tour-explore-rename = कई नाम एक साथ बदलें
+tour-explore-rename-hint = Photo_#counter को 1 से शुरू करें।
+    प्रीव्यू में Photo_1.jpg देखें।
+tour-explore-compress = फ़ोटो का आकार घटाएँ
+tour-explore-compress-hint = फ़ोटो कंप्रेस करके आकार जाँचें।
+    बड़ी फ़ाइल मूल की जगह नहीं लेगी।
+tour-explore-images = फ़ोटो का PDF बनाएँ
+tour-explore-images-hint = फ़ोटो पन्नों के क्रम में रखें।
+    एक PDF में सहेजें।
+tour-explore-ocr = स्कैन से टेक्स्ट पढ़ें
+tour-explore-ocr-hint = इंस्टॉल की गई OCR भाषा चुनें।
+    कॉपी करने से पहले टेक्स्ट जाँचें।
+tour-explore-vcompress = वीडियो कंप्रेस करें
+tour-explore-vcompress-hint = FFmpeg के साथ गुणवत्ता चुनें।
+    मूल वीडियो से तुलना करें।
+tour-explore-workflow = वर्कफ़्लो सहेजें
+tour-explore-workflow-hint = आकार बदलें, फिर WebP में बदलें।
+    अगले बैच के लिए दोनों चरण सहेजें।
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 फ़ाइल

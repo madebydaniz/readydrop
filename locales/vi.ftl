@@ -142,3 +142,89 @@ app-data = Dữ liệu ứng dụng
 manage = Quản lý…
 clear-help = Xóa lịch sử vẫn giữ tệp gốc và bản sao lưu.
 cancel = Hủy
+
+setup-open = Thiết lập ban đầu…
+setup-choose-language = Chọn ngôn ngữ ứng dụng
+setup-choose-theme = Chọn giao diện
+setup-back = Quay lại
+setup-title = Chào mừng đến với ReadyDrop
+setup-intro = Tìm hiểu kệ qua bảy bước hoặc chuyển đến thiết lập.
+setup-intro-config = Bạn có thể chọn ngôn ngữ OCR sau trong cài đặt.
+setup-start = Bắt đầu
+setup-skip = Bỏ qua hướng dẫn
+setup-all = Bỏ qua tất cả
+setup-next = Tiếp tục
+setup-shelf = Mở kệ
+setup-later = Bỏ qua bước này
+setup-languages = Bạn đọc những ngôn ngữ nào?
+setup-hint = Chọn ngôn ngữ nhận dạng chữ trong ảnh và tài liệu.
+setup-installed = Đã cài
+setup-available = Tải về
+setup-private = Chỉ tải các gói ngôn ngữ. Tệp vẫn ở trên thiết bị.
+setup-local = OCR trên thiết bị
+setup-save = Lưu và tiếp tục
+setup-download = Tải về và tiếp tục
+setup-retry = Thử lại
+setup-downloading = Đang tải ngôn ngữ…
+setup-cancel = Hủy tải
+setup-cancelled = Đã hủy tải.
+setup-use = Chỉ dùng gói đã cài
+setup-changed = Cài đặt đã thay đổi. Hãy xem lại lựa chọn.
+setup-ocr = Ngôn ngữ OCR
+setup-selected = { $count } trên { $total }
+pref-system = Hệ thống
+pref-light = Sáng
+pref-dark = Tối
+model-search = Tìm ngôn ngữ
+model-no-matches = Không tìm thấy ngôn ngữ.
+ocr-language = Chọn ít nhất một ngôn ngữ.
+ocr-runtime = Không có OCR. Kiểm tra bản cài đặt.
+flow-store-error = Không thể đọc hoặc lưu quy trình.
+model-pending = Đang chờ tác vụ
+model-invalid = Mô hình lỗi hoặc chưa đầy đủ. Hãy thử lại.
+model-network = Tải thất bại. Kiểm tra kết nối.
+
+tour-explore-ui-next = Tiếp
+tour-explore-ui-quick = Xem nhanh
+tour-explore-ui-full = Xem đầy đủ
+tour-explore-ui-close = Đóng
+tour-explore-ui-practice = Thử ZIP
+tour-explore-ui-all = Mọi tính năng
+tour-explore-ui-again = Phát lại
+tour-explore-ui-more = Xem thêm: { $name }
+tour-explore-ui-count = { $count } tính năng
+tour-explore-chapter-1 = Kệ
+tour-explore-chapter-2 = Sắp xếp
+tour-explore-chapter-3 = Ảnh
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Văn bản và riêng tư
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Quy trình và ZIP
+tour-explore-shake = Lắc để mở kệ
+tour-explore-shake-hint = Lắc tệp sang hai bên trong khi kéo.
+    Thả lên kệ khi kệ hiện ra.
+tour-explore-direct = Thả tệp
+tour-explore-direct-hint = Kéo tệp vào kệ đang mở.
+    Thả để thêm tệp.
+tour-explore-rename = Đổi tên hàng loạt
+tour-explore-rename-hint = Dùng Photo_#counter từ 1.
+    Kiểm tra Photo_1.jpg khi xem trước.
+tour-explore-compress = Giảm dung lượng ảnh
+tour-explore-compress-hint = Nén và so sánh kích thước.
+    Tệp lớn hơn không thay thế bản gốc.
+tour-explore-images = Tạo PDF từ ảnh
+tour-explore-images-hint = Sắp xếp ảnh theo thứ tự trang.
+    Lưu thành một tệp PDF.
+tour-explore-ocr = Đọc bản quét
+tour-explore-ocr-hint = Chọn ngôn ngữ OCR đã cài.
+    Kiểm tra văn bản trước khi sao chép.
+tour-explore-vcompress = Nén video
+tour-explore-vcompress-hint = Chọn chất lượng khi có FFmpeg.
+    So sánh với bản gốc.
+tour-explore-workflow = Lưu quy trình
+tour-explore-workflow-hint = Đổi kích thước rồi chuyển sang WebP.
+    Lưu hai bước cho loạt tiếp theo.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 tệp

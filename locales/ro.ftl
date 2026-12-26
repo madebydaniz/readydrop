@@ -152,3 +152,89 @@ app-data = Datele aplicației
 manage = Gestionează…
 clear-help = Ștergerea istoricului păstrează originalele și copiile de siguranță.
 cancel = Anulează
+
+setup-open = Configurare inițială…
+setup-choose-language = Alege limba aplicației
+setup-choose-theme = Alege tema
+setup-back = Înapoi
+setup-title = Bun venit în ReadyDrop
+setup-intro = Descoperă raftul în șapte pași sau treci la configurare.
+setup-intro-config = Poți alege limbile OCR și mai târziu din setări.
+setup-start = Începe turul
+setup-skip = Omite turul
+setup-all = Omite tot
+setup-next = Continuă
+setup-shelf = Deschide raftul
+setup-later = Omite acest pas
+setup-languages = În ce limbi citești?
+setup-hint = Alege limbile de recunoaștere a textului din poze și documente.
+setup-installed = Instalat
+setup-available = Descarcă
+setup-private = Se descarcă doar limbile. Fișierele rămân pe dispozitiv.
+setup-local = OCR local
+setup-save = Salvează și continuă
+setup-download = Descarcă și continuă
+setup-retry = Reîncearcă
+setup-downloading = Se descarcă limbile…
+setup-cancel = Anulează
+setup-cancelled = Descărcare anulată.
+setup-use = Doar cele instalate
+setup-changed = Setări modificate. Verifică selecția.
+setup-ocr = Limbi OCR
+setup-selected = { $count } din { $total }
+pref-system = Sistem
+pref-light = Deschis
+pref-dark = Închis
+model-search = Caută limbi
+model-no-matches = Nicio potrivire.
+ocr-language = Alege cel puțin o limbă.
+ocr-runtime = OCR indisponibil. Verifică instalarea.
+flow-store-error = Nu se pot citi sau salva fluxurile.
+model-pending = Se așteaptă sarcinile active
+model-invalid = Model invalid sau incomplet. Reîncearcă.
+model-network = Descărcare eșuată. Verifică conexiunea.
+
+tour-explore-ui-next = Înainte
+tour-explore-ui-quick = Tur rapid
+tour-explore-ui-full = Tur complet
+tour-explore-ui-close = Închide
+tour-explore-ui-practice = Test ZIP
+tour-explore-ui-all = Toate funcțiile
+tour-explore-ui-again = Repetă
+tour-explore-ui-more = Mai multe: { $name }
+tour-explore-ui-count = { $count } funcții
+tour-explore-chapter-1 = Raft
+tour-explore-chapter-2 = Organizare
+tour-explore-chapter-3 = Imagini
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Text și date private
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Fluxuri și ZIP
+tour-explore-shake = Scutură pentru a deschide raftul
+tour-explore-shake-hint = Mișcă fișierul lateral în timp ce îl tragi.
+    Lasă-l pe raft când apare.
+tour-explore-direct = Adaugă un fișier
+tour-explore-direct-hint = Trage fișierul pe raftul deschis.
+    Eliberează-l pentru a-l adăuga.
+tour-explore-rename = Redenumește în lot
+tour-explore-rename-hint = Folosește Photo_#counter de la 1.
+    Verifică Photo_1.jpg în previzualizare.
+tour-explore-compress = Micșorează poze
+tour-explore-compress-hint = Comprimă și compară dimensiunile.
+    Un fișier mai mare nu înlocuiește originalul.
+tour-explore-images = Poze în PDF
+tour-explore-images-hint = Pune pozele în ordinea paginilor.
+    Salvează-le într-un singur PDF.
+tour-explore-ocr = Citește o scanare
+tour-explore-ocr-hint = Alege o limbă OCR instalată.
+    Verifică textul înainte de copiere.
+tour-explore-vcompress = Comprimă video
+tour-explore-vcompress-hint = Cu FFmpeg, alege calitatea.
+    Compară rezultatul cu originalul.
+tour-explore-workflow = Salvează un flux
+tour-explore-workflow-hint = Redimensionează și convertește în WebP.
+    Păstrează pașii pentru următorul lot.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 fișier

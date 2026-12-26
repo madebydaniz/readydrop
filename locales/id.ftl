@@ -142,3 +142,89 @@ app-data = Data aplikasi
 manage = Kelola…
 clear-help = Menghapus riwayat tetap menyimpan file asli dan cadangan.
 cancel = Batal
+
+setup-open = Pengaturan awal…
+setup-choose-language = Pilih bahasa aplikasi
+setup-choose-theme = Pilih tema
+setup-back = Kembali
+setup-title = Selamat datang di ReadyDrop
+setup-intro = Kenali rak dalam tujuh langkah atau buka pengaturan.
+setup-intro-config = Bahasa OCR juga dapat dipilih nanti di pengaturan.
+setup-start = Mulai tur
+setup-skip = Lewati tur
+setup-all = Lewati semua
+setup-next = Lanjut
+setup-shelf = Buka rak
+setup-later = Lewati langkah
+setup-languages = Bahasa apa yang Anda baca?
+setup-hint = Pilih bahasa untuk mengenali teks pada foto dan dokumen.
+setup-installed = Terpasang
+setup-available = Unduh
+setup-private = Hanya paket bahasa yang diunduh. File tetap di perangkat.
+setup-local = OCR lokal
+setup-save = Simpan dan lanjut
+setup-download = Unduh dan lanjut
+setup-retry = Coba lagi
+setup-downloading = Mengunduh bahasa…
+setup-cancel = Batalkan
+setup-cancelled = Unduhan dibatalkan.
+setup-use = Hanya yang terpasang
+setup-changed = Pengaturan berubah. Periksa pilihan Anda.
+setup-ocr = Bahasa OCR
+setup-selected = { $count } dari { $total }
+pref-system = Sistem
+pref-light = Terang
+pref-dark = Gelap
+model-search = Cari bahasa
+model-no-matches = Bahasa tidak ditemukan.
+ocr-language = Pilih setidaknya satu bahasa.
+ocr-runtime = OCR tidak tersedia. Periksa instalasi.
+flow-store-error = Gagal membaca atau menyimpan alur kerja.
+model-pending = Menunggu tugas aktif
+model-invalid = Model tidak valid atau tidak lengkap. Coba lagi.
+model-network = Unduhan gagal. Periksa koneksi.
+
+tour-explore-ui-next = Berikutnya
+tour-explore-ui-quick = Tur singkat
+tour-explore-ui-full = Tur lengkap
+tour-explore-ui-close = Tutup
+tour-explore-ui-practice = Coba ZIP
+tour-explore-ui-all = Semua fitur
+tour-explore-ui-again = Putar lagi
+tour-explore-ui-more = Lainnya: { $name }
+tour-explore-ui-count = { $count } fitur
+tour-explore-chapter-1 = Rak
+tour-explore-chapter-2 = Penataan
+tour-explore-chapter-3 = Gambar
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = Teks dan privasi
+tour-explore-chapter-6 = Video
+tour-explore-chapter-7 = Alur kerja dan ZIP
+tour-explore-shake = Goyang untuk membuka rak
+tour-explore-shake-hint = Goyangkan file saat menyeretnya.
+    Lepaskan di rak saat muncul.
+tour-explore-direct = Letakkan file
+tour-explore-direct-hint = Seret file ke rak terbuka.
+    Lepas untuk menambahkan.
+tour-explore-rename = Ubah nama sekaligus
+tour-explore-rename-hint = Gunakan Photo_#counter mulai dari 1.
+    Periksa Photo_1.jpg di pratinjau.
+tour-explore-compress = Perkecil foto
+tour-explore-compress-hint = Kompres dan bandingkan ukuran.
+    File lebih besar tidak mengganti aslinya.
+tour-explore-images = Foto menjadi PDF
+tour-explore-images-hint = Urutkan foto sesuai halaman.
+    Simpan sebagai satu PDF.
+tour-explore-ocr = Baca hasil pindai
+tour-explore-ocr-hint = Pilih bahasa OCR terpasang.
+    Periksa teks sebelum menyalin.
+tour-explore-vcompress = Kompres video
+tour-explore-vcompress-hint = Pilih kualitas dengan FFmpeg.
+    Bandingkan dengan video asli.
+tour-explore-workflow = Simpan alur kerja
+tour-explore-workflow-hint = Ubah ukuran lalu konversi ke WebP.
+    Simpan langkah untuk kumpulan berikutnya.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = 1 file

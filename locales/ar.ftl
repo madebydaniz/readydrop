@@ -158,3 +158,89 @@ app-data = بيانات التطبيق
 manage = إدارة…
 clear-help = مسح السجل يبقي الملفات الأصلية والنسخ الاحتياطية.
 cancel = إلغاء
+
+setup-open = الإعداد الأولي…
+setup-choose-language = اختر لغة التطبيق
+setup-choose-theme = اختر المظهر
+setup-back = رجوع
+setup-title = مرحبًا بك في ReadyDrop
+setup-intro = تعرّف على الرف في سبع خطوات أو انتقل إلى الإعداد.
+setup-intro-config = يمكنك اختيار لغات التعرف على النص لاحقًا في الإعدادات.
+setup-start = ابدأ الجولة
+setup-skip = تخطَّ الجولة
+setup-all = تخطَّ الكل
+setup-next = متابعة
+setup-shelf = افتح الرف
+setup-later = تخطَّ الخطوة
+setup-languages = ما اللغات التي تقرؤها؟
+setup-hint = اختر لغات التعرف على النص في الصور والمستندات.
+setup-installed = مثبّتة
+setup-available = تنزيل
+setup-private = يتم تنزيل حزم اللغات فقط. تبقى ملفاتك على جهازك.
+setup-local = التعرف على الجهاز
+setup-save = حفظ ومتابعة
+setup-download = تنزيل ومتابعة
+setup-retry = أعد التنزيل
+setup-downloading = جارٍ تنزيل اللغات…
+setup-cancel = إلغاء التنزيل
+setup-cancelled = أُلغي التنزيل.
+setup-use = استخدم المثبّتة فقط
+setup-changed = تغيرت الإعدادات. راجع اختيارك.
+setup-ocr = لغات التعرف على النص
+setup-selected = { $count } من { $total }
+pref-system = النظام
+pref-light = فاتح
+pref-dark = داكن
+model-search = ابحث عن لغة
+model-no-matches = لا توجد نتائج.
+ocr-language = اختر لغة واحدة على الأقل.
+ocr-runtime = التعرف غير متاح. تحقق من تثبيت التطبيق.
+flow-store-error = تعذر قراءة مسارات العمل أو حفظها.
+model-pending = بانتظار المهام النشطة
+model-invalid = النموذج غير صالح أو ناقص. أعد التنزيل.
+model-network = تعذر التنزيل. تحقق من الاتصال.
+
+tour-explore-ui-next = التالي
+tour-explore-ui-quick = جولة سريعة
+tour-explore-ui-full = جولة كاملة
+tour-explore-ui-close = إغلاق
+tour-explore-ui-practice = جرّب ZIP
+tour-explore-ui-all = كل الميزات
+tour-explore-ui-again = إعادة العرض
+tour-explore-ui-more = المزيد في { $name }
+tour-explore-ui-count = { $count } ميزة
+tour-explore-chapter-1 = الرف
+tour-explore-chapter-2 = التنظيم
+tour-explore-chapter-3 = الصور
+tour-explore-chapter-4 = PDF
+tour-explore-chapter-5 = النص والخصوصية
+tour-explore-chapter-6 = الفيديو
+tour-explore-chapter-7 = سير العمل وZIP
+tour-explore-shake = هز لفتح الرف
+tour-explore-shake-hint = هز الملف يمينًا ويسارًا أثناء سحبه.
+    أفلته على الرف عند ظهوره.
+tour-explore-direct = أفلت ملفًا
+tour-explore-direct-hint = اسحب الملف إلى الرف المفتوح.
+    أفلته لإضافته.
+tour-explore-rename = غيّر أسماء الملفات معًا
+tour-explore-rename-hint = استخدم Photo_#counter وابدأ من 1.
+    راجع Photo_1.jpg في المعاينة.
+tour-explore-compress = صغّر الصور
+tour-explore-compress-hint = اضغط الصورة وقارن الحجم.
+    لن يستبدل الملف الأكبر الأصل.
+tour-explore-images = صور في ملف PDF
+tour-explore-images-hint = رتّب الصور حسب الصفحات.
+    احفظها في ملف PDF واحد.
+tour-explore-ocr = اقرأ نصًا ممسوحًا
+tour-explore-ocr-hint = اختر لغة تعرّف مثبّتة.
+    راجع النص قبل نسخه.
+tour-explore-vcompress = اضغط فيديو
+tour-explore-vcompress-hint = مع FFmpeg اختر الجودة.
+    قارن النتيجة بالأصل.
+tour-explore-workflow = احفظ سير العمل
+tour-explore-workflow-hint = غيّر الحجم ثم حوّل إلى WebP.
+    احفظ الخطوتين للدفعة التالية.
+tour-explore-ui-prev = { setup-back }
+tour-explore-ui-back = { setup-back }
+tour-explore-ui-position = { $current } / { $total }
+tour-demo-count-label = ملف واحد
