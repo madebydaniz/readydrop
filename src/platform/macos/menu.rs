@@ -240,16 +240,17 @@ fn status_icon() -> Retained<NSImage> {
     image
 }
 
-const STATUS_LABELS: [&str; 7] = [
-    "new-shelf",
-    "clipboard-shelf",
-    "about",
-    "app-settings",
-    "upd-check",
-    "tour-replay",
-    "quit",
+const STATUS_ITEMS: [(&str, StatusAction); 7] = [
+    ("new-shelf", StatusAction::New),
+    ("clipboard-shelf", StatusAction::Paste),
+    ("tour-replay", StatusAction::Practice),
+    ("about", StatusAction::About),
+    ("app-settings", StatusAction::Preferences),
+    ("upd-check", StatusAction::Updates),
+    ("quit", StatusAction::Quit),
 ];
 
+#[derive(Clone, Copy)]
 pub(crate) enum StatusAction {
     New,
     Paste,
@@ -271,18 +272,12 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
         button.setToolTip(Some(ns_string!("ReadyDrop")));
     }
     let app = cx.to_async();
-    let (menu, target) = menu(mtm, MenuKind::Actions, STATUS_LABELS, move |index| {
+    let labels = STATUS_ITEMS.map(|(key, _)| key);
+    let (menu, target) = menu(mtm, MenuKind::Actions, labels, move |index| {
+        let Some(&(_, action)) = STATUS_ITEMS.get(index) else {
+            return;
+        };
         app.spawn(async move |cx| {
-            let action = match index {
-                0 => StatusAction::New,
-                1 => StatusAction::Paste,
-                2 => StatusAction::About,
-                3 => StatusAction::Preferences,
-                4 => StatusAction::Updates,
-                5 => StatusAction::Practice,
-                6 => StatusAction::Quit,
-                _ => return,
-            };
             cx.update(|cx| dispatch(action, cx));
         })
         .detach();
@@ -299,23 +294,20 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
         })
         .detach();
     });
-    let fixed_items = menu.itemArray().iter().collect();
-    let about = menu.itemAtIndex(2).unwrap();
-    menu.itemAtIndex(3)
-        .unwrap()
-        .setKeyEquivalent(ns_string!(","));
+    let fixed_items: Vec<_> = menu.itemArray().iter().collect();
+    for (item, (_, action)) in fixed_items.iter().zip(STATUS_ITEMS) {
+        match action {
+            StatusAction::Preferences => item.setKeyEquivalent(ns_string!(",")),
+            StatusAction::Quit => item.setKeyEquivalent(ns_string!("q")),
+            _ => {}
+        }
+    }
     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 6);
     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 2);
-    menu.itemArray()
-        .iter()
-        .last()
-        .unwrap()
-        .setKeyEquivalent(ns_string!("q"));
     status.setMenu(Some(&menu));
     cx.set_global(StatusMenu {
         menu,
         fixed_items,
-        about,
         history_target,
         pin_target: Default::default(),
         recent_start: Cell::new(HISTORY_START),
@@ -331,7 +323,6 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(StatusAction, &mut App)) {
 struct StatusMenu {
     fixed_items: Vec<Retained<NSMenuItem>>,
     menu: Retained<NSMenu>,
-    about: Retained<NSMenuItem>,
     history_target: Retained<ReadyDropMenuTarget>,
     recent_start: Cell<usize>,
     pin_target: std::cell::RefCell<Option<Retained<ReadyDropMenuTarget>>>,
@@ -376,7 +367,7 @@ fn history_dates(language: &str) -> Retained<NSDateFormatter> {
 pub(crate) fn refresh_language(cx: &mut App) {
     if let Some(status) = cx.try_global::<StatusMenu>() {
         status.menu.setUserInterfaceLayoutDirection(direction());
-        for (item, key) in status.fixed_items.iter().zip(STATUS_LABELS) {
+        for (item, (key, _)) in status.fixed_items.iter().zip(STATUS_ITEMS) {
             item.setTitle(&NSString::from_str(&tr(key)));
         }
     }
@@ -437,10 +428,11 @@ pub(crate) fn refresh_history<'a>(
     let menu = &status.menu;
     let mtm = menu.mtm();
     let start = HISTORY_START as isize;
-    for _ in start..menu.indexOfItem(&status.about) {
+    let quick_start = &status.fixed_items[2];
+    for _ in start..menu.indexOfItem(quick_start) {
         menu.removeItemAtIndex(start);
     }
-    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(&status.about));
+    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(quick_start));
     let dates = history_dates(crate::i18n::locale());
     let history_date =
         |seconds: u64| dates.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(seconds as f64));
@@ -486,7 +478,7 @@ pub(crate) fn refresh_history<'a>(
     }
     status
         .recent_start
-        .set(menu.indexOfItem(&status.about) as usize);
+        .set(menu.indexOfItem(quick_start) as usize);
     let bindings = cx
         .global::<crate::settings::activation::Activation>()
         .shortcuts
