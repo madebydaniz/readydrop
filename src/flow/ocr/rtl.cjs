@@ -6,8 +6,20 @@ const arabicToken = /^[\p{Script=Arabic}\p{M}\u200c\u200d]+$/u;
 function positionedWord(m, text, span, box, index, ptr) {
   let left = Infinity, right = -Infinity;
   const clusters = [];
+  let marks = '';
   for (let i = span.start; i < span.end; i++) {
     const ch = String.fromCodePoint(m._FPDFText_GetUnicode(text, i));
+    // A visual stream can put a vowel sign before its base at the same origin.
+    if (/\p{M}/u.test(ch) && i + 1 < span.end
+        && m._FPDFText_GetCharOrigin(text, i, ptr, ptr + 8)) {
+      const origin = m.HEAPF64[ptr / 8];
+      if (m._FPDFText_GetCharOrigin(text, i + 1, ptr, ptr + 8)
+          && m.HEAPF64[ptr / 8] === origin
+          && arabic.test(String.fromCodePoint(m._FPDFText_GetUnicode(text, i + 1)))) {
+        marks += ch;
+        continue;
+      }
+    }
     if (/[\p{M}\u200c\u200d]/u.test(ch) && clusters.length) {
       clusters.at(-1).str += ch;
       continue;
@@ -20,7 +32,8 @@ function positionedWord(m, text, span, box, index, ptr) {
     if (![x, y, l, r].every(Number.isFinite) || r <= l) return;
     left = Math.min(left, l);
     right = Math.max(right, r);
-    clusters.push({x, y, str: ch, obj: m._FPDFText_GetTextObject(text, i)});
+    clusters.push({x, y, str: ch + marks, obj: m._FPDFText_GetTextObject(text, i)});
+    marks = '';
   }
   if (!clusters.length) return;
   const rtl = arabic.test(span.str);

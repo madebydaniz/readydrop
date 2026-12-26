@@ -112,3 +112,16 @@ fn malformed_word_geometry_cannot_be_clamped_into_a_mask() {
         );
     }
 }
+
+#[test]
+fn shared_origin_mark_belongs_to_its_base_without_inventing_joiners() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let mut batch = scan(root.path(), "rtl-marks.pdf");
+    let d = batch.files[0].pages[0].as_mut().unwrap();
+    assert_eq!(d.search("کِتاب").unwrap(), 2);
+    assert_ne!(d.hits[0].boxes, d.hits[1].boxes);
+    assert_eq!(d.selected(), 0);
+}
