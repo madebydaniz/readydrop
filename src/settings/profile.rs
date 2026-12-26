@@ -29,6 +29,38 @@ pub(crate) struct Profile {
 }
 impl gpui::Global for Profile {}
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum FirstRun {
+    Welcome,
+    Languages,
+    Completed,
+    Skipped,
+}
+
+impl FirstRun {
+    const FILE: &'static str = "first-run-v1.json";
+
+    pub fn resume(dir: &Path) -> Option<Self> {
+        serde_json::from_slice(&fs::read(dir.join(Self::FILE)).ok()?).ok()
+    }
+
+    fn persist(self, dir: &Path) -> io::Result<()> {
+        let mut tmp = NamedTempFile::new_in(dir)?;
+        serde_json::to_writer(&mut tmp, &self)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(dir.join(Self::FILE))?;
+        Ok(())
+    }
+
+    pub fn record(self, cx: &mut App) {
+        if let Some(profile) = cx.try_global::<Profile>()
+            && self.persist(&profile.dir).is_err()
+        {
+            cx.global_mut::<Profile>().error = true;
+        }
+    }
+}
+
 const ID_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 fn short_id(seed: &str) -> String {

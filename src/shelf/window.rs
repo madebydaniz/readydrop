@@ -44,7 +44,7 @@ pub(crate) struct InlinePanel {
     scrolls_body: bool,
     previous: Option<FocusHandle>,
     home: Option<crate::platform::shelf::ReturnFrame>,
-    _resize: gpui::Subscription,
+    _resize: Option<gpui::Subscription>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,7 +75,6 @@ pub(crate) struct ShelfWindow {
     pub(crate) overrides: crate::settings::profile::Overrides,
     #[cfg(target_os = "macos")]
     options: Option<macos::settings::Popover>,
-    invite: bool,
     pub(crate) expanded: bool,
     pub(crate) grid: bool,
     pub(crate) popup: Option<(ShelfMenu, Bounds<Pixels>)>,
@@ -99,6 +98,14 @@ pub(crate) struct ShelfWindow {
 
 impl ShelfWindow {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_size(window, cx, panel_size(false))
+    }
+
+    pub(crate) fn with_size(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        initial: Size<Pixels>,
+    ) -> Self {
         theme::follow_system(window);
         let release = cx.on_release(recovery::closed);
         let changes = cx.observe_self(recovery::changed);
@@ -133,7 +140,6 @@ impl ShelfWindow {
             history_id: uuid::Uuid::new_v4(),
             archive: Default::default(),
             media: Default::default(),
-            invite: false,
             action_panel: None,
             #[cfg(test)]
             move_requests: 0,
@@ -168,11 +174,12 @@ impl ShelfWindow {
             motion: crate::platform::shelf::Motion::new(
                 window,
                 cx,
-                panel_size(false),
+                initial,
                 dock.clone(),
+                initial == panel_size(false),
             ),
             dock,
-            requested: panel_size(false),
+            requested: initial,
         }
     }
 
@@ -354,7 +361,7 @@ impl ShelfWindow {
                     scrolls_body,
                     previous,
                     home,
-                    _resize: resize,
+                    _resize: Some(resize),
                 });
                 view.resize_panel(size, w, cx);
             })
@@ -371,13 +378,6 @@ impl ShelfWindow {
             .downcast::<T>()
             .ok()
             .unwrap()
-    }
-
-    pub(crate) fn offer_practice(&mut self, cx: &mut Context<Self>) {
-        if self.shelf.items.is_empty() && self.can_practice() {
-            self.invite = true;
-            cx.notify();
-        }
     }
 
     pub(crate) fn can_practice(&self) -> bool {
@@ -412,28 +412,40 @@ impl ShelfWindow {
         if !self.can_practice() {
             return;
         }
-        if self.invite || self.popup.is_some() {
+        if self.popup.is_some() {
             w.focus(&self.focus, cx);
         }
-        self.invite = false;
         self.popup = None;
+        self.mount_tour(entry, w, cx);
+        self.resize_panel(crate::ui::components::tour::preferred_size(), w, cx);
+    }
+
+    pub(crate) fn mount_tour(
+        &mut self,
+        entry: archive::practice::Entry,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = w.focused(cx);
         let dock = self.motion.is_some();
-        Self::inline_panel(
-            w,
-            cx,
-            |_, _| crate::ui::components::tour::preferred_size(),
-            move |w, cx| archive::practice::Practice::new(entry, dock, w, cx),
-            true,
-            self.motion
+        let panel = cx.new(|cx| archive::practice::Practice::new(entry, dock, w, cx));
+        self.action_panel = Some(InlinePanel {
+            view: panel.into(),
+            scrolls_body: true,
+            previous,
+            home: self
+                .motion
                 .as_ref()
+                .filter(|_| self.requested != crate::ui::components::tour::preferred_size())
                 .and_then(|motion| motion.return_frame()),
-        );
+            _resize: None,
+        });
+        cx.notify();
     }
 
     pub(crate) fn interrupt_practice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.invite = false;
         if let Some(panel) = self.practice() {
-            panel.update(cx, |v, _| v.stop());
+            panel.update(cx, |v, cx| v.dismiss(cx));
             self.restore_shelf(w, cx);
         }
     }

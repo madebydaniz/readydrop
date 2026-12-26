@@ -3,6 +3,7 @@ use gpui::{Entity, FocusHandle};
 
 #[derive(Clone, Copy)]
 pub(crate) enum RouteButton {
+    Continue,
     Previous,
     Next,
     Try,
@@ -11,7 +12,12 @@ pub(crate) enum RouteButton {
 }
 
 impl Layout<'_> {
-    fn glass(self, id: &'static str, label: String, face: impl IntoElement) -> gpui::Stateful<Div> {
+    pub(super) fn glass(
+        self,
+        id: &'static str,
+        label: String,
+        face: impl IntoElement,
+    ) -> gpui::Stateful<Div> {
         let h = self.pick(35., 29.);
         control(id)
             .debug_selector(move || id.into())
@@ -71,8 +77,9 @@ impl Layout<'_> {
         list: Control,
         close: Control,
         replay: Option<&Entity<Demo>>,
+        skip: Option<Control>,
     ) -> Div {
-        let mut actions = form::line().gap(px(7.));
+        let mut actions = form::line().gap(px(7.)).children(skip);
         if let Some(demo) = replay {
             let target = demo.downgrade();
             let button = self
@@ -126,6 +133,7 @@ impl Layout<'_> {
     pub fn route(self, action: RouteButton, catalog: bool, primary: bool) -> Button {
         use RouteButton::*;
         let (id, key) = match action {
+            Continue => ("setup-next", "setup-next"),
             Previous => ("tour-prev", "tour-explore-ui-prev"),
             Next => ("tour-next", "tour-explore-ui-next"),
             Try => ("tour-try", "tour-explore-ui-practice"),
@@ -221,7 +229,7 @@ impl Layout<'_> {
         )
     }
 
-    pub fn catalog_header(self, colors: Palette, back: Control) -> Div {
+    pub fn catalog_header(self, colors: Palette, back: Control, skip: Option<Control>) -> Div {
         let title = self.labels.text("tour-explore-ui-all");
         form::line()
             .relative()
@@ -248,7 +256,7 @@ impl Layout<'_> {
                     .font_weight(FontWeight::BOLD)
                     .child(title),
             )
-            .child(back)
+            .child(form::line().gap(px(6.)).children(skip).child(back))
     }
 
     pub fn topic(self, colors: Palette, n: usize, label: String, selected: bool) -> Control {

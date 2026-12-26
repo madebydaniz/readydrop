@@ -51,12 +51,18 @@ impl Preferences {
     }
 
     pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
+        let setup = pill("initial-setup", "setup-open").on_click(|_, _, cx| {
+            cx.defer(|cx| crate::app::replay(crate::archive::practice::Entry::Setup, cx));
+        });
         let manage = pill("manage", "manage").on_click(cx.listener(|this, _, _, cx| {
             this.navigate(Page::Storage, cx);
         }));
-        div()
-            .child(self.general_controls(dark, cx))
-            .child(group(dark).child(setting(ui::SLIDERS, "app-data", None, manage)))
+        div().child(self.general_controls(dark, cx)).child(
+            group(dark)
+                .child(setting(ui::SLIDERS, "app-data", None, manage))
+                .child(divider())
+                .child(setting(ui::SLIDERS, "setup-ocr", None, setup)),
+        )
     }
 
     pub(super) fn updates(&self, dark: bool, cx: &Context<Self>) -> Div {
@@ -150,16 +156,11 @@ impl Preferences {
         let selected = cx
             .try_global::<Profile>()
             .map_or(Theme::System, |p| p.options.theme);
-        let theme = self.pickers.select(
-            "pref-theme",
-            selected,
-            &[
-                (Theme::System, "pref-system"),
-                (Theme::Light, "pref-light"),
-                (Theme::Dark, "pref-dark"),
-            ],
-            |theme, cx| Profile::edit(cx, |p| p.theme = theme),
-        );
+        let theme = self
+            .pickers
+            .select("pref-theme", selected, THEMES, |theme, cx| {
+                Profile::edit(cx, |p| p.theme = theme)
+            });
         form::stack()
             .child(form::label(tr("pref-appearance")))
             .child(group(dark).child(setting(ui::SLIDERS, "pref-theme", None, theme)))
@@ -167,16 +168,9 @@ impl Preferences {
 
     #[cfg(not(target_os = "macos"))]
     pub(super) fn general_controls(&self, dark: bool, cx: &Context<Self>) -> Div {
-        let tag = &cx.global::<Profile>().options.language;
-        let current = LANGUAGES
-            .iter()
-            .find(|(t, _)| *t == tag.as_str())
-            .map_or("", |x| x.0);
         let picker = self
             .pickers
-            .select("language", current, LANGUAGES, |v, cx| {
-                Profile::edit(cx, |p| p.language = v.into())
-            });
+            .select("language", app_language(cx).0, LANGUAGES, set_language);
         group(dark).child(setting(ui::SLIDERS, "language", None, picker))
     }
 

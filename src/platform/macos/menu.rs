@@ -104,6 +104,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "about" => "info.circle",
         "app-settings" => "gearshape",
         "upd-check" => "arrow.triangle.2.circlepath",
+        "setup-open" => "globe",
         "tour-replay" => "graduationcap",
         "tour-catalog" => "square.grid.2x2",
         "tour-practice" => "archivebox",
@@ -243,9 +244,10 @@ fn status_icon() -> Retained<NSImage> {
 }
 
 use crate::archive::practice::Entry;
-const STATUS_ITEMS: [(&str, StatusAction); 9] = [
+const STATUS_ITEMS: [(&str, StatusAction); 10] = [
     ("new-shelf", StatusAction::New),
     ("clipboard-shelf", StatusAction::Paste),
+    ("setup-open", StatusAction::Practice(Entry::Setup)),
     ("tour-replay", StatusAction::Practice(Entry::Quick)),
     ("tour-catalog", StatusAction::Practice(Entry::Catalog)),
     ("tour-practice", StatusAction::Practice(Entry::Zip)),
@@ -436,11 +438,11 @@ pub(crate) fn refresh_history<'a>(
     let menu = &status.menu;
     let mtm = menu.mtm();
     let start = HISTORY_START as isize;
-    let quick_start = &status.fixed_items[2];
-    for _ in start..menu.indexOfItem(quick_start) {
+    let after_history = &status.fixed_items[2];
+    for _ in start..menu.indexOfItem(after_history) {
         menu.removeItemAtIndex(start);
     }
-    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(quick_start));
+    let insert = |item: &NSMenuItem| menu.insertItem_atIndex(item, menu.indexOfItem(after_history));
     let dates = history_dates(crate::i18n::locale());
     let history_date =
         |seconds: u64| dates.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(seconds as f64));
@@ -486,7 +488,7 @@ pub(crate) fn refresh_history<'a>(
     }
     status
         .recent_start
-        .set(menu.indexOfItem(quick_start) as usize);
+        .set(menu.indexOfItem(after_history) as usize);
     let bindings = cx
         .global::<crate::settings::activation::Activation>()
         .shortcuts
@@ -714,6 +716,7 @@ mod tests {
                 "clipboard-shelf",
                 "about",
                 "app-settings",
+                "setup-open",
                 "tour-replay",
                 "tour-catalog",
                 "tour-practice",

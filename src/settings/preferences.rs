@@ -40,7 +40,13 @@ use crate::flow::ui::preferences::Tools;
 use crate::ui::theme::Theme;
 #[cfg(target_os = "macos")]
 use gpui::{PathPromptOptions, Task};
-const LANGUAGES: &[(&str, &str)] = &[
+pub(crate) const THEMES: &[(Theme, &str)] = &[
+    (Theme::System, "pref-system"),
+    (Theme::Light, "pref-light"),
+    (Theme::Dark, "pref-dark"),
+];
+
+pub(crate) const LANGUAGES: &[(&str, &str)] = &[
     ("", "system-language"),
     ("ar", "@العربية"),
     ("bn", "@বাংলা"),
@@ -77,6 +83,29 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("zh", "@简体中文"),
     ("zh-TW", "@繁體中文"),
 ];
+pub(crate) fn app_language(cx: &App) -> (&'static str, &'static str) {
+    #[cfg(target_os = "macos")]
+    let tag = cx
+        .try_global::<Activation>()
+        .map(|prefs| prefs.language.as_str());
+    #[cfg(not(target_os = "macos"))]
+    let tag = cx
+        .try_global::<Profile>()
+        .map(|p| p.options.language.as_str());
+    LANGUAGES
+        .iter()
+        .copied()
+        .find(|&(key, _)| Some(key) == tag)
+        .unwrap_or(LANGUAGES[0])
+}
+
+pub(crate) fn set_language(tag: &str, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    Activation::edit(cx, |p| p.language = tag.into());
+    #[cfg(not(target_os = "macos"))]
+    Profile::edit(cx, |p| p.language = tag.into());
+}
+
 mod shared;
 pub(crate) fn check_updates(cx: &mut App) {
     open_at(Some(Page::General), cx);

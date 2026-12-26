@@ -163,12 +163,12 @@ impl Preferences {
     }
 
     pub(super) fn general_controls(&self, dark: bool, cx: &Context<Self>) -> Div {
-        let prefs = cx.global::<Activation>();
-        let tag = LANGUAGES
-            .iter()
-            .find(|(tag, _)| *tag == prefs.language)
-            .map_or("", |x| x.0);
-        let language = self.preference("language", tag, LANGUAGES, |p, v| p.language = v.into());
+        let language = self.pickers.select(
+            "language",
+            super::app_language(cx).0,
+            LANGUAGES,
+            super::set_language,
+        );
         const LOGIN: &str = "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M9 9a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 19q7-11 14 0";
         const LANGUAGE: &str =
             "M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20";

@@ -427,7 +427,7 @@ fn launch(saved: SavedShelf, cx: &mut App) {
 // Test-only launch arguments belong to the initial restore, never to History or Pins.
 fn launch_with_preview(saved: SavedShelf, preview: Option<std::ffi::OsString>, cx: &mut App) {
     let id = saved.id;
-    let task = super::build_window(cx, Some(saved), None, false, None);
+    let task = super::build_window(cx, Some(saved), None, false, None, None);
     cx.spawn(async move |cx| {
         let result = task.await;
         cx.update(|cx| {

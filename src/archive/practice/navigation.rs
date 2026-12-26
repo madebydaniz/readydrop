@@ -1,5 +1,5 @@
 use super::{
-    Demo, Entry, Layout, Practice,
+    Demo, Entry, Layout, Practice, Route,
     browse::{CHAPTERS, Nav, View},
 };
 use crate::{
@@ -14,8 +14,20 @@ use gpui::{Context, Div, Window, div, prelude::*};
 impl Practice {
     pub(crate) fn reopen(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
         // An unsuccessful Add can leave a retry notice without any samples.
-        if self.notice.is_some() || self.result.is_some() {
+        if self.notice.is_some() || self.result.is_some() || self.samples.is_some() || self.busy() {
             return;
+        }
+        if entry == Entry::Setup {
+            self.configure(w, cx);
+            return;
+        }
+        if matches!(self.route, Route::Languages { .. }) {
+            return;
+        }
+        if matches!(self.route, Route::Welcome | Route::Language | Route::Theme) {
+            self.route = Route::Touring;
+            w.focus(&self.focus, cx);
+            cx.notify();
         }
         match entry {
             Entry::Zip => self.navigate(Nav::Practice, w, cx),
@@ -28,6 +40,19 @@ impl Practice {
     }
 
     pub(super) fn navigate(&mut self, nav: Nav, w: &mut Window, cx: &mut Context<Self>) {
+        if self.route.initial() && self.book.view == View::Guide {
+            if nav == Nav::Step(true) && self.book.pos + 1 == self.book.len() {
+                self.configure(w, cx);
+                return;
+            }
+            if nav == Nav::Step(false) && self.book.short && self.book.pos == 0 {
+                self.demo = None;
+                self.route = Route::Welcome;
+                w.focus(&self.focus, cx);
+                cx.notify();
+                return;
+            }
+        }
         if self.samples.is_some() || self.busy() || !self.book.navigate(nav) {
             return;
         }
@@ -80,7 +105,7 @@ impl Practice {
     ) -> Button {
         let nav = match action {
             RouteButton::Previous => Nav::Step(false),
-            RouteButton::Next => Nav::Step(true),
+            RouteButton::Continue | RouteButton::Next => Nav::Step(true),
             RouteButton::Quick => Nav::Quick,
             RouteButton::Full => Nav::Full,
             RouteButton::Try => Nav::Practice,
@@ -88,6 +113,18 @@ impl Practice {
         layout
             .route(action, catalog, primary)
             .on_click(cx.listener(move |v, _, w, cx| v.navigate(nav, w, cx)))
+    }
+
+    fn skip(
+        &self,
+        layout: Layout<'_>,
+        cx: &Context<Self>,
+    ) -> Option<crate::ui::components::button::Control> {
+        self.route.initial().then(|| {
+            layout
+                .setup_link("setup-skip")
+                .on_click(cx.listener(|v, _, w, cx| v.finish_tour(w, cx)))
+        })
     }
 
     pub(super) fn catalog(
@@ -129,7 +166,7 @@ impl Practice {
             .flex()
             .flex_col()
             .size_full()
-            .child(layout.catalog_header(colors, back))
+            .child(layout.catalog_header(colors, back, self.skip(layout, cx)))
             .child(layout.catalog(colors, topics, items, actions))
     }
 
@@ -141,6 +178,7 @@ impl Practice {
         };
         let shake = crate::platform::shake_available(cx);
         let lesson = lesson.resolve(shake);
+        let skip = self.skip(layout, cx);
         let demo = self
             .demo
             .get_or_insert_with(|| cx.new(|cx| Demo::new(w, cx, lesson.scene, self.play)));
@@ -156,7 +194,7 @@ impl Practice {
         let close = layout
             .close()
             .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)));
-        let header = layout.browse_header(list, close, replay);
+        let header = layout.browse_header(list, close, replay, skip);
         let hero = layout.hero(colors, demo.clone()).child(header);
         let short = self.book.short;
         let label = if short {
@@ -192,14 +230,20 @@ impl Practice {
                 "tour-explore-ui-full"
             })
         );
-        let leading = if n > 1 {
+        let leading = if n > 1 || (short && self.route.initial()) {
             Previous
         } else if short {
             Try
         } else {
             Quick
         };
-        let trailing = if n == total { Try } else { Next };
+        let trailing = if n != total {
+            Next
+        } else if self.route.initial() {
+            Continue
+        } else {
+            Try
+        };
         div()
             .size_full()
             .flex()

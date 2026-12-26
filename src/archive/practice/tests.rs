@@ -111,9 +111,8 @@ fn practice_picker_retry_reveal_finish_and_replay(cx: &mut TestAppContext) {
 fn practice_invite_keyboard_and_incoming_work(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
-    owner.update(w, |v, cx| v.offer_practice(cx));
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Quick, w, cx));
     w.run_until_parked();
-    click(w, "tour-start");
     click(w, "tour-try");
     w.simulate_resize(size(px(400.), px(264.)));
     w.run_until_parked();
@@ -128,7 +127,7 @@ fn practice_invite_keyboard_and_incoming_work(cx: &mut TestAppContext) {
     });
     w.simulate_keystrokes("escape");
     w.run_until_parked();
-    assert!(w.debug_bounds("tour-start").is_none());
+    assert!(w.debug_bounds("setup-start").is_none());
     for (i, dropped) in [true, false].into_iter().enumerate() {
         let path = temp.path().join(format!("personal-{i}"));
         fs::write(&path, "private").unwrap();
@@ -268,9 +267,8 @@ fn practice_never_follows_a_redirected_folder() {
 #[gpui::test]
 fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut TestAppContext) {
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
-    owner.update(w, |v, cx| v.offer_practice(cx));
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Quick, w, cx));
     w.run_until_parked();
-    click(w, "tour-start");
     click(w, "tour-try");
     click(w, "tour-add");
     for (width, height, tw, th) in [
@@ -466,4 +464,122 @@ fn practice_idle_zip_menu_quick_opens_first_lesson(cx: &mut TestAppContext) {
     click(w, "tour-try");
     click(w, "tour-back");
     assert!(w.debug_bounds("tour-list").is_some());
+}
+
+#[gpui::test]
+fn first_run_skip_every_lesson_or_finish_without_samples(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let flows = fs::read(dir.join("flows.json")).unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for position in [0, 3, 6, 7] {
+        owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+        w.run_until_parked();
+        assert!(w.debug_bounds("setup-app-system").is_some());
+        assert!(w.debug_bounds("pref-dark").is_none());
+        click(w, "setup-next");
+        assert!(w.debug_bounds("pref-system").is_some());
+        assert!(w.debug_bounds("setup-start").is_none());
+        click(w, "setup-next");
+        click(w, "setup-start");
+        for _ in 0..position.min(6) {
+            click(w, "tour-next");
+        }
+        click(
+            w,
+            if position == 7 {
+                "setup-next"
+            } else {
+                "setup-skip"
+            },
+        );
+        assert_eq!(FirstRun::resume(dir), Some(FirstRun::Languages));
+        assert!(w.debug_bounds("setup-later").is_some());
+        assert!(w.debug_bounds("tour-add").is_none());
+        click(w, "setup-later");
+        assert_eq!(FirstRun::resume(dir), Some(FirstRun::Skipped));
+        assert_eq!(fs::read(dir.join("flows.json")).unwrap(), flows);
+        owner.read_with(w, |v, _| {
+            assert!(v.practice().is_none() && v.shelf.items.is_empty())
+        });
+    }
+}
+
+#[gpui::test]
+fn first_run_standalone_setup_and_skip_all_never_install(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for entry in [Entry::Welcome, Entry::Setup] {
+        owner.update_in(w, |v, w, cx| v.open_tour(entry, w, cx));
+        w.run_until_parked();
+        if entry == Entry::Setup {
+            click(w, "setup-fra");
+            w.simulate_keystrokes("escape");
+            w.run_until_parked();
+        } else {
+            click(w, "setup-all");
+        }
+        assert_eq!(FirstRun::resume(dir), Some(FirstRun::Skipped));
+        assert!(!dir.join("OCR/models-v1/fra.traineddata").exists());
+        owner.read_with(w, |v, _| assert!(v.practice().is_none()));
+    }
+}
+
+#[gpui::test]
+fn first_run_theme_cards_use_the_live_profile_and_survive_back(cx: &mut TestAppContext) {
+    use crate::{settings::profile::Profile, ui::theme::Theme};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    click(w, "setup-next");
+    let path = dir.join("appearance.json");
+    assert!(!path.exists());
+    w.update(|_, cx| assert_eq!(cx.global::<Profile>().options.theme, Theme::System));
+    for (key, theme) in [
+        ("pref-dark", Theme::Dark),
+        ("pref-light", Theme::Light),
+        ("pref-system", Theme::System),
+    ] {
+        let bounds = w.debug_bounds(key).unwrap();
+        assert_eq!(bounds.size.width, bounds.size.height);
+        click(w, key);
+        click(w, "setup-back");
+        click(w, "setup-next");
+        w.update(|_, cx| assert_eq!(cx.global::<Profile>().options.theme, theme));
+        let stored: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored["theme"], serde_json::to_value(theme).unwrap());
+    }
+}
+
+#[gpui::test]
+fn first_run_search_selects_last_model_and_preserves_filters_on_toggle(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    click(w, "setup-next");
+    click(w, "setup-back");
+    click(w, "setup-next");
+    click(w, "setup-next");
+    click(w, "setup-skip");
+    click(w, "model-search");
+    w.simulate_input("한국어");
+    w.run_until_parked();
+    assert!(w.debug_bounds("setup-eng").is_none());
+    click(w, "setup-kor");
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    assert!(w.debug_bounds("setup-eng").is_some());
+    assert!(w.debug_bounds("setup-download").is_some());
+    click(w, "setup-shelf");
+    assert_eq!(FirstRun::resume(dir), Some(FirstRun::Skipped));
+    assert!(!dir.join("OCR/models-v1/kor.traineddata").exists());
 }

@@ -18,6 +18,7 @@ pub(super) mod present;
 pub(super) mod quick;
 pub(crate) mod redaction;
 mod render;
+pub(crate) mod setup;
 use quick::Show;
 
 #[derive(Clone, Copy, PartialEq)]

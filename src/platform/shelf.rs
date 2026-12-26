@@ -150,7 +150,13 @@ impl Motion {
         Some(ReturnFrame(frame, area))
     }
 
-    pub fn new(window: &Window, cx: &App, size: Size<Pixels>, dock: Dock) -> Option<Self> {
+    pub fn new(
+        window: &Window,
+        cx: &App,
+        size: Size<Pixels>,
+        dock: Dock,
+        animate: bool,
+    ) -> Option<Self> {
         if cfg!(test) {
             return None;
         }
@@ -158,7 +164,7 @@ impl Motion {
         let (r, area) = host.current()?;
         let requested = dimensions(size);
         let to = area.target(r, requested);
-        let opening = cfg!(target_os = "macos") && !cx.reduce_motion();
+        let opening = animate && cfg!(target_os = "macos") && !cx.reduce_motion();
         let from = if opening {
             area.fit(Rect {
                 x: to.x + to.w * 0.2,

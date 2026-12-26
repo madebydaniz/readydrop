@@ -9,8 +9,8 @@ use crate::{
     transfer::Batch,
 };
 use gpui::{
-    Context, Div, FontWeight, Image, ImageFormat, ObjectFit, Pixels, Role, Size, Window, div, img,
-    prelude::*, px, rgb, rgba, size,
+    Div, FontWeight, Image, ImageFormat, ObjectFit, Pixels, Role, Size, div, img, prelude::*, px,
+    rgb, rgba, size,
 };
 use std::sync::{Arc, LazyLock};
 
@@ -63,78 +63,7 @@ fn coast(colors: Palette) -> impl IntoElement {
     .object_fit(ObjectFit::Fill)
 }
 
-pub(crate) fn invitation_art(colors: Palette) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .w_full()
-        .h(px(82.))
-        .child(coast(colors))
-        .child(
-            div()
-                .absolute()
-                .top(px(7.))
-                .left(px(7.))
-                .size(px(32.))
-                .rounded_full()
-                .bg(rgba(if colors.dark { 0x091941aa } else { 0xffffffbf })),
-        )
-}
-
-pub(crate) fn invitation<T: 'static>(
-    colors: Palette,
-    cx: &Context<T>,
-    start: fn(&mut T, &mut Window, &mut Context<T>),
-    skip: fn(&mut T, &mut Window, &mut Context<T>),
-) -> impl IntoElement {
-    let dismissal = button::titled(
-        "transfer-skip",
-        "transfer-skip",
-        tr("tour-dismiss"),
-        ButtonStyle::Normal,
-        true.into(),
-    )
-    .size(ButtonSize::Tour {
-        width: 96.,
-        height: 26.,
-        font: 12.,
-        quiet: true,
-    })
-    .on_click(cx.listener(move |v, _, w, cx| skip(v, w, cx)));
-    div()
-        .absolute()
-        .top(px(6.))
-        .w_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(img(crate::settings::about::logo()).size(px(70.)))
-        .child(
-            div()
-                .mt(px(13.))
-                .h(px(22.))
-                .line_height(px(22.))
-                .text_size(px(if locale() == "de" { 14. } else { 15. }))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(colors.text))
-                .child(tr("tour-invite")),
-        )
-        .child(
-            div()
-                .mt(px(13.))
-                .child(
-                    form::action("tour-start", true, cx, start).size(ButtonSize::Tour {
-                        width: 146.,
-                        height: 30.,
-                        font: 12.5,
-                        quiet: false,
-                    }),
-                ),
-        )
-        .child(div().mt(px(7.)).child(dismissal))
-}
-
+mod setup;
 // Parent views can also be painted during a gesture frame. Resolve Fluent
 // messages once per tour and language, including accessibility strings.
 pub(crate) struct Labels {

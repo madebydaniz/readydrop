@@ -799,6 +799,50 @@ mod tests {
         );
     }
     #[gpui::test]
+    fn first_run_save_updates_the_real_settings_and_quick_steps(cx: &mut gpui::TestAppContext) {
+        if std::env::var_os("RD_OCR_TEST").is_none() {
+            return;
+        }
+        use crate::archive::practice::Entry;
+        let temp = tempfile::tempdir().unwrap();
+        cx.update(|cx| crate::settings::profile::install(temp.path(), "en", cx));
+        let settings = cx.new(|cx| Tools::settings(Group::Ocr, cx));
+        let (owner, w) = cx.add_window_view(ShelfWindow::new);
+        owner.update_in(w, |v, w, cx| v.open_tour(Entry::Setup, w, cx));
+        w.run_until_parked();
+        form::click(w, "setup-deu");
+        settings.update(w, |v, cx| {
+            v.change(cx, |o| o.ocr.languages = Languages::preferred("fa"))
+        });
+        w.run_until_parked();
+        form::click(w, "setup-save");
+        assert_eq!(
+            settings.read_with(w, |v, cx| v.current(cx).ocr.languages),
+            Languages::preferred("fa")
+        );
+        assert!(w.debug_bounds("setup-save").is_some());
+        form::click(w, "setup-save");
+        let mut both = Languages::preferred("en");
+        both.toggle("deu");
+        assert_eq!(
+            settings.read_with(w, |v, cx| v.current(cx).ocr.languages),
+            both
+        );
+        w.update(|_, cx| {
+            install(cx, temp.path().join("flows.json"));
+            let inherited = effective_defaults(&Defaults::default(), cx);
+            for t in [Extract, Searchable, Markdown] {
+                assert_eq!(inherited.get(t).ocr.languages, both);
+            }
+        });
+        let quick = panel(Extract, None, cx);
+        assert_eq!(
+            quick.read_with(cx, |v, _| v.step().options.ocr.languages),
+            both
+        );
+    }
+
+    #[gpui::test]
     fn live_defaults_reach_idle_windows_and_preserve_explicit_steps_and_jobs(
         cx: &mut gpui::TestAppContext,
     ) {

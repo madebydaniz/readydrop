@@ -1,6 +1,7 @@
 mod browse;
 mod files;
 mod navigation;
+mod setup;
 pub(crate) use browse::Entry;
 use browse::{Browse, Nav, View};
 
@@ -23,7 +24,32 @@ enum Notice {
     Error(String),
 }
 
+use crate::{flow::ui::setup::LanguagesForm, settings::profile::FirstRun};
+
+enum Route {
+    Standalone,
+    Language,
+    Theme,
+    Welcome,
+    Touring,
+    Languages {
+        initial: bool,
+        form: gpui::Entity<LanguagesForm>,
+    },
+}
+
+impl Route {
+    fn initial(&self) -> bool {
+        !matches!(
+            self,
+            Self::Standalone | Self::Languages { initial: false, .. }
+        )
+    }
+}
+
 pub(crate) struct Practice {
+    route: Route,
+    language_scroll: gpui::ScrollHandle,
     focus: FocusHandle,
     list_focus: FocusHandle,
     more_focus: FocusHandle,
@@ -60,7 +86,21 @@ impl Practice {
         let drag = crate::platform::x11_drag(cx);
         #[cfg(not(target_os = "linux"))]
         let drag = true;
+        let route = match entry {
+            Entry::Welcome => Route::Language,
+            Entry::Resume | Entry::Setup => Self::languages(entry == Entry::Resume, cx),
+            _ => Route::Standalone,
+        };
+        if let Route::Languages { form, .. } = &route {
+            w.focus(&form.read(cx).focus.clone(), cx);
+        }
+        let language_scroll = gpui::ScrollHandle::new();
+        if matches!(route, Route::Language) {
+            language_scroll.scroll_to_item(Self::language_index(cx));
+        }
         Self {
+            route,
+            language_scroll,
             book: Browse::new(entry, |id| match id {
                 "dock" => dock,
                 "drag" => drag,
@@ -86,7 +126,62 @@ impl Practice {
         }
     }
 
+    fn languages(initial: bool, cx: &mut Context<Self>) -> Route {
+        let owner = cx.weak_entity();
+        Route::Languages {
+            initial,
+            form: cx.new(|cx| LanguagesForm::open(owner, cx)),
+        }
+    }
+
+    fn configure(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.picking || matches!(self.route, Route::Languages { .. }) {
+            return;
+        }
+        let initial = self.route.initial();
+        if initial {
+            FirstRun::Languages.record(cx);
+        }
+        self.stop();
+        self.shelf = Shelf::default();
+        self.notice = None;
+        self.result = None;
+        self.route = Self::languages(initial, cx);
+        if let Route::Languages { form, .. } = &self.route {
+            w.focus(&form.read(cx).focus.clone(), cx);
+        }
+        cx.notify();
+    }
+
+    fn finish_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.route.initial() {
+            self.configure(w, cx);
+        } else {
+            self.exit(w, cx);
+        }
+    }
+
+    pub(crate) fn owns_setup(&self, id: gpui::EntityId) -> bool {
+        matches!(&self.route, Route::Languages{form,..} if form.entity_id()==id)
+    }
+
+    pub(crate) fn saved(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.route.initial() {
+            FirstRun::Completed.record(cx);
+        }
+        self.route = Route::Standalone;
+        self.exit(w, cx);
+    }
+
+    pub(crate) fn dismiss(&mut self, cx: &mut Context<Self>) {
+        if self.route.initial() {
+            FirstRun::Skipped.record(cx);
+        }
+        self.stop();
+    }
+
     pub(crate) fn stop(&mut self) {
+        self.route = Route::Standalone;
         self.demo = None;
         self.picking = false;
         if let Some(job) = self.job.take() {
@@ -95,8 +190,8 @@ impl Practice {
         self.samples = None;
     }
 
-    fn exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.stop();
+    pub(crate) fn exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss(cx);
         if let Some(owner) = w.root::<ShelfWindow>().flatten() {
             owner.update(cx, |v, cx| v.restore_shelf(w, cx));
         }
@@ -195,7 +290,8 @@ impl Practice {
                 match result {
                     Ok(result) => v.result = Some(result),
                     Err(err) if err == tr("arc-changed") => {
-                        v.stop();
+                        v.demo = None;
+                        v.samples = None;
                         v.shelf = Shelf::default();
                         v.notice = Some(Notice::Error(err));
                     }
@@ -237,8 +333,22 @@ impl Practice {
 
     fn key(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        if matches!(self.route, Route::Language) && self.language_key(key, w, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let command = key.modifiers.platform || key.modifiers.control;
-        if !command
+        if key.key == "escape" && self.route.initial() && matches!(self.route, Route::Touring) {
+            if let Some(job) = &self.job {
+                job.cancel();
+            } else if !self.picking {
+                self.finish_tour(w, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if matches!(self.route, Route::Standalone | Route::Touring)
+            && !command
             && !key.modifiers.alt
             && !key.modifiers.shift
             && self.browse_key(&key.key, w, cx)
@@ -325,6 +435,13 @@ impl Render for Practice {
             .rounded(px(crate::ui::RADIUS - 1.))
             .bg(rgb(colors.background))
             .on_key_down(cx.listener(Self::key));
+        match &self.route {
+            Route::Language | Route::Theme | Route::Welcome => {
+                return shell.child(self.intro(layout, colors, cx));
+            }
+            Route::Languages { form, .. } => return shell.child(form.clone()),
+            _ => {}
+        }
         match self.book.view {
             View::Guide => return shell.child(self.guide(colors, w, cx)),
             View::Catalog(topic) => return shell.child(self.catalog(topic, layout, colors, cx)),
@@ -351,12 +468,12 @@ impl Render for Practice {
                     .on_click(cx.listener(|v, _, w, cx| v.reveal(w, cx))),
                 layout
                     .action(Action::Finish, true)
-                    .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx))),
+                    .on_click(cx.listener(|v, _, w, cx| v.finish_tour(w, cx))),
             )
         } else {
             let skip = layout
                 .action(Action::Skip, true)
-                .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)));
+                .on_click(cx.listener(|v, _, w, cx| v.finish_tour(w, cx)));
             if self.samples.is_some() {
                 let mut notes = layout.notes();
                 for (index, item) in self.shelf.items.iter().enumerate() {
@@ -410,6 +527,18 @@ impl Render for Practice {
             .id("tour-body")
             .overflow_y_scroll()
             .child(layout.hero(colors, art));
+        let body = if self.route.initial()
+            && self.samples.is_none()
+            && !self.busy()
+            && self.book.can_return()
+        {
+            let skip = layout
+                .setup_link("setup-skip")
+                .on_click(cx.listener(|v, _, w, cx| v.finish_tour(w, cx)));
+            body.child(layout.top_link(skip))
+        } else {
+            body
+        };
         if self.job.is_some() {
             hint = tr(if self.samples.is_some() {
                 "tour-saving"

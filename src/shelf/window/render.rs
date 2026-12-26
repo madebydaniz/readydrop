@@ -4,7 +4,6 @@ use crate::content::Kind;
 use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::{Control, icon_button as control};
 use crate::ui::components::edge_handle::{self, Direction};
-use crate::ui::components::tour;
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
 
@@ -204,6 +203,7 @@ impl ShelfWindow {
                 );
                 if self.can_practice() {
                     for (key, entry) in [
+                        ("setup-open", Entry::Setup),
                         ("tour-replay", Entry::Quick),
                         ("tour-catalog", Entry::Catalog),
                     ] {
@@ -395,9 +395,6 @@ impl ShelfWindow {
             .flex_col()
             .items_center()
             .justify_center()
-            .when(self.invite && items.is_empty(), |s| {
-                s.child(tour::invitation_art(colors))
-            })
             .child(self.grip.clone())
             .when(self.settings.pinned, |s| {
                 s.child(
@@ -495,18 +492,6 @@ impl ShelfWindow {
                     .right(px(7.))
                     .top(px(7.)),
             );
-            if self.invite {
-                return panel.child(tour::invitation(
-                    colors,
-                    cx,
-                    |v, w, cx| v.open_tour(Entry::Quick, w, cx),
-                    |v, w, cx| {
-                        v.invite = false;
-                        w.focus(&v.focus, cx);
-                        cx.notify();
-                    },
-                ));
-            }
             panel.child(
                 div()
                     .text_size(px(15.))
@@ -997,7 +982,7 @@ impl Render for ShelfWindow {
         };
         // Start the demonstration only after the native host has taken its final size.
         if let Some(panel) = &self.action_panel
-            && !(resizing && self.practice().is_some())
+            && !(resizing && self.practice().is_some() && viewport != self.requested)
         {
             let surface = surface
                 .id("action-shelf")
@@ -1045,13 +1030,7 @@ impl Render for ShelfWindow {
             .flex()
             .items_center()
             .justify_center()
-            .bg(
-                if self.invite && !self.expanded && self.shelf.items.is_empty() {
-                    rgb(colors.background)
-                } else {
-                    panel.fill
-                },
-            )
+            .bg(panel.fill)
             .border_color(panel.border)
             .text_color(rgb(colors.text))
             .text_size(px(13.))
@@ -1105,10 +1084,6 @@ impl Render for ShelfWindow {
                             this.popup = Some((ShelfMenu::Actions, button));
                         }
                         cx.stop_propagation();
-                        cx.notify();
-                    } else if this.invite {
-                        this.invite = false;
-                        window.focus(&this.focus, cx);
                         cx.notify();
                     } else if this.expanded {
                         this.toggle(window, cx);

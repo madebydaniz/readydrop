@@ -37,11 +37,11 @@ pub(crate) fn open_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
 ) {
-    build_window(cx, saved, files, during_drag, None).detach_and_log_err(cx);
+    build_window(cx, saved, files, during_drag, None, None).detach_and_log_err(cx);
 }
 
 pub(crate) fn open_results(cx: &mut App, id: uuid::Uuid, paths: Vec<std::path::PathBuf>) {
-    build_window(cx, None, None, false, Some((id, paths))).detach_and_log_err(cx);
+    build_window(cx, None, None, false, Some((id, paths)), None).detach_and_log_err(cx);
 }
 
 fn build_window(
@@ -50,8 +50,13 @@ fn build_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
     results: Option<(uuid::Uuid, Vec<std::path::PathBuf>)>,
+    entry: Option<archive::practice::Entry>,
 ) -> gpui::Task<gpui::Result<gpui::WindowHandle<ShelfWindow>>> {
-    let size = panel_size(false);
+    let size = if entry.is_some() {
+        crate::ui::components::tour::preferred_size()
+    } else {
+        panel_size(false)
+    };
     let count = cx
         .windows()
         .iter()
@@ -95,12 +100,16 @@ fn build_window(
         ..Default::default()
     };
 
-    cx.open_window(options, |window, cx| {
+    cx.open_window(options, move |window, cx| {
         window.set_window_title("ReadyDrop");
         #[cfg(target_os = "macos")]
         macos::prepare(window, cx);
         cx.new(|cx| {
-            let mut view = ShelfWindow::new(window, cx);
+            let mut view = if entry.is_some() {
+                ShelfWindow::with_size(window, cx, size)
+            } else {
+                ShelfWindow::new(window, cx)
+            };
             #[cfg(not(target_os = "macos"))]
             if let Some(profile) = cx.try_global::<crate::settings::profile::Profile>() {
                 view.shelf.sort = profile.options.sort;
@@ -120,6 +129,9 @@ fn build_window(
             if let Some((id, paths)) = results {
                 view.history_id = id;
                 view.collect_results(&paths, &paths, window, cx);
+            }
+            if let Some(entry) = entry {
+                view.mount_tour(entry, window, cx);
             }
             view
         })
@@ -155,25 +167,25 @@ fn fresh_profile(dir: &Path) -> bool {
     }
 }
 
-fn open_practice(cx: &mut App, entry: Option<archive::practice::Entry>) {
-    let task = build_window(cx, None, None, false, None);
-    cx.spawn(async move |cx| {
-        let handle = task.await?;
-        handle.update(cx, |v, w, cx| {
-            if let Some(entry) = entry {
-                if v.shelf.items.is_empty() {
-                    v.open_tour(entry, w, cx);
-                }
-            } else {
-                v.offer_practice(cx);
-            }
-        })
-    })
-    .detach_and_log_err(cx);
+fn open_practice(cx: &mut App, entry: archive::practice::Entry) {
+    build_window(cx, None, None, false, None, Some(entry)).detach_and_log_err(cx);
 }
 
-#[cfg(target_os = "macos")]
-fn replay(entry: archive::practice::Entry, cx: &mut App) {
+use crate::settings::profile::FirstRun;
+
+fn first_entry(dir: &Path, fresh: bool) -> Option<archive::practice::Entry> {
+    use archive::practice::Entry;
+    if fresh {
+        return Some(Entry::Welcome);
+    }
+    match FirstRun::resume(dir)? {
+        FirstRun::Welcome => Some(Entry::Welcome),
+        FirstRun::Languages => Some(Entry::Resume),
+        FirstRun::Skipped | FirstRun::Completed => None,
+    }
+}
+
+pub(crate) fn replay(entry: archive::practice::Entry, cx: &mut App) {
     // AppKit's ordered windows can omit floating Shelf panels.
     let active = cx.active_window();
     let target = cx
@@ -192,7 +204,7 @@ fn replay(entry: archive::practice::Entry, cx: &mut App) {
             w.activate_window();
         });
     } else {
-        open_practice(cx, Some(entry));
+        open_practice(cx, entry);
     }
 }
 
@@ -239,8 +251,15 @@ pub fn run() -> io::Result<()> {
             .collect();
         if !startup.is_empty() {
             open_window(cx, None, Some(ExternalPaths(startup.into())), false);
-        } else if !_recovered && fresh && args.is_empty() && cx.windows().is_empty() {
-            open_practice(cx, None);
+        } else if !_recovered
+            && args.is_empty()
+            && cx.windows().is_empty()
+            && let Some(entry) = first_entry(&dir, fresh)
+        {
+            if fresh {
+                FirstRun::Welcome.record(cx);
+            }
+            open_practice(cx, entry);
         } else if !_recovered {
             #[cfg(not(target_os = "macos"))]
             open_shelf(cx);
@@ -262,4 +281,27 @@ fn practice_only_on_an_unused_profile() {
     let legacy = tempfile::tempdir().unwrap();
     fs::write(legacy.path().join("unknown"), "").unwrap();
     assert!(!fresh_profile(legacy.path()));
+}
+
+#[gpui::test]
+fn first_run_is_versioned_and_never_promotes_a_legacy_lock(cx: &mut gpui::TestAppContext) {
+    use archive::practice::Entry;
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    assert_eq!(first_entry(dir, fresh_profile(dir)), Some(Entry::Welcome));
+    let _lock = lock_instance(dir).unwrap().unwrap();
+    assert_eq!(first_entry(dir, fresh_profile(dir)), None);
+    cx.update(|cx| {
+        crate::settings::profile::install(dir, "en", cx);
+        for (marker, entry) in [
+            (FirstRun::Welcome, Some(Entry::Welcome)),
+            (FirstRun::Languages, Some(Entry::Resume)),
+            (FirstRun::Skipped, None),
+            (FirstRun::Completed, None),
+        ] {
+            marker.record(cx);
+            assert_eq!(first_entry(dir, false), entry);
+        }
+        assert!(!dir.join("appearance.json").exists());
+    });
 }

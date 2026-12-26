@@ -2,6 +2,9 @@ use crate::ui::components::tour::{Scene, scenes};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Entry {
+    Welcome,
+    Resume,
+    Setup,
     Quick,
     Catalog,
     Zip,
@@ -157,7 +160,7 @@ impl Browse {
             Entry::Zip => View::Exercise,
             _ if full.is_empty() => View::Exercise,
             Entry::Catalog => View::Catalog(chapters[0]),
-            Entry::Quick => View::Guide,
+            Entry::Quick | Entry::Welcome | Entry::Resume | Entry::Setup => View::Guide,
         };
         Self {
             full,

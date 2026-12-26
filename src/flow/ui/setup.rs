@@ -1,0 +1,468 @@
+use super::*;
+use crate::{
+    archive::practice::Practice,
+    shelf::file_size,
+    ui::components::tour::{Labels, Layout},
+};
+use ocr::models::{CATALOG, Cancellation, Languages, Manager, Model as Language, Status};
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Search;
+impl FieldKey for Search {}
+
+pub(crate) type LanguagesForm = TextForm<Choice, Search>;
+
+pub(crate) struct Choice {
+    owner: gpui::WeakEntity<Practice>,
+    labels: Labels,
+    filter: Editor,
+    rows: Vec<gpui::FocusHandle>,
+    initial: Languages,
+    selected: Languages,
+    order: Vec<&'static Language>,
+    pending: Option<Downloads>,
+    note: Option<&'static str>,
+    generation: u64,
+}
+
+struct Downloads {
+    models: Vec<&'static Language>,
+    cancel: Option<Cancellation>,
+    waiting: bool,
+    index: usize,
+}
+
+impl Drop for Downloads {
+    fn drop(&mut self) {
+        if let Some(task) = self.cancel.take() {
+            task.cancel();
+        }
+    }
+}
+
+fn current(cx: &App) -> Options {
+    effective_defaults(&Defaults::default(), cx).get(Extract)
+}
+
+fn verified(selected: Languages, m: &Manager) -> Languages {
+    let mut result = selected;
+    for id in selected.ids() {
+        if m.status(id) != Status::Installed {
+            result.toggle(id);
+        }
+    }
+    result
+}
+
+fn size_label(n: u64) -> String {
+    let value = file_size(n);
+    if crate::i18n::rtl() {
+        format!("\u{2066}{value}\u{2069}")
+    } else {
+        value
+    }
+}
+
+impl LanguagesForm {
+    pub fn open(owner: gpui::WeakEntity<Practice>, cx: &mut Context<Self>) -> Self {
+        let initial = current(cx).ocr.languages;
+        let manager = cx.global::<Manager>();
+        let mut selected = initial;
+        for id in initial.ids() {
+            if manager.removed(id) {
+                selected.toggle(id);
+            }
+        }
+        let mut order: Vec<_> = CATALOG.iter().collect();
+        order.sort_by_key(|m| {
+            (
+                !selected.contains(m.id),
+                manager.status(m.id) != Status::Installed,
+            )
+        });
+        Self::new(
+            Choice {
+                owner,
+                initial,
+                selected,
+                order,
+                filter: Editor::default(),
+                labels: Labels::new(),
+                rows: (0..CATALOG.len())
+                    .map(|_| cx.focus_handle().tab_stop(true))
+                    .collect(),
+                pending: None,
+                note: None,
+                generation: 0,
+            },
+            cx,
+        )
+    }
+
+    fn finish(&mut self, saved: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.pending = None;
+        let _ = self.owner.update(
+            cx,
+            |v, cx| if saved { v.saved(w, cx) } else { v.exit(w, cx) },
+        );
+    }
+
+    fn save(&mut self, languages: Languages, w: &mut Window, cx: &mut Context<Self>) {
+        let mut next = current(cx);
+        let before = next.ocr.languages;
+        let result = if before != self.initial {
+            self.initial = before;
+            Err("setup-changed")
+        } else if languages.empty() {
+            Err("ocr-language")
+        } else {
+            next.ocr.languages = languages;
+            cx.global::<Manager>()
+                .acquire([languages])
+                .and_then(|_lease| {
+                    Step::new(Extract, next).validate_options()?;
+                    preferences::save_default(Extract, Some(next), languages != before, cx)
+                })
+        };
+        match result {
+            Ok(()) => self.finish(true, w, cx),
+            Err(key) => {
+                self.note = Some(key);
+                cx.notify();
+            }
+        }
+    }
+
+    fn missing(&self, m: &Manager) -> Vec<&'static Language> {
+        self.order
+            .iter()
+            .copied()
+            .filter(|l| self.selected.contains(l.id) && m.status(l.id) != Status::Installed)
+            .collect()
+    }
+
+    fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let m = cx.global::<Manager>();
+        if self.pending.is_some() || self.selected.empty() || !m.engine || m.error {
+            return;
+        }
+        let models = self.missing(m);
+        if models.is_empty() {
+            self.save(self.selected, w, cx);
+            return;
+        }
+        self.generation += 1;
+        let generation = self.generation;
+        self.note = None;
+        self.field = None;
+        self.pending = Some(Downloads {
+            models,
+            cancel: None,
+            waiting: false,
+            index: 0,
+        });
+        w.focus(&self.focus, cx);
+        cx.notify();
+        cx.spawn_in(w, async move |this, cx| {
+            while this
+                .update_in(cx, |v, w, cx| v.advance(generation, w, cx))
+                .unwrap_or(false)
+            {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+            }
+        })
+        .detach();
+    }
+
+    fn advance(&mut self, generation: u64, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self
+            .owner
+            .upgrade()
+            .is_some_and(|owner| owner.read(cx).owns_setup(cx.entity_id()))
+        {
+            self.pending = None;
+            return false;
+        }
+        if self.generation != generation {
+            return false;
+        }
+        let Some(queue) = self.pending.as_mut() else {
+            return false;
+        };
+        let model = queue.models[queue.index];
+        match cx.global::<Manager>().status(model.id) {
+            Status::Installed => {
+                queue.cancel = None;
+                queue.waiting = false;
+                queue.index += 1;
+                if queue.index == queue.models.len() {
+                    self.pending = None;
+                    self.save(self.selected, w, cx);
+                    return false;
+                }
+            }
+            Status::Downloading(_) => queue.waiting = true,
+            state => {
+                if !queue.waiting
+                    && queue.cancel.is_none()
+                    && state != Status::Pending
+                    && let Some(token) = preferences::start_install(model, cx)
+                {
+                    queue.cancel = Some(token);
+                } else {
+                    self.note = Some(match state {
+                        Status::Pending => "model-pending",
+                        Status::Failed(key) => key,
+                        _ => "model-network",
+                    });
+                    self.pending = None;
+                    cx.notify();
+                    return false;
+                }
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    fn handle_key(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        self.key(event, w, cx);
+        if event.keystroke.key == "tab"
+            && let Some(n) = self.rows.iter().position(|row| row.is_focused(w))
+        {
+            self.scroll.scroll_to_item(n);
+        }
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.pending = None;
+        self.note = Some("setup-cancelled");
+        cx.notify();
+    }
+}
+
+impl Fields<Search> for LanguagesForm {
+    const ESCAPE_BLURS_FIELD: bool = false;
+    fn editor(&self, _: Search) -> &Editor {
+        &self.filter
+    }
+    fn editor_mut(&mut self, _: Search) -> &mut Editor {
+        &mut self.filter
+    }
+    fn on_edit(&mut self, cx: &mut Context<Self>) {
+        self.scroll.scroll_to_item(0);
+        cx.notify();
+    }
+    fn editing_disabled(&self) -> bool {
+        self.pending.is_some()
+    }
+    fn focus_order(&self, _: &App) -> Vec<Search> {
+        vec![Search]
+    }
+    fn escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending.is_some() {
+            self.cancel(cx);
+        } else if self.field.is_some() && !self.filter.to_string().is_empty() {
+            self.filter = Editor::default();
+            self.on_edit(cx);
+        } else {
+            self.finish(false, w, cx);
+        }
+        cx.stop_propagation();
+    }
+    fn submit(&mut self, _: Search, w: &mut Window, cx: &mut Context<Self>) {
+        self.field = None;
+        form::tab(false, w, cx);
+        cx.notify();
+    }
+}
+
+impl Render for LanguagesForm {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.labels.refresh();
+        let size = w.viewport_size();
+        let compact = Layout::compact(size);
+        let layout = Layout::new(size, &self.labels);
+        let colors = crate::ui::Palette::window(w);
+        let manager = cx.global::<Manager>();
+        let query = self.filter.to_string().trim().to_lowercase();
+        let open = layout
+            .setup_link("setup-shelf")
+            .on_click(cx.listener(|v, _, w, cx| v.finish(false, w, cx)));
+        let mut root = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::handle_key))
+            .child(layout.languages_header(colors, open));
+        let pad = px(if compact { 14. } else { 30. });
+        if self.pending.is_none() {
+            let count = crate::i18n::tour_label(
+                "setup-selected",
+                &[
+                    ("count", self.selected.ids().count().to_string()),
+                    ("total", self.order.len().to_string()),
+                ],
+            );
+            root = root.child(
+                form::line()
+                    .px(pad)
+                    .gap(px(10.))
+                    .my(px(if compact { 3. } else { 9. }))
+                    .flex_none()
+                    .child(self.input("model-search", Search, cx))
+                    .child(layout.language_note(colors, count, false)),
+            );
+        }
+        let mut body = form::scroll("setup-cards", &self.scroll)
+            .flex()
+            .flex_col()
+            .px(pad);
+        let missing = self.missing(manager);
+        let installed = verified(self.selected, manager);
+        let total = missing.iter().map(|m| m.download).sum::<u64>();
+        let error = if !manager.engine {
+            Some("ocr-runtime")
+        } else if manager.error {
+            Some("flow-store-error")
+        } else if self.selected.empty() {
+            Some("ocr-language")
+        } else {
+            self.note
+        };
+        let mut note = if let Some(key) = error {
+            let text = tr(key);
+            if total > 0 {
+                format!("{text} · {}", size_label(total))
+            } else {
+                text
+            }
+        } else {
+            let privacy = tr(if compact {
+                "setup-local"
+            } else {
+                "setup-private"
+            });
+            if total > 0 {
+                format!("{privacy} · {}", size_label(total))
+            } else {
+                privacy
+            }
+        };
+        if let Some(queue) = &self.pending {
+            let item = queue.models[queue.index];
+            let bytes = match manager.status(item.id) {
+                Status::Downloading(n) => n,
+                _ => 0,
+            };
+            let downloaded = queue.models[..queue.index]
+                .iter()
+                .map(|m| m.download)
+                .sum::<u64>()
+                + bytes;
+            let total = queue.models.iter().map(|m| m.download).sum();
+            note = format!(
+                "{} · {} / {}",
+                item.name,
+                size_label(downloaded),
+                size_label(total)
+            );
+            body = body.child(
+                div()
+                    .flex()
+                    .size_full()
+                    .justify_center()
+                    .items_center()
+                    .child(layout.language_note(colors, tr("setup-downloading"), false)),
+            );
+        } else {
+            let cards: Vec<_> = self
+                .order
+                .iter()
+                .copied()
+                .filter(|model| preferences::matches_language(model, &query))
+                .enumerate()
+                .map(|(index, model)| {
+                    let id = model.id;
+                    let status = match manager.status(id) {
+                        Status::Installed => tr("setup-installed"),
+                        Status::Pending => tr("model-pending"),
+                        Status::Downloading(n) => {
+                            format!("{} / {}", size_label(n), size_label(model.download))
+                        }
+                        _ => format!("{} · {}", tr("setup-available"), size_label(model.download)),
+                    };
+                    layout
+                        .language(
+                            colors,
+                            id,
+                            model.name,
+                            status,
+                            self.selected.contains(id),
+                            &self.rows[index],
+                        )
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            if v.pending.is_none() {
+                                v.selected.toggle(id);
+                                v.note = None;
+                                cx.notify();
+                            }
+                        }))
+                })
+                .collect();
+            body = if cards.is_empty() {
+                body.child(form::small(tr("model-no-matches")))
+            } else {
+                body.children(cards)
+            };
+        }
+        let available =
+            (self.note.is_some() && !installed.empty() && total > 0 && self.pending.is_none())
+                .then(|| {
+                    layout
+                        .setup_action("setup-use", false, true)
+                        .on_click(cx.listener(move |v, _, w, cx| v.save(installed, w, cx)))
+                });
+        let save = if self.pending.is_some() {
+            layout
+                .setup_action("setup-cancel", false, true)
+                .on_click(cx.listener(|v, _, _, cx| v.cancel(cx)))
+        } else {
+            layout
+                .setup_action(
+                    if total == 0 {
+                        "setup-save"
+                    } else if self.note.is_some() {
+                        "setup-retry"
+                    } else {
+                        "setup-download"
+                    },
+                    true,
+                    self.pending.is_none()
+                        && manager.engine
+                        && !manager.error
+                        && !self.selected.empty(),
+                )
+                .on_click(cx.listener(|v, _, w, cx| v.apply(w, cx)))
+        };
+        let skip = layout
+            .setup_action("setup-later", false, true)
+            .on_click(cx.listener(|v, _, w, cx| v.finish(false, w, cx)));
+        root.child(body)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .flex_none()
+                    .py(px(if compact { 4. } else { 11. }))
+                    .child(layout.language_note(colors, note, error.is_some()))
+                    .children(available),
+            )
+            .child(layout.setup_footer(skip, save))
+    }
+}
