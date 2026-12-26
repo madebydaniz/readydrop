@@ -591,3 +591,4 @@ mod docx;
 mod patterns;
 mod privacy;
 mod workbooks;
+mod assisted;

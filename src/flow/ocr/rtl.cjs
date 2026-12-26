@@ -1,7 +1,24 @@
 // PDFium may emit logical or visual order, even within the same line.
 // Order Arabic clusters by their original baselines, never by screen rotation.
 // Keep each token paired with its device rectangle throughout reordering.
-const arabicToken = /^[\p{Script=Arabic}\p{M}\u200c\u200d]+$/u;
+const arabicToken = /^[\p{Script=Arabic}\p{M}\p{Po}\u200c\u200d]+$/u;
+
+// Only reorder numeric runs when the PDF paints distinct runs left to
+// right, with the rightmost run continuing into the visual Arabic label.
+// A single object, Latin identifier or logical stream is not evidence.
+function numericRuns(word, clusters, label) {
+  if (!label?.visual || !/^[۰-۹٠-٩]+(?:-[۰-۹٠-٩]+)+$/u.test(word)
+      || clusters.at(-1).obj !== label.firstObject) return word;
+  const runs = [];
+  for (const [i, c] of clusters.entries()) {
+    const prev = clusters[i-1];
+    if (!c.obj || (prev && (c.x <= prev.x || c.y !== prev.y))) return word;
+    if (!prev || c.obj !== prev.obj) runs.push(c.str);
+    else runs[runs.length-1] += c.str;
+  }
+  if (!runs.every((s,i) => i%2 ? s === '-' : !s.includes('-'))) return word;
+  return runs.reverse().join('');
+}
 
 function positionedWord(m, text, span, box, index, ptr) {
   let left = Infinity, right = -Infinity;
@@ -30,13 +47,17 @@ function positionedWord(m, text, span, box, index, ptr) {
         || Math.abs(m._FPDFText_GetCharAngle(text, i)) > 0.001) return;
     const x = m.HEAPF64[ptr / 8], y = m.HEAPF64[ptr / 8 + 1];
     if (![x, y, l, r].every(Number.isFinite) || r <= l) return;
-    left = Math.min(left, l);
+    left = Math.min(left, l, x);
     right = Math.max(right, r);
     clusters.push({x, y, str: ch + marks, obj: m._FPDFText_GetTextObject(text, i)});
     marks = '';
   }
   if (!clusters.length) return;
-  const rtl = arabic.test(span.str);
+  const rtl = arabic.test(span.str) || /^\p{Po}+$/u.test(span.str);
+  const firstObject = clusters[0].obj;
+  const visual = rtl && arabic.test(span.str) && clusters[0].x < clusters.at(-1).x;
+  const generated = span.start > 0 && m._FPDFText_GetUnicode(text, span.start-1) === 32
+      && !m._FPDFText_GetTextObject(text, span.start-1);
   let word = span.str;
   if (rtl && arabicToken.test(word) && !/\p{N}/u.test(word)) {
     // A lam-alef can expand to two scalars at one glyph origin. Do not
@@ -52,7 +73,7 @@ function positionedWord(m, text, span, box, index, ptr) {
     }
     word = clusters.map(c => c.str).join('');
   }
-  return {left, right, rtl, index, box: {...box, word}};
+  return {left, right, rtl, firstObject, visual, generated, clusters, index, box: {...box, word}};
 }
 
 function orderLine(items) {
@@ -64,6 +85,7 @@ function orderLine(items) {
   for (let i = 0; i < items.length;) {
     const t = items[i++];
     if (!t.rtl) {
+      if (rtl) t.box.word = numericRuns(t.box.word, t.clusters, items[i-2]);
       const run = [t];
       while (i < items.length && !items[i].rtl) run.push(items[i++]);
       run.sort((a,b) => a.left - b.left);
@@ -78,7 +100,9 @@ function orderLine(items) {
       const b = part.box;
       // Some producers interleave a word's touching fragments with another
       // word in the stream. Never remove an ordinary intervening space.
-      if (last && Math.abs(last.index - part.index) > 1 && part.right >= last.left
+      const gap = last && (last.index > part.index ? last : part);
+      if (last && (Math.abs(last.index - part.index) > 1 || gap.generated)
+          && part.right >= last.left - (gap.generated ? 0.1 : 0)
           && part.right < last.right && part.left < last.left) {
         const a = result.at(-1);
         a.word += b.word;
