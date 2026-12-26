@@ -182,6 +182,7 @@ ocr-runtime = OCR を利用できません。インストールを確認して�
 flow-store-error = ワークフローを読み書きできません。
 model-pending = 処理の終了を待機中
 model-invalid = モデルが無効または不完全です。再試行してください。
+model-storage = 言語パックを保存できませんでした。
 model-network = ダウンロード失敗。接続を確認してください。
 
 tour-explore-ui-next = 次へ

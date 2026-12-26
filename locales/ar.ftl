@@ -198,6 +198,7 @@ ocr-runtime = التعرف غير متاح. تحقق من تثبيت التطب�
 flow-store-error = تعذر قراءة مسارات العمل أو حفظها.
 model-pending = بانتظار المهام النشطة
 model-invalid = النموذج غير صالح أو ناقص. أعد التنزيل.
+model-storage = تعذّر حفظ حزمة اللغة.
 model-network = تعذر التنزيل. تحقق من الاتصال.
 
 tour-explore-ui-next = التالي

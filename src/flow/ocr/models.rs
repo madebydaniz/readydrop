@@ -295,6 +295,7 @@ impl Install {
         if self.task.cancel.load(Relaxed) {
             return;
         }
+        let downloaded = result.is_ok();
         let result = result.and_then(|data| {
             m.write(&self.manager.dir, &data)?;
             if s.disabled.contains(m.id) {
@@ -314,9 +315,10 @@ impl Install {
                 m.id,
                 match err.kind() {
                     io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => "model-invalid",
-                    io::ErrorKind::PermissionDenied | io::ErrorKind::StorageFull => {
-                        "flow-store-error"
-                    }
+                    io::ErrorKind::PermissionDenied
+                    | io::ErrorKind::StorageFull
+                    | io::ErrorKind::ReadOnlyFilesystem => "model-storage",
+                    _ if downloaded => "model-storage",
                     _ => "model-network",
                 },
             );
@@ -440,6 +442,12 @@ mod tests {
             .complete(Ok(data[..160].to_vec()));
         assert_eq!(next.status("eng"), Status::Failed("model-invalid"));
         assert!(!model.path(&m.dir).exists());
+        let blocked = model.path(&m.dir);
+        fs::create_dir(&blocked).unwrap();
+        next.begin(model).unwrap().complete(Ok(data.clone()));
+        assert!(blocked.is_dir());
+        assert_eq!(next.status("eng"), Status::Failed("model-storage"));
+        fs::remove_dir(blocked).unwrap();
         next.begin(model).unwrap().complete(Ok(data));
         assert_eq!(Manager::open(dir.path()).installed().count(), 1);
     }
@@ -462,8 +470,8 @@ mod installation_errors {
         for (failure, reason) in [
             (io::ErrorKind::ConnectionAborted, "model-network"),
             (io::ErrorKind::InvalidData, "model-invalid"),
-            (io::ErrorKind::StorageFull, "flow-store-error"),
-            (io::ErrorKind::PermissionDenied, "flow-store-error"),
+            (io::ErrorKind::StorageFull, "model-storage"),
+            (io::ErrorKind::PermissionDenied, "model-storage"),
         ] {
             let next = m.begin(optional).unwrap();
             cancel.cancel();

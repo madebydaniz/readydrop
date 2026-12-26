@@ -192,6 +192,7 @@ ocr-runtime = OCR indisponibil. Verifică instalarea.
 flow-store-error = Nu se pot citi sau salva fluxurile.
 model-pending = Se așteaptă sarcinile active
 model-invalid = Model invalid sau incomplet. Reîncearcă.
+model-storage = Pachetul lingvistic nu a putut fi salvat.
 model-network = Descărcare eșuată. Verifică conexiunea.
 
 tour-explore-ui-next = Înainte

@@ -182,6 +182,7 @@ ocr-runtime = OCR kullanılamıyor. Kurulumu kontrol et.
 flow-store-error = İş akışları okunamıyor veya kaydedilemiyor.
 model-pending = İşler bekleniyor
 model-invalid = Geçersiz veya eksik model. Tekrar dene.
+model-storage = Dil paketi kaydedilemedi.
 model-network = İndirme başarısız. Bağlantını kontrol et.
 
 tour-explore-ui-next = İleri

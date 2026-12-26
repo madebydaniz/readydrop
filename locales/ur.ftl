@@ -190,6 +190,7 @@ ocr-runtime = شناخت دستیاب نہیں۔ تنصیب چیک کریں۔
 flow-store-error = ورک فلو پڑھنے یا محفوظ کرنے میں خرابی۔
 model-pending = کام مکمل ہونے کا انتظار
 model-invalid = ماڈل غلط یا نامکمل ہے۔ دوبارہ کوشش کریں۔
+model-storage = زبان کا پیک محفوظ نہیں ہو سکا۔
 model-network = ڈاؤن لوڈ ناکام۔ رابطہ چیک کریں۔
 
 tour-explore-ui-next = اگلا

@@ -182,6 +182,7 @@ ocr-runtime = OCR을 사용할 수 없습니다. 설치를 확인하세요.
 flow-store-error = 워크플로를 읽거나 저장할 수 없습니다.
 model-pending = 작업 완료 대기 중
 model-invalid = 모델이 잘못되었거나 불완전합니다. 다시 시도하세요.
+model-storage = 언어 팩을 저장할 수 없습니다.
 model-network = 다운로드 실패. 연결을 확인하세요.
 
 tour-explore-ui-next = 다음

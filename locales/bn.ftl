@@ -182,6 +182,7 @@ ocr-runtime = OCR নেই। ইনস্টলেশন যাচাই ক�
 flow-store-error = ওয়ার্কফ্লো পড়া বা সংরক্ষণ করা যায়নি।
 model-pending = কাজ শেষ হওয়ার অপেক্ষায়
 model-invalid = মডেল ভুল বা অসম্পূর্ণ। আবার চেষ্টা করুন।
+model-storage = ভাষা প্যাক সংরক্ষণ করা যায়নি।
 model-network = ডাউনলোড ব্যর্থ। সংযোগ যাচাই করুন।
 
 tour-explore-ui-next = পরবর্তী

@@ -190,6 +190,7 @@ ocr-runtime = OCR resources unavailable. Check the app installation.
 flow-store-error = Cannot load or save workflows
 model-pending = Waiting for active jobs
 model-invalid = Invalid or incomplete model. Retry the download.
+model-storage = Couldn’t save the language pack.
 model-network = Download failed. Check your connection.
 
 tour-explore-ui-next = Next

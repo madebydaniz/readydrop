@@ -190,6 +190,7 @@ ocr-runtime = OCR ei ole käytettävissä. Tarkista asennus.
 flow-store-error = Työnkulkujen luku tai tallennus epäonnistui.
 model-pending = Odotetaan tehtäviä
 model-invalid = Virheellinen tai vajaa malli. Yritä uudelleen.
+model-storage = Kielipaketin tallennus epäonnistui.
 model-network = Lataus epäonnistui. Tarkista yhteys.
 
 tour-explore-ui-next = Seuraava

@@ -190,6 +190,7 @@ ocr-runtime = OCR fehlt. App-Installation prüfen.
 flow-store-error = Abläufe konnten nicht geladen oder gesichert werden
 model-pending = Wartet auf laufende Aufgaben
 model-invalid = Ungültiges oder unvollständiges Modell. Download wiederholen.
+model-storage = Sprachpaket konnte nicht gespeichert werden.
 model-network = Download fehlgeschlagen. Verbindung prüfen.
 
 tour-explore-ui-next = Weiter

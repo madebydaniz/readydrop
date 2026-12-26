@@ -182,6 +182,7 @@ ocr-runtime = OCR tiada. Semak pemasangan.
 flow-store-error = Aliran kerja tidak dapat dibaca atau disimpan.
 model-pending = Menunggu tugas aktif
 model-invalid = Model tidak sah atau tidak lengkap. Cuba lagi.
+model-storage = Pek bahasa tidak dapat disimpan.
 model-network = Muat turun gagal. Semak sambungan.
 
 tour-explore-ui-next = Seterusnya

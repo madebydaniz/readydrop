@@ -186,6 +186,7 @@ ocr-runtime = OCR non disponibile. Verifica l’installazione.
 flow-store-error = Impossibile leggere o salvare i flussi.
 model-pending = In attesa delle attività
 model-invalid = Modello non valido o incompleto. Riprova.
+model-storage = Impossibile salvare il pacchetto lingua.
 model-network = Download non riuscito. Verifica la connessione.
 
 tour-explore-ui-next = Avanti

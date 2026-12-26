@@ -182,6 +182,7 @@ ocr-runtime = 无法使用文字识别，请检查安装。
 flow-store-error = 无法读取或保存工作流。
 model-pending = 正在等待任务完成
 model-invalid = 模型无效或不完整，请重试。
+model-storage = 无法保存语言包。
 model-network = 下载失败，请检查网络连接。
 
 tour-explore-ui-next = 下一步

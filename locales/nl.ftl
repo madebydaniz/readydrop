@@ -190,6 +190,7 @@ ocr-runtime = OCR niet beschikbaar. Controleer de installatie.
 flow-store-error = Kan taken niet lezen of opslaan.
 model-pending = Wachten op actieve taken
 model-invalid = Ongeldig of onvolledig model. Probeer opnieuw.
+model-storage = Taalpakket kan niet worden opgeslagen.
 model-network = Download mislukt. Controleer je verbinding.
 
 tour-explore-ui-next = Volgende

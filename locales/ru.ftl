@@ -194,6 +194,7 @@ ocr-runtime = OCR недоступно. Проверьте установку.
 flow-store-error = Ошибка чтения или записи процессов.
 model-pending = Ожидание задач
 model-invalid = Модель повреждена. Скачайте ещё раз.
+model-storage = Не удалось сохранить языковой пакет.
 model-network = Ошибка загрузки. Проверьте соединение.
 
 tour-explore-ui-next = Далее

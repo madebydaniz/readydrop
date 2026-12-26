@@ -182,6 +182,7 @@ ocr-runtime = Không có OCR. Kiểm tra bản cài đặt.
 flow-store-error = Không thể đọc hoặc lưu quy trình.
 model-pending = Đang chờ tác vụ
 model-invalid = Mô hình lỗi hoặc chưa đầy đủ. Hãy thử lại.
+model-storage = Không thể lưu gói ngôn ngữ.
 model-network = Tải thất bại. Kiểm tra kết nối.
 
 tour-explore-ui-next = Tiếp

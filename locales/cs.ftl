@@ -192,6 +192,7 @@ ocr-runtime = OCR není dostupné. Zkontrolujte instalaci.
 flow-store-error = Nelze načíst nebo uložit postupy.
 model-pending = Čeká se na úlohy
 model-invalid = Neplatný či neúplný model. Zkuste to znovu.
+model-storage = Jazykový balíček nelze uložit.
 model-network = Stahování selhalo. Zkontrolujte připojení.
 
 tour-explore-ui-next = Další

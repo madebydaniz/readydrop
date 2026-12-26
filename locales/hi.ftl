@@ -186,6 +186,7 @@ ocr-runtime = OCR उपलब्ध नहीं है। इंस्टॉ�
 flow-store-error = वर्कफ़्लो पढ़ या सहेज नहीं सके।
 model-pending = काम पूरे होने का इंतज़ार है
 model-invalid = मॉडल गलत या अधूरा है। फिर कोशिश करें।
+model-storage = भाषा पैक सहेजा नहीं जा सका।
 model-network = डाउनलोड नहीं हुआ। कनेक्शन जाँचें।
 
 tour-explore-ui-next = आगे

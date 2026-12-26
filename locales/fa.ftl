@@ -182,6 +182,7 @@ ocr-runtime = منابع OCR در دسترس نیستند. نصب برنامه �
 flow-store-error = بارگذاری یا ذخیرهٔ گردش‌کار ممکن نیست
 model-pending = در انتظار پایان عملیات
 model-invalid = مدل نامعتبر یا ناقص است. دوباره دریافت کنید.
+model-storage = ذخیرهٔ بستهٔ زبان ممکن نیست.
 model-network = دریافت ناموفق بود. اتصال را بررسی کنید.
 
 tour-explore-ui-next = بعدی

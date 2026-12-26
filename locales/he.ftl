@@ -190,6 +190,7 @@ ocr-runtime = הזיהוי אינו זמין. בדקו את ההתקנה.
 flow-store-error = לא ניתן לטעון או לשמור תהליכים.
 model-pending = ממתין למשימות פעילות
 model-invalid = מודל פגום או חסר. נסו שוב.
+model-storage = לא ניתן לשמור את חבילת השפה.
 model-network = ההורדה נכשלה. בדקו את החיבור.
 
 tour-explore-ui-next = הבא

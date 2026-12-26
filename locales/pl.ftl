@@ -194,6 +194,7 @@ ocr-runtime = Brak OCR. Sprawdź instalację.
 flow-store-error = Nie można odczytać lub zapisać zadań.
 model-pending = Oczekiwanie na zadania
 model-invalid = Niepełny lub błędny model. Spróbuj ponownie.
+model-storage = Nie można zapisać pakietu językowego.
 model-network = Błąd pobierania. Sprawdź połączenie.
 
 tour-explore-ui-next = Dalej

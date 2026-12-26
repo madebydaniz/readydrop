@@ -190,6 +190,7 @@ ocr-runtime = OCR indisponible. Vérifiez l’installation.
 flow-store-error = Impossible de lire ou d’enregistrer les flux.
 model-pending = En attente des tâches actives
 model-invalid = Modèle incomplet ou invalide. Réessayez.
+model-storage = Impossible d’enregistrer le pack de langue.
 model-network = Échec du téléchargement. Vérifiez la connexion.
 
 tour-explore-ui-next = Suivant

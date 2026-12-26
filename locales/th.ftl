@@ -182,6 +182,7 @@ ocr-runtime = ใช้ OCR ไม่ได้ โปรดตรวจสอบ
 flow-store-error = อ่านหรือบันทึกเวิร์กโฟลว์ไม่ได้
 model-pending = กำลังรองาน
 model-invalid = โมเดลไม่ถูกต้องหรือไม่สมบูรณ์ โปรดลองอีกครั้ง
+model-storage = บันทึกแพ็กภาษาไม่ได้
 model-network = ดาวน์โหลดไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อ
 
 tour-explore-ui-next = ถัดไป

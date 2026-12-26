@@ -186,6 +186,7 @@ ocr-runtime = OCR saknas. Kontrollera installationen.
 flow-store-error = Kan inte läsa eller spara flöden.
 model-pending = Väntar på aktiva jobb
 model-invalid = Ogiltig eller ofullständig modell. Försök igen.
+model-storage = Det gick inte att spara språkpaketet.
 model-network = Hämtningen misslyckades. Kontrollera anslutningen.
 
 tour-explore-ui-next = Nästa

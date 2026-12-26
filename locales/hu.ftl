@@ -182,6 +182,7 @@ ocr-runtime = Nincs OCR. Ellenőrizd a telepítést.
 flow-store-error = A folyamatok nem olvashatók vagy menthetők.
 model-pending = Várakozás a feladatokra
 model-invalid = Hibás vagy hiányos modell. Próbáld újra.
+model-storage = A nyelvi csomag nem menthető.
 model-network = Sikertelen letöltés. Ellenőrizd a kapcsolatot.
 
 tour-explore-ui-next = Tovább
