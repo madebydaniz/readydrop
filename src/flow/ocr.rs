@@ -260,9 +260,9 @@ impl Document {
             models,
         })
     }
-    fn process(&mut self, n: usize, force: bool, layer: bool, p: &Progress) -> Result<PageText> {
+    fn process(&mut self, n: usize, force: bool, mode: &str, p: &Progress) -> Result<PageText> {
         let started = Instant::now();
-        let first = self.at_scale(n, force, layer, p, started)?;
+        let first = self.render(n, force, mode, p, started)?;
         if let Some(gray) = self.scaled.take()
             && first.needs_retry()
         {
@@ -270,7 +270,7 @@ impl Document {
             self.input.rewind().map_err(|_| FAILED)?;
             self.input.write_all(&gray).map_err(|_| FAILED)?;
             (self.w, self.h) = gray.dimensions();
-            let second = self.at_scale(n, force, layer, p, started)?;
+            let second = self.render(n, force, mode, p, started)?;
             if second.improves(&first) {
                 return Ok(second);
             }
@@ -278,7 +278,7 @@ impl Document {
         Ok(first)
     }
     pub(super) fn image_words(&mut self, p: &Progress) -> Result<Option<Placement>> {
-        let page = self.process(0, true, true, p)?;
+        let page = self.process(0, true, "regions", p)?;
         match page.status {
             Status::Blank | Status::Empty => Ok(None),
             Status::Ocr => page.placement.map(Some).ok_or("ocr-layout"),
@@ -315,16 +315,6 @@ impl Document {
             page.skipped || page.status == Status::Empty,
             page.graphics,
         ))
-    }
-    fn at_scale(
-        &mut self,
-        n: usize,
-        force: bool,
-        layer: bool,
-        p: &Progress,
-        started: Instant,
-    ) -> Result<PageText> {
-        self.render(n, force, if layer { "layer" } else { "text" }, p, started)
     }
     fn render(
         &mut self,
@@ -504,7 +494,12 @@ impl ResultText {
                         return Err(FAILED);
                     }
                 }
-                let result = doc.process(n, source.settings.force, layer, p)?;
+                let result = doc.process(
+                    n,
+                    source.settings.force,
+                    if layer { "layer" } else { "text" },
+                    p,
+                )?;
                 let placements = result.placement.as_ref().map_or(0, |layout| {
                     layout
                         .rows

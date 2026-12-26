@@ -40,12 +40,19 @@ async function recognize(data, w, h, view) {
     if (Buffer.byteLength(text) > 512 * 1024) throw new PageError(21);
     return text;
   }
-  const text = read();
+  const regions = output === 'regions';
+  const auto = regions && langs.split('+').includes('fas');
+  if (auto) api.SetPageSegMode(3);
+  let text = read();
+  if (auto && !text) {
+    api.SetPageSegMode(6);
+    text = read();
+  }
   if (!text) return documentMode ? documentResult('empty') : finish('empty');
   const compare = langs.split('+').includes('fas') && +width && data.length <= 2_000_000;
   // Image layers use the dimensions of the winning OCR pass, including retries.
-  if (+width && output === 'layer') view = {matrix: [w, 0, 0, h, 0, 0]};
-  if (+width && !compare && output !== 'layer') return finish('ocr', text);
+  if (+width && (regions || output === 'layer')) view = {matrix: [w, 0, 0, h, 0, 0]};
+  if (+width && !compare && !regions && output !== 'layer') return finish('ocr', text);
   let lines = layout(api, text);
   const quality = compare ? {confidence: api.MeanTextConf(), coverage: coverage(lines, data, w)} : undefined;
   if (compare && langs !== 'fas' && lines.some(ambiguous)) {
