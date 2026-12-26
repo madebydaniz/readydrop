@@ -25,6 +25,22 @@ function numericRuns(token, label) {
   return word.split('-').reverse().join('-');
 }
 
+// PDFium can emit a pair of RTL bases in logical order followed by the
+// raised vowel of the right-hand base. Require its whole ink above that
+// base and its centre outside the intervening letter before reattaching.
+function raisedMarkBase(m, text, i, ptr, clusters) {
+  const right = clusters.at(-2), left = clusters.at(-1);
+  if (!right || !arabic.test(right.str) || !arabic.test(left.str)
+      || right.y !== left.y || right.x <= left.x || !right.obj || !left.obj) return;
+  const obj = m._FPDFText_GetTextObject(text, i);
+  if (!obj || obj === left.obj || obj === right.obj
+      || !m._FPDFText_GetCharBox(text, i, ptr, ptr+8, ptr+16, ptr+24)) return;
+  const [l, r, , bottom] = m.HEAPF64.subarray(ptr / 8, ptr / 8 + 4);
+  if (!(r > l && l >= right.l && r <= right.r && (l+r)/2 > left.r)) return;
+  if (m._FPDFText_GetCharBox(text, right.i, ptr, ptr+8, ptr+16, ptr+24)
+      && bottom > m.HEAPF64[ptr / 8 + 2]) return right;
+}
+
 function positionedWord(m, text, span, box, index, ptr) {
   let left = Infinity, right = -Infinity;
   const clusters = [];
@@ -43,7 +59,8 @@ function positionedWord(m, text, span, box, index, ptr) {
       }
     }
     if (/[\p{M}\u200c\u200d]/u.test(ch) && clusters.length) {
-      clusters.at(-1).str += ch;
+      const base = /\p{M}/u.test(ch) ? raisedMarkBase(m, text, i, ptr, clusters) : null;
+      (base || clusters.at(-1)).str += ch;
       continue;
     }
     if (!m._FPDFText_GetLooseCharBox(text, i, ptr)) return;
@@ -54,7 +71,7 @@ function positionedWord(m, text, span, box, index, ptr) {
     if (![x, y, l, r].every(Number.isFinite) || r <= l) return;
     left = Math.min(left, l, x);
     right = Math.max(right, r);
-    clusters.push({x, y, str: ch + marks, obj: m._FPDFText_GetTextObject(text, i)});
+    clusters.push({i, x, y, l, r, str: ch + marks, obj: m._FPDFText_GetTextObject(text, i)});
     marks = '';
   }
   if (!clusters.length) return;
@@ -127,7 +144,7 @@ function orderLine(items) {
 }
 
 function logicalRows(page, native, rows) {
-  const m = page.module, ptr = m._malloc(16);
+  const m = page.module, ptr = m._malloc(32);
   if (!ptr) throw new PageError(21);
   try {
     let at = 0;

@@ -148,3 +148,13 @@ fn native_separate_number_runs_follow_the_rtl_label() {
 fn native_latin_prefix_keeps_id_order() {
     native_rows("rtl-mixed-id.pdf", "سند RD-۴۱-۵۹", "سند RD-۵۹-۴۱");
 }
+
+#[test]
+fn native_detached_mark_keeps_its_base() {
+    native_rows("rtl-vowels.pdf", "عَلَم، روز", "عالم، روز");
+}
+
+#[test]
+fn native_contrasting_vowels_are_not_interchangeable() {
+    native_rows("rtl-vowel-contrast.pdf", "كُتُب، نسخ", "كَتَب، نسخ");
+}
