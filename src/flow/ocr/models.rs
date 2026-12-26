@@ -272,7 +272,18 @@ pub(crate) struct Install {
     model: &'static Model,
     task: Arc<Transfer>,
 }
+pub(crate) struct Cancellation(Arc<Transfer>);
+
+impl Cancellation {
+    pub fn cancel(&self) {
+        self.0.cancel.store(true, Relaxed);
+    }
+}
+
 impl Install {
+    pub fn cancellation(&self) -> Cancellation {
+        Cancellation(self.task.clone())
+    }
     pub fn run(self) {
         let result = self.download();
         self.complete(result);
@@ -431,5 +442,38 @@ mod tests {
         assert!(!model.path(&m.dir).exists());
         next.begin(model).unwrap().complete(Ok(data));
         assert_eq!(Manager::open(dir.path()).installed().count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod installation_errors {
+    use super::*;
+    #[test]
+    fn bounded_failures_and_request_scoped_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = Manager::open(dir.path());
+        let optional = CATALOG.iter().find(|l| l.id == "fra").unwrap();
+        let old = m.begin(optional).unwrap();
+        let cancel = old.cancellation();
+        assert!(m.begin(optional).is_none());
+        cancel.cancel();
+        old.complete(Err(io::ErrorKind::Interrupted.into()));
+        assert_eq!(m.status(optional.id), Status::Missing);
+        for (failure, reason) in [
+            (io::ErrorKind::ConnectionAborted, "model-network"),
+            (io::ErrorKind::InvalidData, "model-invalid"),
+            (io::ErrorKind::StorageFull, "flow-store-error"),
+            (io::ErrorKind::PermissionDenied, "flow-store-error"),
+        ] {
+            let next = m.begin(optional).unwrap();
+            cancel.cancel();
+            next.complete(Err(failure.into()));
+            assert_eq!(m.status(optional.id), Status::Failed(reason));
+            assert!(!optional.path(&m.dir).exists());
+        }
+        assert_eq!(
+            Manager::open(dir.path()).status(optional.id),
+            Status::Missing
+        );
     }
 }

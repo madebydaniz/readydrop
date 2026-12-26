@@ -53,7 +53,7 @@ pub(super) fn display(m: &Language) -> String {
         _ => m.name.into(),
     }
 }
-fn matches_language(model: &Language, query: &str) -> bool {
+pub(super) fn matches_language(model: &Language, query: &str) -> bool {
     query.is_empty()
         || format!(
             "{} {} {} {}",
@@ -246,16 +246,7 @@ impl Tools {
         self.pending = None;
         let language_change =
             next.is_none_or(|o| o.ocr.languages != self.current(cx).ocr.languages);
-        self.note = cx
-            .global_mut::<Store>()
-            .update(|lib| {
-                lib.defaults.set(tool, next);
-                if tool == Extract && language_change {
-                    lib.defaults.set(Searchable, None)
-                }
-            })
-            .err()
-            .map(|_| "flow-store-error");
+        self.note = save_default(tool, next, language_change, cx).err();
         self.sync(cx);
         cx.notify();
     }
@@ -523,6 +514,22 @@ impl Render for Tools {
             .child(body)
     }
 }
+pub(super) fn save_default(
+    tool: Tool,
+    next: Option<Options>,
+    language_change: bool,
+    cx: &mut App,
+) -> std::result::Result<(), &'static str> {
+    cx.global_mut::<Store>()
+        .update(|lib| {
+            lib.defaults.set(tool, next);
+            if tool == Extract && language_change {
+                lib.defaults.set(Searchable, None)
+            }
+        })
+        .map_err(|_| "flow-store-error")
+}
+
 fn refresh_until_idle(m: Manager, id: &'static str, cx: &mut App) {
     cx.refresh_windows();
     cx.spawn(async move |cx| {
@@ -540,20 +547,32 @@ fn refresh_until_idle(m: Manager, id: &'static str, cx: &mut App) {
     .detach();
 }
 
+pub(super) fn start_install(
+    model: &'static Language,
+    cx: &mut App,
+) -> Option<ocr::models::Cancellation> {
+    let manager = cx.global::<Manager>().clone();
+    let work_guard = crate::updates::work(cx)?;
+    let task = manager.begin(model)?;
+    let cancel = task.cancellation();
+    let on_quit = task.cancellation();
+    let worker = crate::flow::spawn_job(
+        cx,
+        move || on_quit.cancel(),
+        move || {
+            let _guard = work_guard;
+            task.run();
+        },
+    );
+    cx.spawn(async move |_| worker.await).detach();
+    refresh_until_idle(manager, model.id, cx);
+    Some(cancel)
+}
+
 impl Tools {
     fn install(&mut self, model: &'static Language, cx: &mut Context<Self>) {
-        let manager = cx.global::<Manager>().clone();
-        let Some(work_guard) = crate::updates::work(cx) else {
-            return;
-        };
-        if let Some(task) = manager.begin(model) {
-            cx.background_spawn(async move {
-                let _guard = work_guard;
-                task.run()
-            })
-            .detach();
+        if start_install(model, cx).is_some() {
             self.note = None;
-            refresh_until_idle(manager, model.id, cx);
         }
     }
 
