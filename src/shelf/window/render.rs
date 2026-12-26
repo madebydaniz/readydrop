@@ -384,6 +384,9 @@ impl ShelfWindow {
             .flex_col()
             .items_center()
             .justify_center()
+            .when(self.invite && items.is_empty(), |s| {
+                s.child(tour::invitation_art(colors))
+            })
             .child(self.grip.clone())
             .when(self.settings.pinned, |s| {
                 s.child(
@@ -981,7 +984,10 @@ impl Render for ShelfWindow {
                 .w(self.requested.width - px(2.))
                 .h(self.requested.height - px(2.))
         };
-        if let Some(panel) = &self.action_panel {
+        // Start the demonstration only after the native host has taken its final size.
+        if let Some(panel) = &self.action_panel
+            && !(resizing && self.practice().is_some())
+        {
             let surface = surface
                 .id("action-shelf")
                 .when(self.practice().is_some(), |s| {

@@ -49,7 +49,7 @@ block2 = "0.6.2"
 global-hotkey = { version = "0.11", features = ["serde"] }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSAlert", "NSAppearance", "NSApplication", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSCell", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
+    "std", "block2", "NSAccessibility", "NSAlert", "NSAppearance", "NSApplication", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSCell", "NSCIImageRep", "NSColor", "NSControl", "NSDragging", "NSDraggingItem",
     "NSBox", "NSEvent", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem",
     "NSParagraphStyle", "NSScrollView",
     "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSDraggingSession", "NSPopover", "NSSavePanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSSwitch", "NSText", "NSTextField", "NSUserInterfaceLayout", "NSViewController",
@@ -58,7 +58,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 ] }
 objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIImage", "objc2-core-graphics", "objc2-core-foundation"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CADisplayLink", "CATransaction", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSError", "FoundationErrors", "NSFileManager", "NSFormatter", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSRunLoop", "NSString", "NSValue", "NSURL", "NSUserDefaults"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSError", "FoundationErrors", "NSFileManager", "NSFormatter", "NSDictionary", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSOperation", "block2", "NSRunLoop", "NSString", "NSValue", "NSURL", "NSUserDefaults"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }

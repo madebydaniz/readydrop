@@ -335,7 +335,6 @@ impl ShelfWindow {
             let panel = cx.new(|cx| build(w, cx));
             shelf.update(cx, |view, cx| {
                 let mut size = measure(panel.read(cx), cx);
-                view.resize_panel(size, w, cx);
                 let resize = cx.observe_in(&panel, w, move |view, panel, w, cx| {
                     if !view
                         .action_panel
@@ -357,7 +356,7 @@ impl ShelfWindow {
                     home,
                     _resize: resize,
                 });
-                cx.notify();
+                view.resize_panel(size, w, cx);
             })
         })
     }
@@ -470,11 +469,18 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let toggle =
-            self.requested == panel_size(!self.expanded) && size == panel_size(self.expanded);
+        use crate::platform::shelf::ResizeStyle;
+        let style = if self.practice().is_some() || home.is_some() {
+            ResizeStyle::Immediate
+        } else if self.requested == panel_size(!self.expanded) && size == panel_size(self.expanded)
+        {
+            ResizeStyle::Crossfade
+        } else {
+            ResizeStyle::Animated
+        };
         self.requested = size;
         if let Some(motion) = &mut self.motion {
-            motion.resize(size, toggle, home, cx);
+            motion.resize(size, style, home, cx);
         } else {
             let size = window.display(cx).map_or(size, |display| {
                 let limit = display.visible_bounds().size;

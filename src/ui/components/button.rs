@@ -233,11 +233,11 @@ impl Button {
         self
     }
 
-    pub(super) fn help(mut self, key: &'static str) -> Self {
+    pub(super) fn help(mut self, text: String) -> Self {
         self.element = self
             .element
-            .aria_description(tr(key))
-            .tooltip(move |_, cx| cx.new(|_| super::form::Tip(tr(key))).into());
+            .aria_description(text.clone())
+            .tooltip(move |_, cx| cx.new(|_| super::form::Tip(text.clone())).into());
         self
     }
 

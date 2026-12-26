@@ -36,6 +36,13 @@ pub(crate) mod clipboard;
 use gpui::{App, PathPromptOptions, Window};
 use std::path::PathBuf;
 
+pub(crate) fn shake_available(_cx: &App) -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::activation::shake_available(_cx);
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 pub(crate) fn choose_folder(
     _window: &Window,
     cx: &App,

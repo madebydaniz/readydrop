@@ -97,10 +97,16 @@ upd-restart-now = Restart ReadyDrop
 tour-invite = Drop files here
 tour-start = Take a quick tour
 tour-dismiss = Not now
-tour-collect = Meet your Shelf
-tour-collect-hint = Collect files from different folders in one place.
+tour-demo-shake = Shake to open a Shelf
+tour-demo-shake-hint = While dragging a file, move the pointer quickly from side to side.
+    When the Shelf appears, drop the file onto it.
+tour-demo-shake-small = Shake the pointer as you drag, then drop the file on the Shelf.
+tour-demo-drag-title = Drop a file on your Shelf
+tour-demo-drag-hint = Drag a file onto the open Shelf and let go.
     Try it with two sample notes.
-tour-collect-small = Try your Shelf with two sample notes.
+tour-demo-drag-small = Try it with two sample notes.
+tour-demo-count-label = 1 file
+tour-demo-play = Replay gesture
 tour-add = Add sample files
 tour-add-small = Add samples
 tour-skip = Skip tour

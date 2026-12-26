@@ -29,7 +29,49 @@ pub(crate) fn save(json: &str) {
     }
 }
 
+fn follow_motion_preference(cx: &mut App) {
+    use objc2_app_kit::NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification;
+    use objc2_foundation::{NSNotification, NSOperationQueue};
+
+    let workspace = NSWorkspace::sharedWorkspace();
+    cx.set_reduce_motion(workspace.accessibilityDisplayShouldReduceMotion());
+    let center = workspace.notificationCenter();
+    let app = cx.to_async();
+    let changed = RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
+        app.spawn(async move |cx| {
+            let reduced = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+            cx.update(|cx| cx.set_reduce_motion(reduced));
+        })
+        .detach();
+    });
+    // The block accesses GPUI on the main queue only and is removed on quit.
+    let token = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification),
+            None,
+            Some(&NSOperationQueue::mainQueue()),
+            &changed,
+        )
+    };
+    cx.on_app_quit(move |_| {
+        unsafe { center.removeObserver((*token).as_ref()) };
+        async {}
+    })
+    .detach();
+}
+
+struct DragMonitor;
+impl gpui::Global for DragMonitor {}
+
+pub(crate) fn shake_available(cx: &App) -> bool {
+    cx.has_global::<DragMonitor>()
+        && cx
+            .try_global::<Activation>()
+            .is_some_and(|p| p.shake && p.watches("com.apple.finder"))
+}
+
 pub(crate) fn install(cx: &mut App, activate: fn(&mut App)) {
+    follow_motion_preference(cx);
     let app = cx.to_async();
     let pending = RefCell::new(None);
     let monitor = RcBlock::new(move |_: std::ptr::NonNull<NSEvent>| {
@@ -103,6 +145,9 @@ pub(crate) fn install(cx: &mut App, activate: fn(&mut App)) {
         NSEventMask::LeftMouseDown,
         &monitor,
     );
+    if token.is_some() {
+        cx.set_global(DragMonitor);
+    }
     cx.on_app_quit(move |_| {
         if let Some(token) = &token {
             // The token came directly from addGlobalMonitor and is removed once.
@@ -266,6 +311,27 @@ pub fn show_alert(title: &'static str, detail: &str) {
 mod tests {
     use super::*;
     use gpui::size;
+
+    #[gpui::test]
+    fn tour_shake_needs_a_monitor_and_effective_preferences(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            assert!(!shake_available(cx));
+            cx.set_global(Activation::default());
+            assert!(!shake_available(cx));
+            cx.set_global(DragMonitor);
+            assert!(shake_available(cx));
+            let prefs = cx.global_mut::<Activation>();
+            prefs.hold = true;
+            prefs.shake = false;
+            assert!(!shake_available(cx));
+            let prefs = cx.global_mut::<Activation>();
+            prefs.shake = true;
+            prefs
+                .ignored
+                .insert("com.apple.finder".into(), "Finder".into());
+            assert!(!shake_available(cx));
+        });
+    }
 
     #[test]
     fn shake_requires_quick_reversals_and_respects_sensitivity() {

@@ -7,7 +7,7 @@ use crate::{
     shelf::window::ShelfAction,
     ui::components::{
         form,
-        tour::{Action, Layout},
+        tour::{Action, Demo, Labels, Layout},
     },
 };
 use files::Samples;
@@ -21,6 +21,8 @@ enum Notice {
 
 pub(crate) struct Practice {
     focus: FocusHandle,
+    labels: Labels,
+    demo: Option<gpui::Entity<Demo>>,
     shelf: Shelf,
     samples: Option<Arc<Samples>>,
     result: Option<Shelf>,
@@ -28,6 +30,8 @@ pub(crate) struct Practice {
     job: Option<Progress>,
     notice: Option<Notice>,
     _subscriptions: [gpui::Subscription; 2],
+    #[cfg(target_os = "macos")]
+    _preferences: gpui::Subscription,
 }
 
 impl Practice {
@@ -45,6 +49,8 @@ impl Practice {
         });
         Self {
             focus,
+            labels: Labels::new(),
+            demo: None,
             shelf: Shelf::default(),
             samples: None,
             result: None,
@@ -52,10 +58,14 @@ impl Practice {
             job: None,
             notice: None,
             _subscriptions: [activation, quit],
+            #[cfg(target_os = "macos")]
+            _preferences: cx
+                .observe_global::<crate::settings::activation::Activation>(|_, cx| cx.notify()),
         }
     }
 
     pub(crate) fn stop(&mut self) {
+        self.demo = None;
         self.picking = false;
         if let Some(job) = self.job.take() {
             job.cancel();
@@ -78,6 +88,9 @@ impl Practice {
         if self.busy() || self.samples.is_some() {
             return;
         }
+        if let Some(demo) = &self.demo {
+            demo.update(cx, |v, _| v.settle());
+        }
         self.notice = None;
         self.job = Some(Progress::default());
         w.focus(&self.focus, cx);
@@ -94,6 +107,7 @@ impl Practice {
                         let paths = samples.paths();
                         v.shelf.add_results(&paths, &[]);
                         v.shelf.items.sort_by_key(|item| item.path != paths[0]);
+                        v.demo = None;
                         v.samples = Some(Arc::new(samples));
                     }
                     Err(_) => v.notice = Some(Notice::Error(tr("tour-add-error"))),
@@ -241,7 +255,7 @@ impl Practice {
         }
     }
 
-    fn task(&self, layout: Layout, ready: bool) -> (&'static str, String) {
+    fn task(&self, layout: Layout<'_>, ready: bool, shake: bool) -> (&'static str, String) {
         if ready {
             if cfg!(target_os = "macos") {
                 return (
@@ -252,10 +266,17 @@ impl Practice {
             return ("tour-ready", tr("tour-review"));
         }
         if self.samples.is_none() {
-            return (
-                "tour-collect",
-                layout.copy("tour-collect-hint", "tour-collect-small"),
-            );
+            return if shake {
+                (
+                    "tour-demo-shake",
+                    layout.copy("tour-demo-shake-hint", "tour-demo-shake-small"),
+                )
+            } else {
+                (
+                    "tour-demo-drag-title",
+                    layout.copy("tour-demo-drag-hint", "tour-demo-drag-small"),
+                )
+            };
         }
         match self.shelf.selection_count() {
             0 => (
@@ -273,8 +294,10 @@ impl Render for Practice {
         let ready = self.available();
         let colors = crate::ui::Palette::window(w);
         let error = matches!(self.notice, Some(Notice::Error(_)));
-        let layout = Layout::new(w.viewport_size());
-        let (title, mut hint) = self.task(layout, ready);
+        self.labels.refresh();
+        let layout = Layout::new(w.viewport_size(), &self.labels);
+        let shake = self.samples.is_none() && crate::platform::shake_available(cx);
+        let (title, mut hint) = self.task(layout, ready, shake);
         match &self.notice {
             Some(Notice::Cancelled) => hint = tr("tour-cancel-hint"),
             Some(Notice::Error(message)) => hint = message.clone(),
@@ -329,9 +352,13 @@ impl Render for Practice {
                 };
                 (2, notes.into_any_element(), skip, button)
             } else {
+                let busy = self.busy();
+                let demo = self
+                    .demo
+                    .get_or_insert_with(|| cx.new(|cx| Demo::new(w, cx, shake, !error)));
                 (
                     1,
-                    layout.tray().into_any_element(),
+                    layout.demo(demo, shake, busy, cx).into_any_element(),
                     skip,
                     layout
                         .action(Action::Add, !self.busy())
@@ -347,15 +374,14 @@ impl Render for Practice {
             .id("tour-body")
             .overflow_y_scroll()
             .child(layout.hero(colors, art));
-        let body = if self.job.is_some() {
-            body.child(form::loading(if self.samples.is_some() {
+        if self.job.is_some() {
+            hint = tr(if self.samples.is_some() {
                 "tour-saving"
             } else {
                 "tour-adding"
-            }))
-        } else {
-            body.child(layout.message(colors, title, hint, error))
-        };
+            });
+        }
+        let body = body.child(layout.message(colors, title, hint, error));
         form::shell(&self.focus, colors.dark)
             .size_full()
             .gap(px(0.))

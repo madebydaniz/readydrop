@@ -24,11 +24,56 @@ macro_rules! art {
         static IMAGE: LazyLock<Arc<Image>> = LazyLock::new(|| {
             Arc::new(Image::from_bytes(
                 ImageFormat::Png,
-                include_bytes!(concat!("../../../assets/tour/", $name, "@2x.png")).to_vec(),
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/assets/tour/",
+                    $name,
+                    "@2x.png"
+                ))
+                .to_vec(),
             ))
         });
         IMAGE.clone()
     }};
+}
+
+fn plan() -> Arc<Image> {
+    art!("plan")
+}
+mod demo;
+mod pose;
+pub(crate) use demo::Demo;
+
+fn coast(colors: Palette) -> impl IntoElement {
+    img(if colors.dark {
+        art!("coast-night")
+    } else {
+        art!("coast-day")
+    })
+    .absolute()
+    .inset_0()
+    .size_full()
+    .rounded_t(px(crate::ui::RADIUS - 1.))
+    .object_fit(ObjectFit::Fill)
+}
+
+pub(crate) fn invitation_art(colors: Palette) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(px(82.))
+        .child(coast(colors))
+        .child(
+            div()
+                .absolute()
+                .top(px(7.))
+                .left(px(7.))
+                .size(px(32.))
+                .rounded_full()
+                .bg(rgba(if colors.dark { 0x091941aa } else { 0xffffffbf })),
+        )
 }
 
 pub(crate) fn invitation<T: 'static>(
@@ -53,15 +98,15 @@ pub(crate) fn invitation<T: 'static>(
     .on_click(cx.listener(move |v, _, w, cx| skip(v, w, cx)));
     div()
         .absolute()
-        .top(px(22.))
+        .top(px(6.))
         .w_full()
         .flex()
         .flex_col()
         .items_center()
-        .child(img(crate::settings::about::logo()).size(px(60.)))
+        .child(img(crate::settings::about::logo()).size(px(70.)))
         .child(
             div()
-                .mt(px(7.))
+                .mt(px(13.))
                 .h(px(22.))
                 .line_height(px(22.))
                 .text_size(px(if locale() == "de" { 14. } else { 15. }))
@@ -84,8 +129,41 @@ pub(crate) fn invitation<T: 'static>(
         .child(div().mt(px(7.)).child(dismissal))
 }
 
+// Parent views can also be painted during a gesture frame. Resolve Fluent
+// messages once per tour and language, including accessibility strings.
+pub(crate) struct Labels {
+    lang: &'static str,
+    messages: std::cell::RefCell<std::collections::HashMap<&'static str, String>>,
+    steps: [String; 3],
+}
+
+impl Labels {
+    pub fn new() -> Self {
+        Self {
+            lang: locale(),
+            messages: Default::default(),
+            steps: std::array::from_fn(|i| counted("tour-step", i + 1)),
+        }
+    }
+
+    pub fn refresh(&mut self) {
+        if self.lang != locale() {
+            *self = Self::new();
+        }
+    }
+
+    fn text(&self, key: &'static str) -> String {
+        self.messages
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| tr(key))
+            .clone()
+    }
+}
+
 #[derive(Clone, Copy)]
-pub(crate) struct Layout {
+pub(crate) struct Layout<'a> {
+    labels: &'a Labels,
     compact: bool,
     short: bool,
     art: f32,
@@ -104,11 +182,24 @@ pub(crate) enum Action {
     Finish,
 }
 
-impl Layout {
-    pub fn new(size: Size<Pixels>) -> Self {
-        let width = size.width.as_f32();
+impl<'a> Layout<'a> {
+    pub fn new(size: Size<Pixels>, labels: &'a Labels) -> Self {
+        Self {
+            labels,
+            compact: Self::compact(size),
+            short: size.height < px(300.),
+            art: Self::art_height(size),
+            width: size.width.as_f32(),
+        }
+    }
+
+    fn compact(size: Size<Pixels>) -> bool {
+        size.width < px(560.) || size.height < px(500.)
+    }
+
+    fn art_height(size: Size<Pixels>) -> f32 {
         let height = size.height.as_f32();
-        let compact = width < 560. || height < 500.;
+        let compact = Self::compact(size);
         let short = height < 300.;
         let art: f32 = if compact {
             if short { 120. } else { 143. }
@@ -120,12 +211,7 @@ impl Layout {
         } else {
             240.
         };
-        Self {
-            compact,
-            short,
-            art: art.min((height - reserve).max(108.)),
-            width,
-        }
+        art.min((height - reserve).max(108.))
     }
 
     fn pick(self, regular: f32, compact: f32) -> f32 {
@@ -133,28 +219,17 @@ impl Layout {
     }
 
     pub fn copy(self, full: &'static str, short: &'static str) -> String {
-        tr(if self.compact { short } else { full })
+        self.labels.text(if self.compact { short } else { full })
     }
 
     pub fn hero(self, colors: Palette, content: impl IntoElement) -> Div {
         div()
             .relative()
-            .min_h(px(self.pick(235., 107.)))
+            .flex_none()
             .w_full()
             .h(px(self.art - 1.))
             .overflow_hidden()
-            .child(
-                img(if colors.dark {
-                    art!("coast-night")
-                } else {
-                    art!("coast-day")
-                })
-                .absolute()
-                .inset_0()
-                .size_full()
-                .rounded_t(px(crate::ui::RADIUS - 1.))
-                .object_fit(ObjectFit::Fill),
-            )
+            .child(coast(colors))
             .child(
                 div()
                     .absolute()
@@ -164,18 +239,6 @@ impl Layout {
                     .items_center()
                     .child(content),
             )
-    }
-
-    pub fn tray(self) -> impl IntoElement {
-        let height = self
-            .pick(244., if self.short { 114. } else { 136. })
-            .min(self.art - 4.);
-        img(art!("collect"))
-            .object_fit(ObjectFit::Contain)
-            .w(px(height * 332. / 260.))
-            .h(px(height))
-            .max_h_full()
-            .mt(px(self.pick(5., 2.)))
     }
 
     pub fn notes(self) -> Div {
@@ -189,7 +252,7 @@ impl Layout {
         let border = if selected { 2. } else { 1. };
         let inset = self.pick(7., 4.5) - border;
         let front = if selected { 0x0456c7ff } else { 0x082051c0 };
-        let note = img(if first { art!("plan") } else { art!("notes") })
+        let note = img(if first { plan() } else { art!("notes") })
             .w(px(self.pick(123., 67.) * 112. / 144.))
             .h(px(self.pick(123., 67.)))
             .object_fit(ObjectFit::Contain);
@@ -328,11 +391,11 @@ impl Layout {
                 div()
                     .id("tour-heading")
                     .role(Role::Heading)
-                    .aria_label(tr(title))
+                    .aria_label(self.labels.text(title))
                     .font_weight(FontWeight::BOLD)
                     .text_size(px(heading))
                     .line_height(px(self.pick(36., 24.)))
-                    .child(tr(title)),
+                    .child(self.labels.text(title)),
             )
             .child(
                 div()
@@ -356,7 +419,7 @@ impl Layout {
             .justify_center()
             .id("tour-progress")
             .role(Role::ProgressIndicator)
-            .aria_label(counted("tour-step", step))
+            .aria_label(self.labels.steps[step - 1].clone())
             .aria_min_numeric_value(1.)
             .aria_max_numeric_value(3.)
             .aria_numeric_value(step as f64);
@@ -448,7 +511,7 @@ impl Layout {
         let mut button = button::titled(
             id,
             selector,
-            tr(label),
+            self.labels.text(label),
             if primary {
                 ButtonStyle::Primary
             } else {
@@ -470,8 +533,8 @@ impl Layout {
             button = button.after_content();
         }
         match action {
-            Add => button.help("tour-help"),
-            Finish => button.help("tour-life"),
+            Add => button.help(self.labels.text("tour-help")),
+            Finish => button.help(self.labels.text("tour-life")),
             _ => button,
         }
     }

@@ -134,6 +134,12 @@ pub(crate) struct Motion {
 #[derive(Clone, Copy)]
 pub(crate) struct ReturnFrame(Rect, Area);
 
+pub(crate) enum ResizeStyle {
+    Immediate,
+    Animated,
+    Crossfade,
+}
+
 impl Motion {
     pub fn return_frame(&self) -> Option<ReturnFrame> {
         let (r, area) = self.host.current()?;
@@ -180,7 +186,7 @@ impl Motion {
     pub fn resize(
         &mut self,
         size: Size<Pixels>,
-        fade_previous: bool,
+        style: ResizeStyle,
         restore: Option<ReturnFrame>,
         cx: &App,
     ) {
@@ -201,8 +207,9 @@ impl Motion {
         if matches!(self.activity.get(), Activity::Resize(t) if t.to == to) {
             return;
         }
-        let mut transition = Transition::new(area.fit(r), to, false, cx.reduce_motion());
-        transition.fade_previous = fade_previous;
+        let immediate = matches!(style, ResizeStyle::Immediate) || cx.reduce_motion();
+        let mut transition = Transition::new(area.fit(r), to, false, immediate);
+        transition.fade_previous = matches!(style, ResizeStyle::Crossfade);
         self.run(Activity::Resize(transition), cx);
     }
 

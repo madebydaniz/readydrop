@@ -97,10 +97,16 @@ upd-restart-now = راه‌اندازی دوبارهٔ ReadyDrop
 tour-invite = فایل‌ها را اینجا رها کن
 tour-start = شروع آموزش
 tour-dismiss = فعلاً نه
-tour-collect = با قفسه آشنا شو
-tour-collect-hint = فایل‌های پوشه‌های مختلف را یک‌جا جمع کن.
-    برای شروع، دو یادداشت نمونه را به قفسه اضافه کن.
-tour-collect-small = با دو یادداشت نمونه، کار با قفسه را امتحان کن.
+tour-demo-shake = قفسه را با یک تکان باز کن
+tour-demo-shake-hint = هنگام کشیدن فایل، نشانگر را سریع به چپ و راست ببر.
+    وقتی قفسه باز شد، فایل را داخلش رها کن.
+tour-demo-shake-small = فایل را حین کشیدن تکان بده و در قفسه رها کن.
+tour-demo-drag-title = فایل را به قفسه بکش
+tour-demo-drag-hint = فایل را روی قفسه بکش و رها کن.
+    برای تمرین، دو یادداشت نمونه را اضافه کن.
+tour-demo-drag-small = برای تمرین، دو یادداشت نمونه را اضافه کن.
+tour-demo-count-label = ۱ فایل
+tour-demo-play = نمایش دوباره
 tour-add = افزودن فایل‌های نمونه
 tour-add-small = افزودن نمونه‌ها
 tour-skip = رد کردن آموزش

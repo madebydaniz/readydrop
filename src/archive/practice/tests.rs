@@ -290,7 +290,10 @@ fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut Test
             owner.read_with(w, |v, cx| {
                 let view = v.practice().unwrap();
                 let p = view.read(cx);
-                assert_eq!(p.task(Layout::new(viewport), false).0, expected);
+                assert_eq!(
+                    p.task(Layout::new(viewport, &p.labels), false, false).0,
+                    expected
+                );
                 assert_eq!(
                     p.shelf.items[0].path,
                     p.samples.as_ref().unwrap().paths()[0]
@@ -308,5 +311,34 @@ fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut Test
         check(w, "tour-one");
         click(w, "tour-second");
         check(w, "tour-pick");
+    }
+}
+
+#[gpui::test]
+fn practice_replaying_is_visual_only_and_never_owns_the_next_step(cx: &mut TestAppContext) {
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for skip in [true, false] {
+        w.update(|win, cx| owner.update(cx, |v, cx| v.start_practice(win, cx)));
+        w.run_until_parked();
+        let practice = owner.read_with(w, |v, _| v.practice().unwrap());
+        let demo = practice.read_with(w, |p, _| p.demo.as_ref().unwrap().downgrade());
+        for _ in 0..3 {
+            click(w, "tour-demo-play");
+            practice.read_with(w, |p, _| {
+                assert_eq!(p.demo.as_ref().unwrap().entity_id(), demo.entity_id());
+                assert!(p.samples.is_none() && !p.busy() && p.shelf.items.is_empty());
+            });
+        }
+        let size = w.update(|win, _| win.viewport_size());
+        if !skip {
+            click(w, "tour-add");
+            assert_eq!(w.update(|win, _| win.viewport_size()), size);
+            practice.read_with(w, |p, _| assert_eq!(p.shelf.items.len(), 2));
+            assert!(w.debug_bounds("tour-demo-play").is_none());
+        }
+        w.simulate_keystrokes("escape");
+        w.run_until_parked();
+        assert!(owner.read_with(w, |v, _| v.practice().is_none()));
+        assert!(demo.upgrade().is_none());
     }
 }
