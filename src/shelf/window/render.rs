@@ -3,7 +3,7 @@ use crate::content::Kind;
 use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::{Control, icon_button as control};
 use crate::ui::components::edge_handle::{self, Direction};
-use crate::ui::components::form;
+use crate::ui::components::tour;
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
 
@@ -481,31 +481,28 @@ impl ShelfWindow {
                     .right(px(7.))
                     .top(px(7.)),
             );
-            panel
-                .child(
-                    div()
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(colors.disabled))
-                        .max_w(px(174.))
-                        .text_center()
-                        .line_height(px(19.))
-                        .child(tr("drop-files")),
-                )
-                .when(self.invite, |panel| {
-                    panel.gap_2().pt_4().child(
-                        form::stack()
-                            .items_center()
-                            .max_w(px(170.))
-                            .child(form::hint(tr("tour-invite")))
-                            .child(form::action("tour-start", true, cx, Self::start_practice))
-                            .child(form::action("transfer-skip", false, cx, |v, w, cx| {
-                                v.invite = false;
-                                w.focus(&v.focus, cx);
-                                cx.notify();
-                            })),
-                    )
-                })
+            if self.invite {
+                return panel.child(tour::invitation(
+                    colors,
+                    cx,
+                    Self::start_practice,
+                    |v, w, cx| {
+                        v.invite = false;
+                        w.focus(&v.focus, cx);
+                        cx.notify();
+                    },
+                ));
+            }
+            panel.child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(colors.disabled))
+                    .max_w(px(174.))
+                    .text_center()
+                    .line_height(px(19.))
+                    .child(tr("drop-files")),
+            )
         }
     }
 
@@ -1031,7 +1028,13 @@ impl Render for ShelfWindow {
             .flex()
             .items_center()
             .justify_center()
-            .bg(panel.fill)
+            .bg(
+                if self.invite && !self.expanded && self.shelf.items.is_empty() {
+                    rgb(colors.background)
+                } else {
+                    panel.fill
+                },
+            )
             .border_color(panel.border)
             .text_color(rgb(colors.text))
             .text_size(px(13.))

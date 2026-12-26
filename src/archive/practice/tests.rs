@@ -52,6 +52,12 @@ fn practice_picker_retry_reveal_finish_and_replay(cx: &mut TestAppContext) {
     });
     w.run_until_parked();
     assert!(!result.exists());
+    owner.read_with(w, |v, cx| {
+        let view = v.practice().unwrap();
+        let p = view.read(cx);
+        assert!(matches!(p.notice, Some(Notice::Cancelled)));
+        assert_eq!(p.shelf.selection_count(), 2);
+    });
     fs::write(&result, b"existing").unwrap();
     let save = |w: &mut gpui::VisualTestContext| {
         click(w, "arc-retry");
@@ -59,6 +65,12 @@ fn practice_picker_retry_reveal_finish_and_replay(cx: &mut TestAppContext) {
         w.run_until_parked();
     };
     save(w);
+    owner.read_with(w, |v, cx| {
+        let view = v.practice().unwrap();
+        let p = view.read(cx);
+        assert!(matches!(p.notice, Some(Notice::Error(_))));
+        assert_eq!(p.shelf.selection_count(), 2);
+    });
     assert_eq!(fs::read(&result).unwrap(), b"existing");
     fs::remove_file(&result).unwrap();
     save(w);
@@ -250,4 +262,51 @@ fn practice_never_follows_a_redirected_folder() {
     }
     fs::remove_dir(moved).unwrap();
     fs::remove_dir(dir.parent().unwrap()).unwrap();
+}
+
+#[gpui::test]
+fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut TestAppContext) {
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update(w, |v, cx| v.offer_practice(cx));
+    w.run_until_parked();
+    click(w, "tour-start");
+    click(w, "tour-add");
+    for (width, height, tw, th) in [
+        (600., 520., 143., 179.),
+        (400., 304., 117., 101.),
+        (400., 264., 117., 101.),
+    ] {
+        let viewport = size(px(width), px(height));
+        w.simulate_resize(viewport);
+        w.run_until_parked();
+        let tile = w.debug_bounds("tour-first").unwrap();
+        let other = w.debug_bounds("tour-second").unwrap();
+        assert_eq!(tile.size, size(px(tw), px(th)));
+        assert_eq!(tile.size, other.size);
+        assert!(tile.right() <= other.left() || other.right() <= tile.left());
+        let action = w.debug_bounds("arc-create-zip").unwrap();
+        assert!(tile.bottom() < action.top() && action.bottom() <= viewport.height);
+        let check = |w: &mut gpui::VisualTestContext, expected| {
+            owner.read_with(w, |v, cx| {
+                let view = v.practice().unwrap();
+                let p = view.read(cx);
+                assert_eq!(p.task(Layout::new(viewport), false).0, expected);
+                assert_eq!(
+                    p.shelf.items[0].path,
+                    p.samples.as_ref().unwrap().paths()[0]
+                );
+            });
+            assert_eq!(w.debug_bounds("arc-create-zip").unwrap(), action);
+        };
+        check(w, "tour-pick");
+        click(w, "tour-second");
+        check(w, "tour-one");
+        w.simulate_keystrokes("ctrl-a");
+        w.run_until_parked();
+        check(w, "tour-both");
+        click(w, "tour-first");
+        check(w, "tour-one");
+        click(w, "tour-second");
+        check(w, "tour-pick");
+    }
 }

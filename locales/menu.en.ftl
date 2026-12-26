@@ -94,19 +94,43 @@ upd-copy = Copy APT command
 upd-restart = Installed. Restart ReadyDrop when convenient.
 upd-restart-now = Restart ReadyDrop
 
-tour-invite = Try two sample files
-tour-start = Start tour
-tour-title = Practice Shelf
+tour-invite = Drop files here
+tour-start = Take a quick tour
+tour-dismiss = Not now
+tour-collect = Meet your Shelf
+tour-collect-hint = Collect files from different folders in one place.
+    Try it with two sample notes.
+tour-collect-small = Try your Shelf with two sample notes.
+tour-add = Add sample files
+tour-add-small = Add samples
+tour-skip = Skip tour
+tour-pick = Select both files
+tour-one = Select one more file
+tour-both = Create your first ZIP
+tour-none-hint = Click each note to select it.
+    You’ll save them together in one ZIP file.
+tour-one-hint = Select the other note to add it to your ZIP.
+tour-all-hint = Choose a folder for the two notes.
+    The ZIP will be saved without a password.
+tour-none-small = Click each note to include it in the ZIP.
+tour-one-small = Select the other note to include it in the ZIP.
+tour-all-small = Choose where to save your ZIP without a password.
+tour-create = Create ZIP…
+tour-cancel-hint = Choose a folder whenever you’re ready.
+tour-exists = That name is taken. Choose another folder.
+tour-retry = Choose folder…
+tour-ready = Your ZIP is ready
+tour-finish = Done
+tour-show = Show in Finder
+tour-ready-hint = Drag the ZIP into another app or show it in Finder.
+    It stays in your folder when you finish.
+tour-ready-small = Drag the ZIP to another app or show it in Finder.
+tour-help = Add two temporary notes to this Shelf. Your own files stay separate.
 tour-replay = Practice with samples
-tour-collect = Add two temporary notes to this Shelf. Your own files stay separate.
-tour-add = Add samples
 tour-adding = Adding samples…
 tour-add-error = Couldn’t add samples. Try again.
-tour-select = Select both files, then choose a folder for your ZIP.
-tour-plain = Practice ZIP · No password
 tour-saving = Creating ZIP…
-tour-review = Drag the ZIP or show it in its folder.
 tour-life = Your ZIP stays in the chosen folder. The temporary notes are removed when you leave.
 tour-missing = ZIP unavailable. Choose a folder to try again.
-tour-finish = Finish tour
-tour-exists = ZIP already exists. Choose another folder.
+tour-step = Step { $count } of 3
+tour-review = Drag the ZIP or show it in its folder.

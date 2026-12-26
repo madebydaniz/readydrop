@@ -43,6 +43,7 @@ pub(crate) struct InlinePanel {
     view: gpui::AnyView,
     scrolls_body: bool,
     previous: Option<FocusHandle>,
+    home: Option<crate::platform::shelf::ReturnFrame>,
     _resize: gpui::Subscription,
 }
 
@@ -304,7 +305,7 @@ impl ShelfWindow {
         measure: fn(&T, &gpui::App) -> Size<Pixels>,
         build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
     ) {
-        Self::inline_panel(window, cx, measure, build, false)
+        Self::inline_panel(window, cx, measure, build, false, None)
     }
 
     pub(crate) fn inline_scrolling_body<T: Render>(
@@ -313,7 +314,7 @@ impl ShelfWindow {
         measure: fn(&T, &gpui::App) -> Size<Pixels>,
         build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
     ) {
-        Self::inline_panel(window, cx, measure, build, true)
+        Self::inline_panel(window, cx, measure, build, true, None)
     }
 
     fn inline_panel<T: Render>(
@@ -322,6 +323,7 @@ impl ShelfWindow {
         measure: fn(&T, &gpui::App) -> Size<Pixels>,
         build: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
         scrolls_body: bool,
+        home: Option<crate::platform::shelf::ReturnFrame>,
     ) {
         let shelf = cx.weak_entity();
         window.defer(cx, move |w, cx| {
@@ -352,6 +354,7 @@ impl ShelfWindow {
                     view: panel.into(),
                     scrolls_body,
                     previous,
+                    home,
                     _resize: resize,
                 });
                 cx.notify();
@@ -402,11 +405,15 @@ impl ShelfWindow {
         }
         self.invite = false;
         self.popup = None;
-        Self::inline_scrolling_body(
+        Self::inline_panel(
             w,
             cx,
-            |_, _| panel_size(true),
+            |_, _| crate::ui::components::tour::preferred_size(),
             archive::practice::Practice::new,
+            true,
+            self.motion
+                .as_ref()
+                .and_then(|motion| motion.return_frame()),
         );
     }
 
@@ -422,9 +429,9 @@ impl ShelfWindow {
         let previous = self
             .practice()
             .and_then(|_| self.action_panel.as_ref()?.previous.clone());
-        self.action_panel = None;
+        let home = self.action_panel.take().and_then(|panel| panel.home);
         w.focus(previous.as_ref().unwrap_or(&self.focus), cx);
-        self.resize_panel(panel_size(self.expanded), w, cx);
+        self.resize_to(panel_size(self.expanded), home, w, cx);
     }
 
     pub(crate) fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -453,11 +460,21 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.resize_to(size, None, window, cx);
+    }
+
+    fn resize_to(
+        &mut self,
+        size: Size<Pixels>,
+        home: Option<crate::platform::shelf::ReturnFrame>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let toggle =
             self.requested == panel_size(!self.expanded) && size == panel_size(self.expanded);
         self.requested = size;
         if let Some(motion) = &mut self.motion {
-            motion.resize(size, toggle, cx);
+            motion.resize(size, toggle, home, cx);
         } else {
             let size = window.display(cx).map_or(size, |display| {
                 let limit = display.visible_bounds().size;

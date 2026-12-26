@@ -1,10 +1,23 @@
 mod files;
 
 use super::Progress;
-use crate::{Shelf, ShelfWindow, i18n::tr, shelf::window::ShelfAction, ui::components::form};
+use crate::{
+    Shelf, ShelfWindow,
+    i18n::tr,
+    shelf::window::ShelfAction,
+    ui::components::{
+        form,
+        tour::{Action, Layout},
+    },
+};
 use files::Samples;
-use gpui::{Context, FocusHandle, Window, div, prelude::*};
+use gpui::{Context, FocusHandle, Window, div, prelude::*, px, rgb};
 use std::sync::Arc;
+
+enum Notice {
+    Cancelled,
+    Error(String),
+}
 
 pub(crate) struct Practice {
     focus: FocusHandle,
@@ -13,7 +26,7 @@ pub(crate) struct Practice {
     result: Option<Shelf>,
     picking: bool,
     job: Option<Progress>,
-    error: Option<String>,
+    notice: Option<Notice>,
     _subscriptions: [gpui::Subscription; 2],
 }
 
@@ -37,7 +50,7 @@ impl Practice {
             result: None,
             picking: false,
             job: None,
-            error: None,
+            notice: None,
             _subscriptions: [activation, quit],
         }
     }
@@ -65,7 +78,7 @@ impl Practice {
         if self.busy() || self.samples.is_some() {
             return;
         }
-        self.error = None;
+        self.notice = None;
         self.job = Some(Progress::default());
         w.focus(&self.focus, cx);
         cx.notify();
@@ -78,10 +91,12 @@ impl Practice {
                 }
                 match result {
                     Ok(samples) => {
-                        v.shelf.add_results(&samples.paths(), &[]);
+                        let paths = samples.paths();
+                        v.shelf.add_results(&paths, &[]);
+                        v.shelf.items.sort_by_key(|item| item.path != paths[0]);
                         v.samples = Some(Arc::new(samples));
                     }
-                    Err(_) => v.error = Some(tr("tour-add-error")),
+                    Err(_) => v.notice = Some(Notice::Error(tr("tour-add-error"))),
                 }
                 cx.notify();
             });
@@ -93,7 +108,7 @@ impl Practice {
         if self.busy() || self.shelf.selection_count() != 2 || self.result.is_some() {
             return;
         }
-        self.error = None;
+        self.notice = None;
         self.picking = true;
         w.focus(&self.focus, cx);
         let response = crate::transfer::choose_folder(w, cx, "arc-destination");
@@ -106,8 +121,8 @@ impl Practice {
                 }
                 match picked {
                     Ok(Some(folder)) => v.create(folder, cx),
-                    Ok(None) => v.error = Some(tr("arc-cancelled")),
-                    Err(err) => v.error = Some(err),
+                    Ok(None) => v.notice = Some(Notice::Cancelled),
+                    Err(err) => v.notice = Some(Notice::Error(err)),
                 }
                 cx.notify();
             });
@@ -120,7 +135,7 @@ impl Practice {
             return;
         };
         let Some(work) = crate::updates::work(cx) else {
-            self.error = Some(tr("arc-failed"));
+            self.notice = Some(Notice::Error(tr("arc-failed")));
             return;
         };
         let progress = Progress::default();
@@ -146,9 +161,9 @@ impl Practice {
                     Err(err) if err == tr("arc-changed") => {
                         v.stop();
                         v.shelf = Shelf::default();
-                        v.error = Some(err);
+                        v.notice = Some(Notice::Error(err));
                     }
-                    Err(err) => v.error = Some(err),
+                    Err(err) => v.notice = Some(Notice::Error(err)),
                 }
                 cx.notify();
             });
@@ -167,7 +182,7 @@ impl Practice {
         });
         if !ok {
             self.result = None;
-            self.error = Some(tr("tour-missing"));
+            self.notice = Some(Notice::Error(tr("tour-missing")));
         }
         ok
     }
@@ -194,6 +209,7 @@ impl Practice {
             "n" if command => cx.defer(crate::open_shelf),
             "a" if command && !self.busy() && self.result.is_none() => {
                 self.shelf.set_selection(true);
+                self.notice = None;
                 cx.notify();
             }
             "v" if command => {
@@ -214,115 +230,140 @@ impl Drop for Practice {
     }
 }
 
+impl Practice {
+    fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.busy()
+            && let Some(item) = self.shelf.items.get_mut(index)
+        {
+            item.selected = !item.selected;
+            self.notice = None;
+            cx.notify();
+        }
+    }
+
+    fn task(&self, layout: Layout, ready: bool) -> (&'static str, String) {
+        if ready {
+            if cfg!(target_os = "macos") {
+                return (
+                    "tour-ready",
+                    layout.copy("tour-ready-hint", "tour-ready-small"),
+                );
+            }
+            return ("tour-ready", tr("tour-review"));
+        }
+        if self.samples.is_none() {
+            return (
+                "tour-collect",
+                layout.copy("tour-collect-hint", "tour-collect-small"),
+            );
+        }
+        match self.shelf.selection_count() {
+            0 => (
+                "tour-pick",
+                layout.copy("tour-none-hint", "tour-none-small"),
+            ),
+            1 => ("tour-one", layout.copy("tour-one-hint", "tour-one-small")),
+            _ => ("tour-both", layout.copy("tour-all-hint", "tour-all-small")),
+        }
+    }
+}
+
 impl Render for Practice {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = self.available();
         let colors = crate::ui::Palette::window(w);
-        let step = if ready {
-            3
-        } else if self.samples.is_some() {
-            2
+        let error = matches!(self.notice, Some(Notice::Error(_)));
+        let layout = Layout::new(w.viewport_size());
+        let (title, mut hint) = self.task(layout, ready);
+        match &self.notice {
+            Some(Notice::Cancelled) => hint = tr("tour-cancel-hint"),
+            Some(Notice::Error(message)) => hint = message.clone(),
+            None => {}
+        }
+        let (step, art, leading, trailing) = if let Some(result) = &self.result {
+            let item = &result.items[0];
+            let drag = layout.result(
+                item.name(),
+                crate::shelf::file_size(item.bytes.unwrap_or_default()),
+                crate::transfer::Batch::for_drag(result),
+            );
+            (
+                3,
+                drag.into_any_element(),
+                layout
+                    .action(Action::Reveal, true)
+                    .on_click(cx.listener(|v, _, w, cx| v.reveal(w, cx))),
+                layout
+                    .action(Action::Finish, true)
+                    .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx))),
+            )
         } else {
-            1
+            let skip = layout
+                .action(Action::Skip, true)
+                .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)));
+            if self.samples.is_some() {
+                let mut notes = layout.notes();
+                for (index, item) in self.shelf.items.iter().enumerate() {
+                    let tile = layout
+                        .tile(
+                            index == 0,
+                            super::display_path(item.name().as_ref()),
+                            item.selected,
+                        )
+                        .on_click(cx.listener(move |v, _, _, cx| v.toggle(index, cx)));
+                    notes = notes.child(tile);
+                }
+                let button = if let Some(job) = self.job.clone() {
+                    layout
+                        .action(Action::Cancel, true)
+                        .on_click(move |_, _, _| job.cancel())
+                } else {
+                    let action = match self.notice {
+                        None => Action::Create,
+                        Some(Notice::Cancelled) => Action::PickAgain,
+                        Some(Notice::Error(_)) => Action::Retry,
+                    };
+                    layout
+                        .action(action, !self.busy() && self.shelf.selection_count() == 2)
+                        .on_click(cx.listener(|v, _, w, cx| v.choose(w, cx)))
+                };
+                (2, notes.into_any_element(), skip, button)
+            } else {
+                (
+                    1,
+                    layout.tray().into_any_element(),
+                    skip,
+                    layout
+                        .action(Action::Add, !self.busy())
+                        .on_click(cx.listener(|v, _, w, cx| v.add(w, cx))),
+                )
+            }
         };
-        let busy = self.busy();
-        let mut body = form::stack()
+        let body = div()
+            .flex()
+            .flex_col()
             .min_h_0()
             .flex_1()
             .id("tour-body")
-            .overflow_y_scroll();
-        let mut footer = form::row().justify_end();
-        if let Some(result) = &self.result {
-            let item = &result.items[0];
-            body = body
-                .child(form::hint(tr("tour-review")))
-                .child(form::card().child(form::drag_file(
-                    item.name(),
-                    crate::icon(ShelfAction::Archive.icon_path(), 18., colors.focus),
-                    crate::shelf::file_size(item.bytes.unwrap_or_default()),
-                    crate::transfer::Batch::for_drag(result),
-                )))
-                .child(form::hint(tr("tour-life")));
-            footer = footer
-                .child(form::action("video-reveal", false, cx, Self::reveal))
-                .child(form::action("tour-finish", true, cx, Self::exit));
-        } else if let Some(job) = &self.job {
-            body = body.child(form::loading(if self.samples.is_some() {
+            .overflow_y_scroll()
+            .child(layout.hero(colors, art));
+        let body = if self.job.is_some() {
+            body.child(form::loading(if self.samples.is_some() {
                 "tour-saving"
             } else {
                 "tour-adding"
-            }));
-            if self.samples.is_some() {
-                let job = job.clone();
-                footer = footer.child(form::action("cancel", false, cx, move |_, _, _| {
-                    job.cancel()
-                }));
-            }
-        } else if self.samples.is_some() {
-            let mut list = form::card();
-            for (index, item) in self.shelf.items.iter().enumerate() {
-                let id = if index == 0 {
-                    "tour-first"
-                } else {
-                    "tour-second"
-                };
-                let row =
-                    form::check_row(id, super::display_path(item.name().as_ref()), item.selected)
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            if !v.busy()
-                                && let Some(item) = v.shelf.items.get_mut(index)
-                            {
-                                item.selected = !item.selected;
-                                cx.notify();
-                            }
-                        }));
-                list = list.child(div().debug_selector(move || id.into()).child(row));
-            }
-            body = body.child(form::hint(tr("tour-select"))).child(list);
-            footer = footer
-                .child(form::summary(tr("tour-plain")))
-                .child(form::submit(
-                    "tour-zip",
-                    if self.error.is_some() {
-                        "arc-retry"
-                    } else {
-                        "arc-create-zip"
-                    },
-                    !busy && self.shelf.selection_count() == 2,
-                    cx,
-                    Self::choose,
-                ));
-        } else {
-            let mut notes =
-                form::card().child(form::row().child(form::heading(form::ltr(files::DEMO.into()))));
-            for (name, _) in files::SAMPLES {
-                notes = notes.child(
-                    form::row()
-                        .child(crate::icon(
-                            ShelfAction::CopyText.icon_path(),
-                            16.,
-                            colors.secondary,
-                        ))
-                        .child(form::label(super::display_path(name.as_ref()))),
-                );
-            }
-            body = body.child(form::hint(tr("tour-collect"))).child(notes);
-            footer = footer.child(form::action("tour-add", true, cx, Self::add));
-        }
-        form::inline(&self.focus, form::dark(w))
-            .on_key_down(cx.listener(Self::key))
-            .child(
-                form::row()
-                    .child(form::heading(tr("tour-title")))
-                    .child(form::small(format!("{step} / 3")))
-                    .when(!ready, |el| {
-                        el.child(form::action("transfer-skip", false, cx, Self::exit))
-                    }),
-            )
-            .child(body.when_some(self.error.as_ref(), |el, err| {
-                el.child(form::validation(err.clone()))
             }))
-            .child(footer)
+        } else {
+            body.child(layout.message(colors, title, hint, error))
+        };
+        form::shell(&self.focus, colors.dark)
+            .size_full()
+            .gap(px(0.))
+            .rounded(px(crate::ui::RADIUS - 1.))
+            .bg(rgb(colors.background))
+            .on_key_down(cx.listener(Self::key))
+            .child(body)
+            .child(layout.footer(colors, step, leading, trailing))
     }
 }
 

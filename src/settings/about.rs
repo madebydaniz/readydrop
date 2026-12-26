@@ -26,11 +26,14 @@ pub fn open(cx: &mut App) {
     });
 }
 
-pub(super) fn logo() -> Arc<Image> {
-    Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        include_bytes!("../../assets/readydrop.png").to_vec(),
-    ))
+pub(crate) fn logo() -> Arc<Image> {
+    static LOGO: std::sync::LazyLock<Arc<Image>> = std::sync::LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../../assets/readydrop.png").to_vec(),
+        ))
+    });
+    LOGO.clone()
 }
 
 fn version_label(build: Option<u32>) -> String {

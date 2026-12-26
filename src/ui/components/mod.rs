@@ -13,3 +13,4 @@ pub(crate) mod selection;
 pub(crate) mod slider;
 pub(crate) mod text_preview;
 pub(crate) mod theme;
+pub(crate) mod tour;

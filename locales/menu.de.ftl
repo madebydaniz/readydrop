@@ -94,19 +94,43 @@ upd-copy = APT-Befehl kopieren
 upd-restart = Installiert. ReadyDrop bei Gelegenheit neu starten.
 upd-restart-now = ReadyDrop neu starten
 
-tour-invite = Mit zwei Dateien üben
+tour-invite = Dateien hier ablegen
 tour-start = Tour starten
-tour-title = Übungsablage
-tour-replay = Mit Beispielen üben
-tour-collect = Füge zwei temporäre Notizen hinzu. Deine Dateien bleiben getrennt.
+tour-dismiss = Später
+tour-collect = Deine Ablage
+tour-collect-hint = Sammle Dateien aus verschiedenen Ordnern an einem Ort.
+    Probiere es mit zwei Beispielnotizen aus.
+tour-collect-small = Probier die Ablage mit zwei Beispielnotizen aus.
 tour-add = Beispiele hinzufügen
+tour-add-small = Notizen hinzufügen
+tour-skip = Überspringen
+tour-pick = Wähle beide Dateien aus
+tour-one = Wähle die andere Datei aus
+tour-both = Erstelle dein erstes ZIP-Archiv
+tour-none-hint = Klicke auf beide Notizen, um sie auszuwählen.
+    So kannst du sie zusammen als ZIP-Datei speichern.
+tour-one-hint = Nimm die zweite Notiz mit ins ZIP-Archiv.
+tour-all-hint = Wähle einen Ordner für dein ZIP-Archiv.
+    Das Archiv wird ohne Passwort gespeichert.
+tour-none-small = Klicke auf beide Notizen für dein ZIP-Archiv.
+tour-one-small = Wähle auch die andere Notiz aus.
+tour-all-small = Wähle einen Ordner. Das ZIP hat kein Passwort.
+tour-create = ZIP erstellen…
+tour-cancel-hint = Wähle einen Ordner, wenn du bereit bist.
+tour-exists = Name bereits vergeben. Wähle einen anderen Ordner.
+tour-retry = Ordner wählen…
+tour-ready = Dein ZIP-Archiv ist fertig
+tour-finish = Fertig
+tour-show = Im Finder zeigen
+tour-ready-hint = Ziehe die Datei in eine App oder zeige sie im Finder an.
+    Sie bleibt nach der Tour im gewählten Ordner.
+tour-ready-small = Ziehe die Datei in eine App oder zeige sie im Finder an.
+tour-help = Füge zwei temporäre Notizen hinzu. Deine Dateien bleiben getrennt.
+tour-replay = Mit Beispielen üben
 tour-adding = Beispiele werden hinzugefügt…
 tour-add-error = Beispiele nicht verfügbar. Versuche es erneut.
-tour-select = Wähle beide Dateien und dann einen Zielordner für das ZIP-Archiv.
-tour-plain = Übungs-ZIP · Ohne Passwort
 tour-saving = ZIP-Archiv wird erstellt…
-tour-review = Ziehe die ZIP-Datei oder zeige sie im Ordner an.
 tour-life = Das ZIP bleibt im Zielordner. Die temporären Notizen werden beim Verlassen entfernt.
 tour-missing = ZIP nicht verfügbar. Wähle erneut einen Ordner.
-tour-finish = Tour beenden
-tour-exists = ZIP bereits vorhanden. Wähle einen anderen Ordner.
+tour-step = Schritt { $count } von 3
+tour-review = Ziehe die ZIP-Datei oder zeige sie im Ordner an.

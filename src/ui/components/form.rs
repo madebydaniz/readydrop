@@ -470,19 +470,15 @@ pub(crate) fn check(checked: bool) -> Div {
 
 pub(crate) fn drag_file(
     name: String,
-    icon: impl IntoElement,
+    content: impl IntoElement,
     size: String,
     batch: crate::transfer::Batch,
 ) -> Control {
     let source = crate::ui::target("drag-file")
         .debug_selector(|| "drag-file".into())
-        .aria_label(name.clone())
-        .child(
-            row()
-                .child(icon)
-                .child(heading(ltr(name)))
-                .child(small(size)),
-        );
+        .role(gpui::Role::Image)
+        .aria_label(format!("{name}, {size}"))
+        .child(content);
     Control::plain(crate::transfer::draggable(source, batch))
 }
 

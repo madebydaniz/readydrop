@@ -131,7 +131,19 @@ pub(crate) struct Motion {
     activity: Rc<Cell<Activity>>,
     task: Option<Task<()>>,
 }
+#[derive(Clone, Copy)]
+pub(crate) struct ReturnFrame(Rect, Area);
+
 impl Motion {
+    pub fn return_frame(&self) -> Option<ReturnFrame> {
+        let (r, area) = self.host.current()?;
+        let frame = match self.activity.get() {
+            Activity::Resize(t) => t.to,
+            _ => r,
+        };
+        Some(ReturnFrame(frame, area))
+    }
+
     pub fn new(window: &Window, cx: &App, size: Size<Pixels>, dock: Dock) -> Option<Self> {
         if cfg!(test) {
             return None;
@@ -165,9 +177,15 @@ impl Motion {
         Some(motion)
     }
 
-    pub fn resize(&mut self, size: Size<Pixels>, fade_previous: bool, cx: &App) {
+    pub fn resize(
+        &mut self,
+        size: Size<Pixels>,
+        fade_previous: bool,
+        restore: Option<ReturnFrame>,
+        cx: &App,
+    ) {
         let size = dimensions(size);
-        if self.requested.replace(size) == size {
+        if self.requested.replace(size) == size && restore.is_none() {
             return;
         }
         if self.dock.edge().is_some() || matches!(self.activity.get(), Activity::Drag(..)) {
@@ -176,7 +194,10 @@ impl Motion {
         let Some((r, area)) = self.host.current() else {
             return;
         };
-        let to = area.target(r, size);
+        let to = match restore {
+            Some(ReturnFrame(saved, original)) if original == area => area.fit(saved),
+            _ => area.target(r, size),
+        };
         if matches!(self.activity.get(), Activity::Resize(t) if t.to == to) {
             return;
         }

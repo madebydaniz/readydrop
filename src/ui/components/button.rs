@@ -182,6 +182,12 @@ pub(crate) enum ButtonSize {
     Dialog,
     Header,
     Wide,
+    Tour {
+        width: f32,
+        height: f32,
+        font: f32,
+        quiet: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -220,6 +226,21 @@ impl Button {
         self
     }
 
+    pub(super) fn after_content(mut self) -> Self {
+        if self.enabled {
+            self.element = self.element.tab_index(2);
+        }
+        self
+    }
+
+    pub(super) fn help(mut self, key: &'static str) -> Self {
+        self.element = self
+            .element
+            .aria_description(tr(key))
+            .tooltip(move |_, cx| cx.new(|_| super::form::Tip(tr(key))).into());
+        self
+    }
+
     pub(crate) fn radio_choice(mut self, selected: bool) -> Self {
         self.element = self
             .element
@@ -246,6 +267,46 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, _: &mut gpui::App) -> impl IntoElement {
         let colors = Palette::window(window);
+        if let ButtonSize::Tour {
+            width,
+            height,
+            font,
+            quiet,
+        } = self.size
+        {
+            let primary = self.style == ButtonStyle::Primary;
+            let el = self
+                .element
+                .w(px(width))
+                .h(px(height))
+                .px(px(4.))
+                .text_size(px(font))
+                .font_weight(if primary {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::MEDIUM
+                })
+                .whitespace_nowrap()
+                .focus_visible(|s| {
+                    s.border_2()
+                        .border_color(rgb(if primary { colors.text } else { colors.focus }))
+                        .shadow_sm()
+                });
+            return if !self.enabled {
+                el.opacity(1.)
+                    .bg(rgba(colors.control))
+                    .text_color(rgb(colors.secondary))
+            } else if primary {
+                el.bg(rgb(theme::PRIMARY))
+                    .text_color(rgb(theme::ON_PRIMARY))
+                    .hover(|s| s.bg(rgb(theme::PRIMARY_HOVER)))
+            } else {
+                el.when(!quiet, |s| s.bg(rgba(colors.control)))
+                    .text_color(rgb(if quiet { colors.secondary } else { colors.text }))
+                    .hover(|s| s.bg(rgba(colors.hover)))
+                    .active(|s| s.bg(rgba(colors.pressed)))
+            };
+        }
         let el = match self.style {
             ButtonStyle::Normal => self
                 .element
@@ -268,7 +329,7 @@ impl RenderOnce for Button {
             }
         };
         match self.size {
-            ButtonSize::Regular => el,
+            ButtonSize::Regular | ButtonSize::Tour { .. } => el,
             ButtonSize::Compact => el.px(px(7.)),
             ButtonSize::Dialog => el.flex_1().h(px(30.)),
             ButtonSize::Header => el.flex_none().h(px(29.)).px(px(14.)).text_size(px(13.)),
@@ -357,7 +418,7 @@ pub(crate) fn counted_submit<T: 'static>(
     button.on_click(cx.listener(move |v, _, w, cx| f(v, w, cx)))
 }
 
-fn titled(
+pub(super) fn titled(
     id: impl Into<gpui::ElementId>,
     key: &'static str,
     title: String,
