@@ -3,21 +3,26 @@
 // Keep each token paired with its device rectangle throughout reordering.
 const arabicToken = /^[\p{Script=Arabic}\p{M}\p{Po}\u200c\u200d]+$/u;
 
-// Only reorder numeric runs when the PDF paints distinct runs left to
-// right, with the rightmost run continuing into the visual Arabic label.
-// A single object, Latin identifier or logical stream is not evidence.
-function numericRuns(word, clusters, label) {
-  if (!label?.visual || !/^[۰-۹٠-٩]+(?:-[۰-۹٠-٩]+)+$/u.test(word)
-      || clusters.at(-1).obj !== label.firstObject) return word;
-  const runs = [];
+// Some producers continue the rightmost group into a visual Arabic label.
+// Others paint the digits in pieces, then a separate, logical RTL label.
+function numericRuns(token, label) {
+  const {word} = token.box, {clusters} = token;
+  if (!label?.rtl || !/^[۰-۹٠-٩]+(?:-[۰-۹٠-٩]+)+$/u.test(word)) return word;
+  const last = clusters.at(-1);
+  const joined = label.visual && last.obj === label.firstObject;
+  const separate = label.generated && label.index === token.index + 1
+      && label.left > token.right && label.firstObject && last.obj !== label.firstObject
+      && label.logical && label.clusters.every(c => c.y === last.y);
+  if (!joined && !separate) return word;
   for (const [i, c] of clusters.entries()) {
     const prev = clusters[i-1];
     if (!c.obj || (prev && (c.x <= prev.x || c.y !== prev.y))) return word;
-    if (!prev || c.obj !== prev.obj) runs.push(c.str);
-    else runs[runs.length-1] += c.str;
+    // A standalone separator delimits runs. A font/object change within
+    // a group does not. Keep intact identifiers in a single object as-is.
+    if (c.str === '-' && (prev.obj === c.obj || clusters[i+1].obj === c.obj)) return word;
+    if (joined && prev && prev.str !== '-' && c.str !== '-' && prev.obj !== c.obj) return word;
   }
-  if (!runs.every((s,i) => i%2 ? s === '-' : !s.includes('-'))) return word;
-  return runs.reverse().join('');
+  return word.split('-').reverse().join('-');
 }
 
 function positionedWord(m, text, span, box, index, ptr) {
@@ -58,6 +63,8 @@ function positionedWord(m, text, span, box, index, ptr) {
   const visual = rtl && arabic.test(span.str) && clusters[0].x < clusters.at(-1).x;
   const generated = span.start > 0 && m._FPDFText_GetUnicode(text, span.start-1) === 32
       && !m._FPDFText_GetTextObject(text, span.start-1);
+  const logical = generated && clusters.length > 1 && clusters.every((c, i) =>
+    arabic.test(c.str) && (!i || c.x < clusters[i-1].x));
   let word = span.str;
   if (rtl && arabicToken.test(word) && !/\p{N}/u.test(word)) {
     // A lam-alef can expand to two scalars at one glyph origin. Do not
@@ -73,7 +80,7 @@ function positionedWord(m, text, span, box, index, ptr) {
     }
     word = clusters.map(c => c.str).join('');
   }
-  return {left, right, rtl, firstObject, visual, generated, clusters, index, box: {...box, word}};
+  return {left, right, rtl, firstObject, visual, logical, generated, clusters, index, box: {...box, word}};
 }
 
 function orderLine(items) {
@@ -85,7 +92,7 @@ function orderLine(items) {
   for (let i = 0; i < items.length;) {
     const t = items[i++];
     if (!t.rtl) {
-      if (rtl) t.box.word = numericRuns(t.box.word, t.clusters, items[i-2]);
+      if (rtl) t.box.word = numericRuns(t, items[i-2]);
       const run = [t];
       while (i < items.length && !items[i].rtl) run.push(items[i++]);
       run.sort((a,b) => a.left - b.left);

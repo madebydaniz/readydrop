@@ -119,3 +119,32 @@ fn partial_native_id_requires_inspection() {
     assert_eq!(d.hits[0].boxes, d.hits[1].boxes);
     assert!(d.conflict() && !d.confirm(true));
 }
+
+fn native_rows(file: &str, target: &str, alternate: &str) {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let mut batch = inspected(file, [true; 3]);
+    let review = batch.files[0].pages[0].as_mut().unwrap();
+    assert_eq!(review.text, format!("{target}\n{target}\n{alternate}"));
+    assert_eq!(review.search(target), Ok(2));
+    assert_eq!(review.search(alternate), Ok(1));
+    let repeated = super::patterns::search(review, &regex::escape(target)).unwrap();
+    assert_eq!((repeated.matched, repeated.duplicates), (2, 2));
+    assert_eq!(review.selected(), 0);
+    assert_eq!(review.hits.len(), 3);
+    for pair in review.hits.windows(2) {
+        assert!(pair[0].boxes[0][3] < pair[1].boxes[0][1]);
+    }
+    assert!(review.needs_inspection() && !review.confirm(true));
+}
+
+#[test]
+fn native_separate_number_runs_follow_the_rtl_label() {
+    native_rows("rtl-invoice.pdf", "فاکتور ۸۷۶-۵۴۳", "فاکتور ۵۴۳-۸۷۶");
+}
+
+#[test]
+fn native_latin_prefix_keeps_id_order() {
+    native_rows("rtl-mixed-id.pdf", "سند RD-۴۱-۵۹", "سند RD-۵۹-۴۱");
+}
