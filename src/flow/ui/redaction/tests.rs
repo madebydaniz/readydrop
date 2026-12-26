@@ -919,3 +919,44 @@ fn redaction_docx_quick_review_and_delivery(cx: &mut gpui::TestAppContext) {
 }
 
 mod text;
+
+#[gpui::test]
+fn rtl_pdf_requires_the_visible_mask_preview_before_confirmation(cx: &mut gpui::TestAppContext) {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let pdf = root.path().join("Sample.pdf");
+    std::fs::copy("tests/ocr/rtl-swift.pdf", &pdf).unwrap();
+    cx.update(|cx| install(cx, root.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[pdf]);
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    panel.update(w, |p, cx| {
+        p.query = "سلام".to_owned().into();
+        cx.notify();
+    });
+    w.run_until_parked();
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |p, _| p.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    panel.read_with(w, |v, _| {
+        let doc = v.document().unwrap();
+        assert_eq!(doc.hits.len(), 1);
+        assert_eq!(doc.selected(), 0);
+    });
+    form::click(w, "red-inspect-first");
+    panel.read_with(w, |v, _| {
+        assert!(v.after && !v.document().unwrap().reviewed);
+        assert!(!v.batch.as_ref().unwrap().can_apply());
+    });
+    form::click(w, "red-confirm-page");
+    assert!(panel.read_with(w, |v, _| v.batch.as_ref().unwrap().files[0].reviewed()));
+}

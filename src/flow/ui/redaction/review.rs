@@ -196,7 +196,7 @@ impl Panel {
             return;
         };
         if update(doc) {
-            doc.reviewed = false;
+            doc.invalidate_review();
             self.note = None;
             self.mark(self.after, false, cx);
         }
@@ -412,7 +412,7 @@ impl Panel {
                 let b = doc.hits.get_mut(id)?.boxes.get_mut(part)?;
                 if *b != rect {
                     *b = rect;
-                    doc.reviewed = false;
+                    doc.invalidate_review();
                 }
                 key
             }
@@ -422,7 +422,7 @@ impl Panel {
                     cx.notify();
                     return None;
                 }
-                doc.reviewed = false;
+                doc.invalidate_review();
                 (doc.hits.len() - 1, 0)
             }
         };
@@ -619,15 +619,27 @@ impl Panel {
         view.child(tools).child(area).child(help)
     }
     pub(super) fn confirm(&mut self, cx: &mut Context<Self>) {
-        if self.mutation_pending() {
+        if self.applying || self.mutation_pending() {
             return;
         }
+        if self.document().is_some_and(Review::needs_inspection)
+            && (!self.after || self.compact_list)
+        {
+            self.compact_list = false;
+            self.show_after(true, cx);
+            cx.notify();
+            return;
+        }
+        let visible = self.after && self.image.as_ref().is_some_and(|img| !img.needs_detail());
         let m = &mut self.model;
         let batch = m.batch.as_mut().unwrap();
         let i = m.active;
         let n = m.locations[i].page;
-        if let Some(doc) = &mut batch.files[i].pages[n] {
-            doc.reviewed = true
+        if !batch.files[i].pages[n]
+            .as_mut()
+            .is_some_and(|d| d.confirm(visible))
+        {
+            return;
         }
         let files = &batch.files;
         let next = (0..files.len())
@@ -670,7 +682,9 @@ impl Panel {
         } else if f.error.is_some() {
             "red-failed"
         } else if let Some(d) = current {
-            if f.pdf && f.reviewed() && f.selected() == 0 {
+            if d.needs_inspection() && !d.reviewed {
+                "red-verify-regions"
+            } else if f.pdf && f.reviewed() && f.selected() == 0 {
                 "red-pdf-skip"
             } else if !f.pdf && d.reviewed && d.selected() == 0 {
                 "red-skipped"
@@ -815,7 +829,16 @@ impl Panel {
             })
         }
         let checking = self.mutation_pending();
-        let check = !checking && doc.is_some_and(|r| !r.reviewed);
+        let inspect =
+            doc.is_some_and(Review::needs_inspection) && (!self.after || self.compact_list);
+        let check = !checking
+            && !self.applying
+            && doc.is_some_and(|r| {
+                !r.reviewed
+                    && (inspect
+                        || !r.needs_inspection()
+                        || self.image.as_ref().is_some_and(|img| !img.needs_detail()))
+            });
         let blocked = self
             .matches
             .pending()
@@ -851,7 +874,9 @@ impl Panel {
             .child(
                 button::with_state(
                     "red-confirm",
-                    if f.pdf {
+                    if inspect {
+                        "red-inspect-first"
+                    } else if f.pdf {
                         "red-confirm-page"
                     } else {
                         "red-confirm"

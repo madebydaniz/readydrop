@@ -191,7 +191,7 @@ impl Matches {
     pub fn append(self, doc: &mut Review) -> Result<Counts> {
         let matched = self.0.len();
         let mut known: HashSet<_> = doc.hits.iter().map(|h| h.range.clone()).collect();
-        let additions: Vec<_> = self
+        let mut additions: Vec<_> = self
             .0
             .into_iter()
             .filter(|h| known.insert(h.range.clone()))
@@ -201,8 +201,13 @@ impl Matches {
             return Err("red-regex-cap");
         }
         if added != 0 {
+            if doc.needs_inspection() {
+                for hit in &mut additions {
+                    hit.selected = false;
+                }
+            }
             doc.hits.extend(additions);
-            doc.reviewed = false;
+            doc.invalidate_review();
         }
         Ok(Counts {
             matched,

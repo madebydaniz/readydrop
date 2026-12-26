@@ -9,6 +9,8 @@ mod markdown;
 mod office;
 mod output;
 pub(super) mod pattern;
+mod visual;
+use visual::VisualCheck;
 #[cfg(test)]
 mod tests;
 mod xlsx;
@@ -77,6 +79,7 @@ impl PageSpec {
 pub(super) struct Picture {
     pub page: Option<PageSpec>,
     pub size: [u32; 2],
+    check: VisualCheck,
     preview_bytes: usize,
     words: Vec<(Range<usize>, Rect)>,
 }
@@ -111,7 +114,7 @@ fn transcribe(
     text: &mut String,
 ) -> Result<Vec<(Range<usize>, Rect)>> {
     let [width, _, _, height, _, _] = place.matrix;
-    if width < 1. || height < 1. {
+    if !width.is_finite() || !height.is_finite() || width < 1. || height < 1. {
         return Err("ocr-layout");
     }
     let point = |v: f32, axis: usize, ceil: bool| {
@@ -128,6 +131,14 @@ fn transcribe(
             text.push('\n')
         }
         for (i, w) in row.into_iter().enumerate() {
+            if w.word.trim().is_empty()
+                || w.w == 0
+                || w.h == 0
+                || w.x.checked_add(w.w).is_none_or(|x| x as f32 > width)
+                || w.y.checked_add(w.h).is_none_or(|y| y as f32 > height)
+            {
+                return Err("ocr-layout");
+            }
             if i > 0 {
                 text.push(' ')
             }
@@ -230,6 +241,7 @@ impl Review {
             Some(Picture {
                 page: None,
                 size,
+                check: VisualCheck::new(&text, settings),
                 preview_bytes,
                 words,
             })
@@ -276,6 +288,7 @@ impl Review {
             }
             _ => None,
         };
+        let recognition = settings.filter(|_| frame.placement.is_none());
         let (preview_bytes, ocr) =
             image_preview(pixels, edge, prepared, p, |image| preview(image, size))?;
         let mut text = String::new();
@@ -283,6 +296,7 @@ impl Review {
             Some(place) => transcribe(place, size, &mut text)?,
             None => vec![],
         };
+        let check = VisualCheck::new(&text, recognition);
         Ok(Self {
             stamp,
             text,
@@ -291,6 +305,7 @@ impl Review {
             picture: Some(Picture {
                 page,
                 size,
+                check,
                 preview_bytes,
                 words,
             }),
@@ -316,7 +331,7 @@ impl Review {
             category,
             range,
             boxes,
-            selected: true,
+            selected: !self.needs_inspection(),
         });
         Ok(())
     }
@@ -346,13 +361,13 @@ impl Review {
         {
             if !hit.selected {
                 hit.selected = true;
-                self.reviewed = false;
+                self.invalidate_review();
             }
             return Ok(id);
         }
         let id = self.hits.len();
         self.suggest(CUSTOM, range)?;
-        self.reviewed = false;
+        self.invalidate_review();
         Ok(id)
     }
     pub fn manual(&mut self, rect: Rect) -> Result<()> {
@@ -364,7 +379,7 @@ impl Review {
         if self.hits.len() >= MAX_FINDINGS {
             return Err(LIMIT);
         }
-        self.reviewed = false;
+        self.invalidate_review();
         self.hits.push(Finding {
             category: MANUAL,
             range: 0..0,
@@ -489,7 +504,7 @@ impl Entry {
     pub fn reviewed(&self) -> bool {
         self.pages
             .iter()
-            .all(|d| d.as_ref().is_some_and(|r| r.reviewed))
+            .all(|d| d.as_ref().is_some_and(Review::confirmed))
     }
     pub fn selected(&self) -> usize {
         self.pages.iter().flatten().map(Review::selected).sum()

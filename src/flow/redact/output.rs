@@ -55,12 +55,10 @@ fn mask(pixels: &mut image::RgbaImage, doc: &Review, p: &Progress) -> Result<()>
     if pixels.dimensions() != (w, h) {
         return Err(CHANGED);
     }
-    for &[x, y, right, bottom] in doc
-        .hits
-        .iter()
-        .filter(|h| h.selected)
-        .flat_map(|h| &h.boxes)
-    {
+    if doc.hits.iter().any(|h| h.selected && h.boxes.is_empty()) {
+        return Err(INVALID);
+    }
+    for [x, y, right, bottom] in doc.selected_boxes() {
         if x >= right || y >= bottom || right > w || bottom > h {
             return Err(INVALID);
         }
