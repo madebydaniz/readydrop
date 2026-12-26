@@ -28,6 +28,7 @@ function rasterWords(p, pixels, width, height) {
     if (!i || native.words[i-1].row !== native.words[i].row) rows.push([]);
     rows.at(-1).push({...box, y: height - y - h, native: true});
   }
+  if (arabic.test(text)) logicalRows(p, native, rows);
   return {matrix: [width, 0, 0, height, 0, 0], rows};
 }
 

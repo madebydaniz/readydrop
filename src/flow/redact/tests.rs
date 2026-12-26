@@ -589,4 +589,5 @@ fn pdf_cancel_during_export_never_publishes_a_prefix() {
 
 mod docx;
 mod patterns;
+mod privacy;
 mod workbooks;

@@ -422,6 +422,8 @@ impl Document {
                     "\n",
                     include_str!("ocr/geometry.cjs"),
                     "\n",
+                    include_str!("ocr/rtl.cjs"),
+                    "\n",
                     include_str!("ocr/markdown.cjs"),
                     "\n",
                     include_str!("ocr/redact.cjs"),

@@ -2,7 +2,7 @@
 // easily exceed the coverage threshold for a correctly recognized word.
 const invalidUnicode = /[\u0000-\u0008\uFFFD\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 
-function nativeWords(page) {
+function nativeWords(page, capture = documentMode || output === 'redact-native') {
   const m = page.module, text = page.loadTextPage();
   const count = m._FPDFText_CountChars(text);
   if (count < 0 || count > 100000) throw new PageError(21);
@@ -22,7 +22,7 @@ function nativeWords(page) {
       words.push(word);
     }
     word.end++;
-    if (documentMode || output === 'redact-native') word.str = (word.str || "") + ch;
+    if (capture) word.str = (word.str || "") + ch;
     word.broken ||= broken;
   }
   return {text, words, repair: words.some(word => word.broken)};

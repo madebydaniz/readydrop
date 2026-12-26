@@ -85,7 +85,10 @@ async function run() {
     let text = '';
     if (force !== '1') {
       try { text = p.getText(); } catch { text = ''; }
-      if (!documentMode && !native.repair && usable(p, text)) return finish('native', text);
+      if (!documentMode && !native.repair && usable(p, text)) {
+        if (arabic.test(text)) text = logicalText(p, nativeWords(p, true), text);
+        return finish('native', text);
+      }
     }
     const { originalWidth: w, originalHeight: h } = p.getOriginalSize();
     const scale = Math.min(300 / 72, 6000 / Math.max(w, h), Math.sqrt(cap / (w * h)));
