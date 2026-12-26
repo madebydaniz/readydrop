@@ -1,4 +1,5 @@
 use super::*;
+use crate::archive::practice::Entry;
 use crate::content::Kind;
 use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::{Control, icon_button as control};
@@ -202,8 +203,18 @@ impl ShelfWindow {
                         .map(item),
                 );
                 if self.can_practice() {
+                    for (key, entry) in [
+                        ("tour-replay", Entry::Quick),
+                        ("tour-catalog", Entry::Catalog),
+                    ] {
+                        rows.push(
+                            row(key, INFO)
+                                .on_click(cx.listener(move |v, _, w, cx| v.open_tour(entry, w, cx)))
+                                .into_any_element(),
+                        );
+                    }
                     rows.push(
-                        row("tour-replay", INFO)
+                        row("tour-practice", INFO)
                             .on_click(cx.listener(|this, _, w, cx| this.start_practice(w, cx)))
                             .into_any_element(),
                     );
@@ -488,7 +499,7 @@ impl ShelfWindow {
                 return panel.child(tour::invitation(
                     colors,
                     cx,
-                    Self::start_practice,
+                    |v, w, cx| v.open_tour(Entry::Quick, w, cx),
                     |v, w, cx| {
                         v.invite = false;
                         w.focus(&v.focus, cx);

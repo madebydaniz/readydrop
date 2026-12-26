@@ -97,16 +97,7 @@ upd-restart-now = ReadyDrop neu starten
 tour-invite = Dateien hier ablegen
 tour-start = Tour starten
 tour-dismiss = Später
-tour-demo-shake = Schütteln öffnet die Ablage
-tour-demo-shake-hint = Bewege den Zeiger beim Ziehen schnell hin und her.
-    Lass die Datei los, sobald die Ablage erscheint.
-tour-demo-shake-small = Schüttle den Zeiger beim Ziehen und lege die Datei ab.
-tour-demo-drag-title = Ziehe eine Datei auf die Ablage
-tour-demo-drag-hint = Ziehe eine Datei auf die offene Ablage und lass sie los.
-    Probiere es mit zwei Beispielnotizen aus.
-tour-demo-drag-small = Probiere es mit zwei Beispielnotizen aus.
 tour-demo-count-label = 1 Datei
-tour-demo-play = Geste erneut zeigen
 tour-add = Beispiele hinzufügen
 tour-add-small = Notizen hinzufügen
 tour-skip = Überspringen
@@ -133,6 +124,8 @@ tour-ready-hint = Ziehe die Datei in eine App oder zeige sie im Finder an.
 tour-ready-small = Ziehe die Datei in eine App oder zeige sie im Finder an.
 tour-help = Füge zwei temporäre Notizen hinzu. Deine Dateien bleiben getrennt.
 tour-replay = Schnellstartanleitung…
+tour-catalog = Alle Funktionen…
+tour-practice = ZIP üben…
 tour-adding = Beispiele werden hinzugefügt…
 tour-add-error = Beispiele nicht verfügbar. Versuche es erneut.
 tour-saving = ZIP-Archiv wird erstellt…

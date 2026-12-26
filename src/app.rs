@@ -155,15 +155,17 @@ fn fresh_profile(dir: &Path) -> bool {
     }
 }
 
-fn open_practice(cx: &mut App, invite: bool) {
+fn open_practice(cx: &mut App, entry: Option<archive::practice::Entry>) {
     let task = build_window(cx, None, None, false, None);
     cx.spawn(async move |cx| {
         let handle = task.await?;
         handle.update(cx, |v, w, cx| {
-            if invite {
+            if let Some(entry) = entry {
+                if v.shelf.items.is_empty() {
+                    v.open_tour(entry, w, cx);
+                }
+            } else {
                 v.offer_practice(cx);
-            } else if v.shelf.items.is_empty() {
-                v.start_practice(w, cx);
             }
         })
     })
@@ -171,7 +173,7 @@ fn open_practice(cx: &mut App, invite: bool) {
 }
 
 #[cfg(target_os = "macos")]
-fn replay(cx: &mut App) {
+fn replay(entry: archive::practice::Entry, cx: &mut App) {
     // AppKit's ordered windows can omit floating Shelf panels.
     let active = cx.active_window();
     let target = cx
@@ -186,11 +188,11 @@ fn replay(cx: &mut App) {
         .min_by_key(|(priority, _)| *priority);
     if let Some((_, window)) = target {
         let _ = window.update(cx, |v, w, cx| {
-            v.start_practice(w, cx);
+            v.open_tour(entry, w, cx);
             w.activate_window();
         });
     } else {
-        open_practice(cx, false);
+        open_practice(cx, Some(entry));
     }
 }
 
@@ -238,7 +240,7 @@ pub fn run() -> io::Result<()> {
         if !startup.is_empty() {
             open_window(cx, None, Some(ExternalPaths(startup.into())), false);
         } else if !_recovered && fresh && args.is_empty() && cx.windows().is_empty() {
-            open_practice(cx, true);
+            open_practice(cx, None);
         } else if !_recovered {
             #[cfg(not(target_os = "macos"))]
             open_shelf(cx);

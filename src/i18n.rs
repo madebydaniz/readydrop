@@ -91,21 +91,27 @@ fn bundle((tag, source): Catalog) -> Bundle {
             "\n",
             include_str!("../locales/menu.en.ftl"),
             "\n",
-            include_str!("../locales/flow.en.ftl")
+            include_str!("../locales/flow.en.ftl"),
+            "\n",
+            include_str!("../locales/explore.en.ftl")
         ),
         "de" => concat!(
             include_str!("../locales/archives.de.ftl"),
             "\n",
             include_str!("../locales/menu.de.ftl"),
             "\n",
-            include_str!("../locales/flow.de.ftl")
+            include_str!("../locales/flow.de.ftl"),
+            "\n",
+            include_str!("../locales/explore.de.ftl")
         ),
         "fa" => concat!(
             include_str!("../locales/archives.fa.ftl"),
             "\n",
             include_str!("../locales/menu.fa.ftl"),
             "\n",
-            include_str!("../locales/flow.fa.ftl")
+            include_str!("../locales/flow.fa.ftl"),
+            "\n",
+            include_str!("../locales/explore.fa.ftl")
         ),
         _ => return bundle,
     };
@@ -162,6 +168,14 @@ pub(crate) fn selection_count(selected: usize, total: usize) -> String {
     args.set("count", selected);
     args.set("total", total);
     translate("bulk-count", Some(&args))
+}
+
+pub(crate) fn tour_label(key: &str, values: &[(&str, String)]) -> String {
+    let mut args = FluentArgs::new();
+    for (name, value) in values {
+        args.set(*name, value.as_str());
+    }
+    translate(key, Some(&args))
 }
 
 pub fn counted(key: &str, count: usize) -> String {
@@ -256,11 +270,15 @@ mod tests {
                 "\n",
                 include_str!("../locales/menu.en.ftl"),
                 "\n",
-                include_str!("../locales/flow.en.ftl")
+                include_str!("../locales/flow.en.ftl"),
+                "\n",
+                include_str!("../locales/explore.en.ftl")
             )) {
                 let mut args = FluentArgs::new();
                 args.set("count", 3);
                 args.set("total", 100);
+                args.set("current", 2);
+                args.set("name", "Test");
                 let value = strings.translate(key, Some(&args));
                 assert_ne!(value, key);
                 if key == "rename-example" {
@@ -280,6 +298,8 @@ mod tests {
         let mut args = FluentArgs::new();
         args.set("count", 2);
         args.set("total", 100);
+        args.set("current", 2);
+        args.set("name", "Test");
         for (locale, all, clear, filtered, count) in [
             (
                 "en",

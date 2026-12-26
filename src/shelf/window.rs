@@ -396,6 +396,19 @@ impl ShelfWindow {
     }
 
     pub(crate) fn start_practice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.open_tour(archive::practice::Entry::Zip, w, cx);
+    }
+
+    pub(crate) fn open_tour(
+        &mut self,
+        entry: archive::practice::Entry,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.practice() {
+            panel.update(cx, |v, cx| v.reopen(entry, w, cx));
+            return;
+        }
         if !self.can_practice() {
             return;
         }
@@ -404,11 +417,12 @@ impl ShelfWindow {
         }
         self.invite = false;
         self.popup = None;
+        let dock = self.motion.is_some();
         Self::inline_panel(
             w,
             cx,
             |_, _| crate::ui::components::tour::preferred_size(),
-            archive::practice::Practice::new,
+            move |w, cx| archive::practice::Practice::new(entry, dock, w, cx),
             true,
             self.motion
                 .as_ref()

@@ -1,4 +1,8 @@
+mod browse;
 mod files;
+mod navigation;
+pub(crate) use browse::Entry;
+use browse::{Browse, Nav, View};
 
 use super::Progress;
 use crate::{
@@ -21,6 +25,11 @@ enum Notice {
 
 pub(crate) struct Practice {
     focus: FocusHandle,
+    list_focus: FocusHandle,
+    more_focus: FocusHandle,
+    more_focused: bool,
+    book: Browse,
+    play: bool,
     labels: Labels,
     demo: Option<gpui::Entity<Demo>>,
     shelf: Shelf,
@@ -35,7 +44,7 @@ pub(crate) struct Practice {
 }
 
 impl Practice {
-    pub(crate) fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(entry: Entry, dock: bool, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         w.focus(&focus, cx);
         let activation = cx.observe_window_activation(w, |this, _, cx| {
@@ -47,7 +56,20 @@ impl Practice {
             this.stop();
             async {}
         });
+        #[cfg(target_os = "linux")]
+        let drag = crate::platform::x11_drag(cx);
+        #[cfg(not(target_os = "linux"))]
+        let drag = true;
         Self {
+            book: Browse::new(entry, |id| match id {
+                "dock" => dock,
+                "drag" => drag,
+                _ => true,
+            }),
+            list_focus: cx.focus_handle().tab_stop(true),
+            more_focus: cx.focus_handle().tab_stop(true),
+            more_focused: false,
+            play: true,
             focus,
             labels: Labels::new(),
             demo: None,
@@ -85,7 +107,7 @@ impl Practice {
     }
 
     fn add(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy() || self.samples.is_some() {
+        if self.book.view != View::Exercise || self.busy() || self.samples.is_some() {
             return;
         }
         if let Some(demo) = &self.demo {
@@ -216,12 +238,20 @@ impl Practice {
     fn key(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let command = key.modifiers.platform || key.modifiers.control;
+        if !command
+            && !key.modifiers.alt
+            && !key.modifiers.shift
+            && self.browse_key(&key.key, w, cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
         match key.key.as_str() {
             "tab" => form::tab(key.modifiers.shift, w, cx),
             "escape" => self.exit(w, cx),
             "w" if command => self.exit(w, cx),
             "n" if command => cx.defer(crate::open_shelf),
-            "a" if command && !self.busy() && self.result.is_none() => {
+            "a" if command && self.samples.is_some() && !self.busy() && self.result.is_none() => {
                 self.shelf.set_selection(true);
                 self.notice = None;
                 cx.notify();
@@ -255,7 +285,7 @@ impl Practice {
         }
     }
 
-    fn task(&self, layout: Layout<'_>, ready: bool, shake: bool) -> (&'static str, String) {
+    fn task(&self, layout: Layout<'_>, ready: bool) -> (&'static str, String) {
         if ready {
             if cfg!(target_os = "macos") {
                 return (
@@ -266,17 +296,10 @@ impl Practice {
             return ("tour-ready", tr("tour-review"));
         }
         if self.samples.is_none() {
-            return if shake {
-                (
-                    "tour-demo-shake",
-                    layout.copy("tour-demo-shake-hint", "tour-demo-shake-small"),
-                )
-            } else {
-                (
-                    "tour-demo-drag-title",
-                    layout.copy("tour-demo-drag-hint", "tour-demo-drag-small"),
-                )
-            };
+            return (
+                "tour-explore-ui-lesson",
+                layout.copy("tour-explore-ui-caption", "tour-explore-ui-small"),
+            );
         }
         match self.shelf.selection_count() {
             0 => (
@@ -296,8 +319,18 @@ impl Render for Practice {
         let error = matches!(self.notice, Some(Notice::Error(_)));
         self.labels.refresh();
         let layout = Layout::new(w.viewport_size(), &self.labels);
-        let shake = self.samples.is_none() && crate::platform::shake_available(cx);
-        let (title, mut hint) = self.task(layout, ready, shake);
+        let shell = form::shell(&self.focus, colors.dark)
+            .size_full()
+            .gap(px(0.))
+            .rounded(px(crate::ui::RADIUS - 1.))
+            .bg(rgb(colors.background))
+            .on_key_down(cx.listener(Self::key));
+        match self.book.view {
+            View::Guide => return shell.child(self.guide(colors, w, cx)),
+            View::Catalog(topic) => return shell.child(self.catalog(topic, layout, colors, cx)),
+            View::Exercise => {}
+        }
+        let (title, mut hint) = self.task(layout, ready);
         match &self.notice {
             Some(Notice::Cancelled) => hint = tr("tour-cancel-hint"),
             Some(Notice::Error(message)) => hint = message.clone(),
@@ -352,14 +385,17 @@ impl Render for Practice {
                 };
                 (2, notes.into_any_element(), skip, button)
             } else {
-                let busy = self.busy();
-                let demo = self
-                    .demo
-                    .get_or_insert_with(|| cx.new(|cx| Demo::new(w, cx, shake, !error)));
+                let back = if self.busy() || !self.book.can_return() {
+                    skip
+                } else {
+                    layout
+                        .action(Action::Back, true)
+                        .on_click(cx.listener(|v, _, w, cx| v.navigate(Nav::Back, w, cx)))
+                };
                 (
                     1,
-                    layout.demo(demo, shake, busy, cx).into_any_element(),
-                    skip,
+                    layout.exercise(colors).into_any_element(),
+                    back,
                     layout
                         .action(Action::Add, !self.busy())
                         .on_click(cx.listener(|v, _, w, cx| v.add(w, cx))),
@@ -382,12 +418,7 @@ impl Render for Practice {
             });
         }
         let body = body.child(layout.message(colors, title, hint, error));
-        form::shell(&self.focus, colors.dark)
-            .size_full()
-            .gap(px(0.))
-            .rounded(px(crate::ui::RADIUS - 1.))
-            .bg(rgb(colors.background))
-            .on_key_down(cx.listener(Self::key))
+        shell
             .child(body)
             .child(layout.footer(colors, step, leading, trailing))
     }

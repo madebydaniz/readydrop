@@ -114,6 +114,7 @@ fn practice_invite_keyboard_and_incoming_work(cx: &mut TestAppContext) {
     owner.update(w, |v, cx| v.offer_practice(cx));
     w.run_until_parked();
     click(w, "tour-start");
+    click(w, "tour-try");
     w.simulate_resize(size(px(400.), px(264.)));
     w.run_until_parked();
     w.simulate_keystrokes("tab tab");
@@ -270,6 +271,7 @@ fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut Test
     owner.update(w, |v, cx| v.offer_practice(cx));
     w.run_until_parked();
     click(w, "tour-start");
+    click(w, "tour-try");
     click(w, "tour-add");
     for (width, height, tw, th) in [
         (600., 520., 143., 179.),
@@ -290,10 +292,7 @@ fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut Test
             owner.read_with(w, |v, cx| {
                 let view = v.practice().unwrap();
                 let p = view.read(cx);
-                assert_eq!(
-                    p.task(Layout::new(viewport, &p.labels), false, false).0,
-                    expected
-                );
+                assert_eq!(p.task(Layout::new(viewport, &p.labels), false).0, expected);
                 assert_eq!(
                     p.shelf.items[0].path,
                     p.samples.as_ref().unwrap().paths()[0]
@@ -318,7 +317,7 @@ fn practice_tiles_follow_viewport_and_selection_in_both_directions(cx: &mut Test
 fn practice_replaying_is_visual_only_and_never_owns_the_next_step(cx: &mut TestAppContext) {
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
     for skip in [true, false] {
-        w.update(|win, cx| owner.update(cx, |v, cx| v.start_practice(win, cx)));
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Quick, win, cx)));
         w.run_until_parked();
         let practice = owner.read_with(w, |v, _| v.practice().unwrap());
         let demo = practice.read_with(w, |p, _| p.demo.as_ref().unwrap().downgrade());
@@ -331,6 +330,7 @@ fn practice_replaying_is_visual_only_and_never_owns_the_next_step(cx: &mut TestA
         }
         let size = w.update(|win, _| win.viewport_size());
         if !skip {
+            click(w, "tour-try");
             click(w, "tour-add");
             assert_eq!(w.update(|win, _| win.viewport_size()), size);
             practice.read_with(w, |p, _| assert_eq!(p.shelf.items.len(), 2));
@@ -340,5 +340,72 @@ fn practice_replaying_is_visual_only_and_never_owns_the_next_step(cx: &mut TestA
         w.run_until_parked();
         assert!(owner.read_with(w, |v, _| v.practice().is_none()));
         assert!(demo.upgrade().is_none());
+    }
+}
+
+#[gpui::test]
+fn practice_browse_reopens_without_losing_notes_or_picker(cx: &mut TestAppContext) {
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Quick, win, cx)));
+    w.run_until_parked();
+    let panel = owner.read_with(w, |v, _| v.practice().unwrap());
+    let bounds = w.update(|win, _| win.viewport_size());
+    click(w, "tour-next");
+    click(w, "tour-list");
+    w.simulate_keystrokes("down escape");
+    w.run_until_parked();
+    panel.read_with(w, |v, _| {
+        assert_eq!(v.book.current().unwrap().1.id, "rename");
+        assert!(!v.play);
+        assert!(v.samples.is_none() && !v.busy());
+    });
+    click(w, "tour-list");
+    click(w, "tour-topic-6");
+    click(w, "tour-try");
+    click(w, "tour-back");
+    panel.read_with(w, |v, _| assert_eq!(v.book.view, View::Catalog(6)));
+    click(w, "tour-full");
+    click(w, "tour-next");
+    click(w, "tour-list");
+    click(w, "tour-try");
+    assert_eq!(bounds, w.update(|win, _| win.viewport_size()));
+    click(w, "tour-add");
+    click(w, "tour-first");
+    w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Catalog, win, cx)));
+    panel.read_with(w, |v, _| assert_eq!(v.shelf.selection_count(), 1));
+    click(w, "tour-second");
+    click(w, "arc-create-zip");
+    assert!(w.did_prompt_for_paths());
+    for entry in [Entry::Catalog, Entry::Quick, Entry::Zip] {
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(entry, win, cx)));
+        panel.read_with(w, |v, _| {
+            assert_eq!(v.book.view, View::Exercise);
+            assert_eq!(v.shelf.selection_count(), 2);
+            assert!(v.picking);
+        });
+    }
+    w.simulate_path_prompt_response(|_| None);
+    w.run_until_parked();
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    owner.read_with(w, |v, _| {
+        assert!(v.practice().is_none() && v.shelf.items.is_empty())
+    });
+}
+
+#[gpui::test]
+fn practice_close_while_browsing_never_creates_samples(cx: &mut TestAppContext) {
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for entry in [Entry::Quick, Entry::Catalog] {
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(entry, win, cx)));
+        w.run_until_parked();
+        if entry == Entry::Catalog {
+            click(w, "tour-return");
+        }
+        let view = owner.read_with(w, |v, _| v.practice().unwrap());
+        w.update(|win, cx| view.update(cx, |v, cx| v.add(win, cx)));
+        view.read_with(w, |v, _| assert!(v.samples.is_none() && !v.busy()));
+        click(w, "tour-close");
+        assert!(owner.read_with(w, |v, _| v.practice().is_none()));
     }
 }

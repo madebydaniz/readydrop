@@ -1,11 +1,11 @@
 use super::{
-    Layout, control, form, locale,
-    pose::{END, Layer, pose},
-    rtl, theme, tr,
+    Layout, Scene, locale,
+    pose::{Layer, pose},
+    rtl, scene, theme, tr,
 };
 use gpui::{
-    App, Context, Div, Entity, FontWeight, Image, ImageFormat, ObjectFit, Render, Subscription,
-    Window, div, img, prelude::*, px, rgb, rgba,
+    Context, Div, FontWeight, Image, ImageFormat, ObjectFit, Render, Subscription, Window, div,
+    img, prelude::*, px, rgb, rgba,
 };
 use std::{
     sync::{Arc, LazyLock},
@@ -14,14 +14,14 @@ use std::{
 
 pub(crate) struct Demo {
     start: Option<Instant>,
-    shake: bool,
+    scene: Scene,
     lang: &'static str,
     count: String,
     _visibility: Subscription,
 }
 
 impl Demo {
-    pub fn new(w: &mut Window, cx: &mut Context<Self>, shake: bool, play: bool) -> Self {
+    pub fn new(w: &mut Window, cx: &mut Context<Self>, scene: Scene, play: bool) -> Self {
         let visibility = cx.observe_window_visibility(w, |demo, state, _, cx| {
             if !state.is_visible() {
                 demo.settle();
@@ -30,11 +30,19 @@ impl Demo {
             }
         });
         Self {
-            start: (play && !cx.reduce_motion() && w.is_visible()).then(Instant::now),
-            shake,
+            start: (play && scene.duration() > 0 && !cx.reduce_motion() && w.is_visible())
+                .then(Instant::now),
+            scene,
             lang: locale(),
             count: tr("tour-demo-count-label"),
             _visibility: visibility,
+        }
+    }
+
+    pub fn gesture(&mut self, shake: bool) {
+        if matches!(self.scene, Scene::Gesture(previous) if previous!=shake) {
+            self.scene = Scene::Gesture(shake);
+            self.settle();
         }
     }
 
@@ -48,75 +56,19 @@ impl Demo {
             && let Some(start) = self.start
         {
             let elapsed = now.saturating_duration_since(start).as_millis();
-            if elapsed < u128::from(END) {
+            if elapsed < u128::from(self.scene.duration()) {
                 return elapsed as u64;
             }
         }
         self.settle();
-        END
+        self.scene.duration()
     }
 
-    fn replay(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if w.is_visible() && !cx.reduce_motion() {
+    pub(super) fn replay(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.scene.duration() > 0 && w.is_visible() && !cx.reduce_motion() {
             self.start = Some(Instant::now());
             cx.notify();
         }
-    }
-}
-
-impl Layout<'_> {
-    pub fn demo(self, demo: &Entity<Demo>, shake: bool, busy: bool, cx: &mut App) -> Div {
-        if demo.read(cx).shake != shake {
-            demo.update(cx, |v, _| v.shake = shake);
-        }
-        let mut scene = div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .justify_center()
-            .items_center()
-            .child(demo.clone());
-        if !busy && !cx.reduce_motion() {
-            let inset = px(self.pick(15., 4.));
-            let label = self.labels.text("tour-demo-play");
-            let target = demo.downgrade();
-            let replay = control("tour-demo-play")
-                .debug_selector(|| "tour-demo-play".into())
-                .aria_label(label.clone())
-                .tooltip(move |_, cx| cx.new(|_| form::Tip(label.clone())).into())
-                .tab_index(3)
-                .cursor_pointer()
-                .size(px(36.))
-                .rounded_full()
-                .flex()
-                .justify_center()
-                .items_center()
-                .bg(rgba(0x09234ca6))
-                .hover(|s| s.bg(rgba(0x09234cda)))
-                .active(|s| s.bg(rgb(theme::PRIMARY)))
-                .focus_visible(|s| {
-                    s.border_2()
-                        .border_color(rgb(theme::ON_PRIMARY))
-                        .shadow_sm()
-                })
-                .child(crate::icon(
-                    "M4 5v6h6M4 11a8 8 0 1 1 1.8 6",
-                    19.,
-                    theme::ON_PRIMARY,
-                ))
-                .on_click(move |_, w, cx| {
-                    let _ = target.update(cx, |v, cx| v.replay(w, cx));
-                });
-            scene = scene.child(
-                div()
-                    .absolute()
-                    .top(inset)
-                    .when(rtl(), |s| s.left(inset))
-                    .when(!rtl(), |s| s.right(inset))
-                    .child(replay),
-            );
-        }
-        scene
     }
 }
 
@@ -154,7 +106,11 @@ impl Render for Demo {
         let colors = theme::Palette::window(w);
         let compact = Layout::compact(w.viewport_size());
         let scale = (Layout::art_height(w.viewport_size()) - 1.) / 280.;
-        let p = pose(ms, self.shake, reduced);
+        let shake = match self.scene {
+            Scene::Gesture(shake) => shake,
+            Scene::Layers(layers) => return scene::illustration(layers, ms, scale, colors.dark),
+        };
+        let p = pose(ms, shake, reduced);
         let picture = |source| img(source).size_full().object_fit(ObjectFit::Contain);
         let capsule = |layer: Layer, width: f32, height: f32, font: f32| {
             layer
@@ -173,11 +129,7 @@ impl Render for Demo {
             0x102444
         };
         // These are inert layers. Only the sibling Replay button receives input.
-        div()
-            .relative()
-            .flex_none()
-            .w(px(600. * scale))
-            .h(px(280. * scale))
+        scene::stage(scale)
             .child(
                 p.shelf
                     .place(scale, [-124., -124.5], [248., 256.])
@@ -246,13 +198,14 @@ impl Render for Demo {
 
 #[cfg(all(test, debug_assertions))]
 mod tests {
+    use super::super::pose::END;
     use super::*;
     use gpui::{TestAppContext, WindowVisibility};
     use std::time::Duration;
 
     #[gpui::test]
     fn tour_demo_has_a_single_finite_clock(cx: &mut TestAppContext) {
-        let (demo, w) = cx.add_window_view(|w, cx| Demo::new(w, cx, true, true));
+        let (demo, w) = cx.add_window_view(|w, cx| Demo::new(w, cx, Scene::Gesture(true), true));
         w.run_until_parked();
         demo.update(w, |d, _| {
             let start = d.start.unwrap();

@@ -40,6 +40,11 @@ macro_rules! art {
 fn plan() -> Arc<Image> {
     art!("plan")
 }
+mod browse;
+pub(crate) use browse::RouteButton;
+mod scene;
+pub(crate) mod scenes;
+pub(crate) use scene::Scene;
 mod demo;
 mod pose;
 pub(crate) use demo::Demo;
@@ -172,6 +177,7 @@ pub(crate) struct Layout<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Action {
+    Back,
     Skip,
     Add,
     Create,
@@ -193,7 +199,7 @@ impl<'a> Layout<'a> {
         }
     }
 
-    fn compact(size: Size<Pixels>) -> bool {
+    pub(crate) fn compact(size: Size<Pixels>) -> bool {
         size.width < px(560.) || size.height < px(500.)
     }
 
@@ -239,6 +245,13 @@ impl<'a> Layout<'a> {
                     .items_center()
                     .child(content),
             )
+    }
+
+    pub fn exercise(self, colors: Palette) -> Div {
+        let Scene::Layers(layers) = scenes::EXERCISE else {
+            unreachable!()
+        };
+        scene::illustration(layers, 0, (self.art - 1.) / 280., colors.dark)
     }
 
     pub fn notes(self) -> Div {
@@ -414,6 +427,7 @@ impl<'a> Layout<'a> {
     }
 
     pub fn footer(self, colors: Palette, step: usize, leading: Button, trailing: Button) -> Div {
+        let step = step.clamp(1, self.labels.steps.len());
         let inset = self.pick(24., 14.);
         let mut dots = form::line()
             .justify_center()
@@ -467,6 +481,7 @@ impl<'a> Layout<'a> {
     pub fn action(self, action: Action, enabled: bool) -> Button {
         use Action::*;
         let (id, selector, label) = match action {
+            Back => ("tour-back", "tour-back", "tour-explore-ui-back"),
             Skip => ("transfer-skip", "transfer-skip", "tour-skip"),
             Add => (
                 "tour-add",
@@ -493,7 +508,7 @@ impl<'a> Layout<'a> {
             Finish => ("tour-finish", "tour-finish", "tour-finish"),
         };
         let quiet = matches!(action, Skip);
-        let primary = !matches!(action, Skip | Reveal);
+        let primary = !matches!(action, Skip | Back | Reveal);
         let w = match (action, locale()) {
             (Add, "de") => self.pick(186., 152.),
             (Add, "fa") => self.pick(184., 124.),
