@@ -1,5 +1,8 @@
 //! Static poses in the 600 × 280 design space. Fixed angles are baked into the transparent sprites.
-use super::scene::{Scene, pic, tag};
+use super::{
+    documents,
+    scene::{Scene, drawing, pic, tag},
+};
 use gpui::{Image, ImageFormat};
 use std::sync::{Arc, LazyLock};
 
@@ -332,15 +335,17 @@ pub const OPTIMIZE: Scene = Scene::Layers(&[
 ]);
 
 pub const SEARCHABLE: Scene = Scene::Layers(&[
-    pic(|_| art!("explore/pdf-ccw9"), 261., 143., 189.716, 217.962),
-    pic(|_| art!("explore/match-cw6"), 321., 139., 212.382, 238.743),
-    pic(|_| art!("explore/magnify"), 372., 153., 126., 127.867).move_by(
-        [-37., 53.],
+    pic(|_| art!("explore/pdf-ccw9"), 196., 138., 185., 212.54),
+    pic(|_| art!("explore/scan"), 308., 141., 210., 242.98),
+    drawing(documents::search, 1660),
+    pic(|_| art!("explore/match"), 308., 141., 210., 242.98).move_by(
+        [0., 0.],
         1.,
-        140,
-        1190,
-        false,
+        1660,
+        1980,
+        true,
     ),
+    drawing(documents::query, 1660),
 ]);
 
 pub const OCR: Scene = Scene::Layers(&[
@@ -385,14 +390,8 @@ pub const MARKDOWN: Scene = Scene::Layers(&[
 ]);
 
 pub const REDACT: Scene = Scene::Layers(&[
-    pic(|_| art!("explore/match-ccw5"), 294., 140., 223.194, 251.89),
-    pic(|_| art!("explore/magnify"), 350., 149., 136., 138.015).move_by(
-        [-40., 48.],
-        1.,
-        200,
-        1220,
-        false,
-    ),
+    drawing(documents::review, 2020),
+    pic(|_| art!("pointer"), 211., 174., 40., 47.69).move_by([206., 68.], 1., 800, 1480, true),
 ]);
 
 pub const MANUAL: Scene = Scene::Layers(&[

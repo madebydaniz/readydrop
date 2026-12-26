@@ -42,6 +42,7 @@ fn plan() -> Arc<Image> {
 }
 mod browse;
 pub(crate) use browse::RouteButton;
+mod documents;
 mod scene;
 pub(crate) mod scenes;
 pub(crate) use scene::Scene;

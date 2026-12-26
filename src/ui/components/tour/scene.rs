@@ -21,6 +21,7 @@ impl Scene {
 enum Content {
     Picture(fn(bool) -> Arc<Image>),
     Tag(&'static str),
+    Drawing(fn(f32, u64) -> Div),
 }
 
 #[derive(Clone, Copy)]
@@ -48,6 +49,21 @@ pub(super) const fn pic(
 
 pub(super) const fn tag(text: &'static str, x: f32, y: f32, width: f32) -> Actor {
     Actor::new(Content::Tag(text), x, y, width, 30.)
+}
+
+pub(super) const fn drawing(draw: fn(f32, u64) -> Div, end: u64) -> Actor {
+    Actor {
+        end,
+        ..Actor::new(Content::Drawing(draw), 300., 140., 600., 280.)
+    }
+}
+
+pub(super) fn progress(ms: u64, start: u64, end: u64) -> f32 {
+    if ms >= end {
+        return 1.;
+    }
+    let t = ms.saturating_sub(start) as f32 / (end - start) as f32;
+    t * t * (3. - 2. * t)
 }
 
 impl Actor {
@@ -96,16 +112,8 @@ impl Actor {
         }
     }
 
-    fn progress(&self, ms: u64) -> f32 {
-        if ms >= self.end {
-            return 1.;
-        }
-        let t = ms.saturating_sub(self.start) as f32 / (self.end - self.start) as f32;
-        t * t * (3. - 2. * t)
-    }
-
     fn draw(&self, ms: u64, scale: f32, dark: bool) -> Div {
-        let u = self.progress(ms);
+        let u = progress(ms, self.start, self.end);
         let k = scale * (1. + (self.zoom - 1.) * (1. - u));
         let [w, h] = self.size.map(|v| v * k);
         let center = |i: usize| (self.center[i] + self.delta[i] * (1. - u)) * scale;
@@ -117,6 +125,7 @@ impl Actor {
             .h(px(h))
             .opacity(if self.fade { u } else { 1. });
         match self.content {
+            Content::Drawing(draw) => base.child(draw(scale, ms)),
             Content::Picture(source) => base.when(self.wipe, |el| el.overflow_hidden()).child(
                 img(source(dark))
                     .absolute()
