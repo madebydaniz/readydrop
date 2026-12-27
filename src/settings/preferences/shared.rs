@@ -51,6 +51,7 @@ impl Preferences {
     }
 
     pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
+        use crate::ui::components::preferences::{ClipboardContext, clipboard_access};
         let setup = pill("initial-setup", "setup-open").on_click(|_, _, cx| {
             cx.defer(|cx| crate::app::replay(crate::onboarding::Entry::Setup, cx));
         });
@@ -62,9 +63,9 @@ impl Preferences {
                 .child(setting(ui::SLIDERS, "app-data", None, manage))
                 .child(divider())
                 .child(setting(ui::SLIDERS, "setup-ocr", None, setup))
-                .when_some(crate::platform::clipboard::access(), |rows, access| {
+                .when_some(crate::platform::clipboard::access(cx), |rows, access| {
                     rows.child(divider())
-                        .child(crate::ui::components::preferences::clipboard_access(access))
+                        .child(clipboard_access(access, ClipboardContext::General))
                 }),
         )
     }

@@ -167,6 +167,7 @@ impl Layout<'_> {
         access: Option<crate::platform::clipboard::Access>,
         footer: Div,
     ) -> Div {
+        use crate::ui::components::preferences::{ClipboardContext, clipboard_access, group};
         let body = div()
             .flex()
             .flex_col()
@@ -200,11 +201,11 @@ impl Layout<'_> {
             })
             .when_some(access, |s, access| {
                 s.child(
-                    super::super::preferences::group(colors.dark)
+                    group(colors.dark)
                         .mt(px(self.pick(16., 4.)))
                         .mb_0()
                         .flex_none()
-                        .child(super::super::preferences::clipboard_access(access)),
+                        .child(clipboard_access(access, ClipboardContext::Setup)),
                 )
             });
         div()

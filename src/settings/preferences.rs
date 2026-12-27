@@ -319,6 +319,9 @@ impl Preferences {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() && this.page == Page::General {
                 this.login = macos::login::enabled();
+                if this.sheet.is_none() && window.focused(cx).is_none() {
+                    window.focus(&this.focus, cx);
+                }
                 cx.notify();
             }
         });

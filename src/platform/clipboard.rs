@@ -4,32 +4,47 @@ use std::io;
 
 pub(crate) type Import = Task<io::Result<Option<ExternalPaths>>>;
 
-pub(crate) struct Access {
-    pub status: &'static str,
-    pub settings_url: &'static str,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) enum Access {
+    Default,
+    Ask,
+    AlwaysAllow,
+    AlwaysDeny,
 }
 
+#[cfg(test)]
+pub(crate) struct TestAccess(pub Option<Access>);
+#[cfg(test)]
+impl gpui::Global for TestAccess {}
+
 // Reading the policy must never request the clipboard contents.
-pub(crate) fn access() -> Option<Access> {
+pub(crate) fn access(_cx: &App) -> Option<Access> {
+    #[cfg(test)]
+    if let Some(policy) = _cx.try_global::<TestAccess>() {
+        return policy.0;
+    }
     #[cfg(target_os = "macos")]
     if objc2::available!(macos = 15.4) {
         use objc2_app_kit::{NSPasteboard, NSPasteboardAccessBehavior as Behavior};
         // AppKit can return nil outside an interactive login session.
         let board: Option<objc2::rc::Retained<NSPasteboard>> =
             unsafe { objc2::msg_send![objc2::class!(NSPasteboard), generalPasteboard] };
-        let status = match board?.accessBehavior() {
-            Behavior::Default => "setup-access-new",
-            Behavior::Ask => "setup-access-ask",
-            Behavior::AlwaysAllow => "setup-access-yes",
-            Behavior::AlwaysDeny => "setup-access-no",
-            _ => return None,
+        return match board?.accessBehavior() {
+            Behavior::Default => Some(Access::Default),
+            Behavior::Ask => Some(Access::Ask),
+            Behavior::AlwaysAllow => Some(Access::AlwaysAllow),
+            Behavior::AlwaysDeny => Some(Access::AlwaysDeny),
+            _ => None,
         };
-        return Some(Access {
-            status,
-            settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard",
-        });
     }
     None
+}
+
+pub(crate) fn manage(expected: Access, cx: &mut App) {
+    if matches!(expected, Access::Ask | Access::AlwaysDeny) && access(cx) == Some(expected) {
+        cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard");
+    }
 }
 
 fn portable(item: ClipboardItem) -> Offer {

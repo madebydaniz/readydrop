@@ -246,7 +246,7 @@ fn first_run_skip_every_lesson_or_finish_without_samples(cx: &mut TestAppContext
         });
         click(w, advance);
         click(w, "setup-later");
-        let available = clipboard::access().is_some();
+        let available = w.update(|_, cx| Progress::needs_permissions(cx));
         if available {
             click(w, "setup-back");
             assert!(w.debug_bounds("setup-languages").is_some());
@@ -497,5 +497,88 @@ fn final_save_failure_back_resume_and_repeat_done(cx: &mut TestAppContext) {
     click(win, "setup-done");
     panel.update_in(win, |p, w, cx| p.done(w, cx));
     assert!(restored.read_with(win, |v, _| v.onboarding().is_none()));
+    assert_eq!(FirstRun::resume(dir), Some(FirstRun::Completed));
+}
+
+#[gpui::test]
+fn clipboard_permission_is_live_on_exit_back_and_resume(cx: &mut TestAppContext) {
+    use clipboard::{Access::*, TestAccess};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| {
+        crate::settings::profile::install(dir, "en", cx);
+        cx.set_global(TestAccess(Some(AlwaysAllow)));
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    for action in [
+        "setup-next",
+        "setup-next",
+        "setup-skip",
+        "setup-fra",
+        "setup-later",
+    ] {
+        click(w, action);
+    }
+    let complete = || {
+        let Some(FirstRun::InProgress(saved)) = FirstRun::resume(dir) else {
+            panic!("missing progress")
+        };
+        assert_eq!(saved.step(), Route::Completion);
+        assert!(!saved.path.contains(&Route::Permissions));
+        assert!(saved.selected.unwrap().contains("fra"));
+    };
+    complete();
+    assert!(w.debug_bounds("setup-done").is_some());
+    click(w, "setup-back");
+    assert!(w.debug_bounds("setup-download").is_some());
+
+    // A grant can change while away, including while the application is closed.
+    for continue_first in [false, true] {
+        w.update(|_, cx| cx.set_global(TestAccess(Some(AlwaysDeny))));
+        click(w, "setup-later");
+        assert!(w.debug_bounds("setup-system").is_some());
+        if continue_first {
+            click(w, "setup-next");
+        }
+        assert!(
+            matches!(FirstRun::resume(dir),Some(FirstRun::InProgress(p)) if p.path.contains(&Route::Permissions))
+        );
+        owner.update_in(w, |v, w, cx| {
+            v.interrupt_onboarding(w, cx);
+            cx.set_global(TestAccess(Some(AlwaysAllow)));
+            v.open_tour(Entry::Resume, w, cx);
+        });
+        w.run_until_parked();
+        complete();
+        assert!(w.debug_bounds("setup-done").is_some());
+        click(w, "setup-back");
+        assert!(w.debug_bounds("setup-download").is_some());
+    }
+
+    for policy in [Some(Ask), Some(Default), Some(AlwaysDeny)] {
+        w.update(|_, cx| cx.set_global(TestAccess(policy)));
+        click(w, "setup-later");
+        assert!(w.debug_bounds("setup-next").is_some());
+        assert_eq!(
+            w.debug_bounds("setup-system").is_some(),
+            policy == Some(AlwaysDeny)
+        );
+        click(w, "setup-next");
+        w.update(|_, cx| cx.set_global(TestAccess(Some(AlwaysAllow))));
+        click(w, "setup-back");
+        assert!(w.debug_bounds("setup-download").is_some());
+    }
+
+    w.update(|_, cx| cx.set_global(TestAccess(None)));
+    click(w, "setup-later");
+    complete();
+    click(w, "setup-done");
+    w.update(|win, cx| {
+        assert_eq!(cx.windows().len(), 1);
+        assert!(owner.read(cx).onboarding().is_none());
+        assert!(owner.read(cx).focus.is_focused(win));
+    });
     assert_eq!(FirstRun::resume(dir), Some(FirstRun::Completed));
 }

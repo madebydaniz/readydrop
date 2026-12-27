@@ -72,16 +72,7 @@ impl Progress {
         {
             match marker {
                 FirstRun::Languages => path.extend([Theme, Welcome, Languages]),
-                FirstRun::InProgress(mut saved) => {
-                    if saved.path.contains(&Permissions) && clipboard::access().is_none() {
-                        let was_here = saved.step() == Permissions;
-                        saved.path.retain(|step| *step != Permissions);
-                        if was_here {
-                            saved.path.push(Completion);
-                        }
-                    }
-                    return saved;
-                }
+                FirstRun::InProgress(saved) => return saved,
                 _ => {}
             }
         }
@@ -92,6 +83,23 @@ impl Progress {
             topic: None,
             selected: None,
         }
+    }
+
+    fn needs_permissions(cx: &gpui::App) -> bool {
+        matches!(
+            clipboard::access(cx),
+            Some(
+                clipboard::Access::Default | clipboard::Access::Ask | clipboard::Access::AlwaysDeny
+            )
+        )
+    }
+
+    fn prune_permissions(&mut self, cx: &gpui::App) -> bool {
+        if !self.path.contains(&Route::Permissions) || Self::needs_permissions(cx) {
+            return false;
+        }
+        self.path.retain(|step| *step != Route::Permissions);
+        true
     }
 
     fn step(&self) -> Route {
@@ -153,6 +161,7 @@ impl Onboarding {
             demo: None,
             _activation: cx.observe_window_activation(w, |v, w, cx| {
                 if w.is_window_active() && v.progress.step() == Route::Permissions {
+                    w.focus(&v.focus, cx);
                     cx.notify();
                 }
             }),
@@ -160,7 +169,7 @@ impl Onboarding {
             _preferences: cx
                 .observe_global::<crate::settings::activation::Activation>(|_, cx| cx.notify()),
         };
-        panel.enter(w, cx);
+        panel.restore_step(w, cx);
         panel
     }
 
@@ -172,6 +181,17 @@ impl Onboarding {
             }
             self.write_failed = failed;
         }
+    }
+
+    fn restore_step(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let pending = self.progress.step() == Route::Permissions;
+        if self.progress.prune_permissions(cx) {
+            if pending {
+                self.progress.path.push(Route::Completion);
+            }
+            self.remember(w, cx);
+        }
+        self.enter(w, cx);
     }
 
     fn enter(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -201,12 +221,12 @@ impl Onboarding {
         cx.notify();
     }
 
-    fn next(&mut self, mut step: Route, w: &mut Window, cx: &mut Context<Self>) {
+    fn next(&mut self, step: Route, w: &mut Window, cx: &mut Context<Self>) {
         if self.closed || !self.initial || !self.progress.step().allows(step) {
             return;
         }
-        if step == Route::Permissions && clipboard::access().is_none() {
-            step = Route::Completion;
+        if step == Route::Completion {
+            self.progress.prune_permissions(cx);
         }
         self.progress.path.push(step);
         self.remember(w, cx);
@@ -216,9 +236,7 @@ impl Onboarding {
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.closed && self.progress.path.len() > 1 {
             self.progress.path.pop();
-            if self.progress.step() == Route::Permissions && clipboard::access().is_none() {
-                self.progress.path.pop();
-            }
+            self.progress.prune_permissions(cx);
             self.remember(w, cx);
             self.enter(w, cx);
         }
@@ -261,8 +279,10 @@ impl Onboarding {
             self.exit(w, cx);
         } else if back {
             self.back(w, cx);
-        } else {
+        } else if Progress::needs_permissions(cx) {
             self.next(Route::Permissions, w, cx);
+        } else {
+            self.next(Route::Completion, w, cx);
         }
     }
 
@@ -298,7 +318,7 @@ impl Onboarding {
                 self.book.restore(&self.progress);
             }
         }
-        self.enter(w, cx);
+        self.restore_step(w, cx);
     }
 
     fn done(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -411,11 +431,9 @@ impl Render for Onboarding {
             },
             Route::Permissions | Route::Completion => {
                 let permissions = self.progress.step() == Route::Permissions;
-                let access = permissions.then(clipboard::access).flatten();
+                let access = permissions.then(|| clipboard::access(cx)).flatten();
                 let success = if permissions {
-                    access
-                        .as_ref()
-                        .is_some_and(|a| a.status == "setup-access-yes")
+                    access == Some(clipboard::Access::AlwaysAllow)
                 } else {
                     !self.write_failed
                 };
