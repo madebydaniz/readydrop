@@ -67,8 +67,9 @@ pub(super) fn matches_language(model: &Language, query: &str) -> bool {
 }
 
 pub(super) fn installed(i: usize, cx: &App) -> bool {
-    cx.try_global::<Manager>()
-        .map_or(i < 3, |m| m.status(CATALOG[i].id) == Status::Installed)
+    cx.try_global::<Manager>().map_or(i < 3, |m| {
+        m.display_status(CATALOG[i].id) == Status::Installed
+    })
 }
 
 pub(super) fn language_controls<T: 'static>(
@@ -612,6 +613,7 @@ impl Tools {
 
     fn languages_page(&self, cx: &Context<Self>) -> Div {
         let manager = cx.global::<Manager>();
+        let readiness = manager.readiness(cx);
         let o = self.current(cx);
         let selected = o.ocr.languages;
         let mut available = section();
@@ -627,7 +629,7 @@ impl Tools {
             }
             let name = display(model);
             let id = model.id;
-            let state = manager.status(id);
+            let state = manager.display_status(id);
             let on = selected.contains(id);
             if state == Status::Installed || on {
                 let title = if state == Status::Installed {
@@ -675,7 +677,7 @@ impl Tools {
                 _ => row()
                     .gap(px(8.))
                     .child(small(file_size(model.download)))
-                    .when(manager.engine() && !manager.error, |r| {
+                    .when(readiness == Some(true) && !manager.error, |r| {
                         r.child(
                             secondary(
                                 ("install-model", i),
@@ -697,10 +699,10 @@ impl Tools {
                 available = available.child(form::validation(tr(key)))
             }
         }
-        let engine = if manager.engine() {
-            "pref-ready"
-        } else {
-            "ocr-runtime"
+        let engine = match readiness {
+            Some(true) => "pref-ready",
+            Some(false) => "ocr-runtime",
+            None => "flow-scan",
         };
         form::stack()
             .child(

@@ -49,7 +49,7 @@ fn current(cx: &App) -> Options {
 fn verified(selected: Languages, m: &Manager) -> Languages {
     let mut result = selected;
     for id in selected.ids() {
-        if m.status(id) != Status::Installed {
+        if m.display_status(id) != Status::Installed {
             result.toggle(id);
         }
     }
@@ -85,7 +85,7 @@ impl LanguagesForm {
         order.sort_by_key(|m| {
             (
                 !selected.contains(m.id),
-                manager.status(m.id) != Status::Installed,
+                manager.display_status(m.id) != Status::Installed,
             )
         });
         Self::new(
@@ -159,7 +159,7 @@ impl LanguagesForm {
         self.order
             .iter()
             .copied()
-            .filter(|l| self.selected.contains(l.id) && m.status(l.id) != Status::Installed)
+            .filter(|l| self.selected.contains(l.id) && m.display_status(l.id) != Status::Installed)
             .collect()
     }
 
@@ -168,7 +168,15 @@ impl LanguagesForm {
             return;
         }
         let m = cx.global::<Manager>();
-        if self.pending.is_some() || self.selected.empty() || !m.engine() || m.error {
+        if self.pending.is_some() || self.selected.empty() || m.error {
+            return;
+        }
+        if self.note.is_some() {
+            m.invalidate();
+        }
+        if !m.engine() {
+            m.invalidate();
+            cx.notify();
             return;
         }
         let models = self.missing(m);
@@ -357,7 +365,8 @@ impl Render for LanguagesForm {
         let missing = self.missing(manager);
         let installed = verified(self.selected, manager);
         let total = missing.iter().map(|m| m.download).sum::<u64>();
-        let error = if !manager.engine() {
+        let ready = manager.readiness(cx);
+        let error = if ready == Some(false) {
             Some("ocr-runtime")
         } else if manager.error {
             Some("flow-store-error")
@@ -395,7 +404,7 @@ impl Render for LanguagesForm {
         };
         if let Some(queue) = &self.pending {
             let item = queue.models[queue.index];
-            let bytes = match manager.status(item.id) {
+            let bytes = match manager.display_status(item.id) {
                 Status::Downloading(n) => n,
                 _ => 0,
             };
@@ -428,7 +437,7 @@ impl Render for LanguagesForm {
                 .enumerate()
                 .map(|(index, model)| {
                     let id = model.id;
-                    let status = match manager.status(id) {
+                    let status = match manager.display_status(id) {
                         Status::Installed => tr("setup-installed"),
                         Status::Pending => tr("model-pending"),
                         Status::Failed(_) => {
@@ -490,7 +499,7 @@ impl Render for LanguagesForm {
                     },
                     true,
                     self.pending.is_none()
-                        && manager.engine()
+                        && ready == Some(true)
                         && !manager.error
                         && !self.selected.empty(),
                 )

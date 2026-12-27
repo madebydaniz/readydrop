@@ -49,13 +49,13 @@ pub(crate) fn matches_hash(bytes: &[u8], hex: &str) -> bool {
 }
 
 pub(crate) fn matches_digest(path: &Path, digest: &str, executable: bool) -> bool {
-    // Successful reads only. A replacement or metadata change must be checked again.
-    static GOOD: Mutex<Vec<Stamp>> = Mutex::new(Vec::new());
+    // Only a complete, stable read can cache a match or mismatch. I/O errors retry.
+    static CHECKS: Mutex<Vec<(Stamp, bool)>> = Mutex::new(Vec::new());
     let Some(key) = stamp(path, digest, executable) else {
         return false;
     };
-    if GOOD.lock().unwrap().contains(&key) {
-        return true;
+    if let Some((_, valid)) = CHECKS.lock().unwrap().iter().find(|(s, _)| *s == key) {
+        return *valid;
     }
     let Ok(mut file) = fs::File::open(path) else {
         return false;
@@ -69,18 +69,17 @@ pub(crate) fn matches_digest(path: &Path, digest: &str, executable: bool) -> boo
             Err(_) => return false,
         }
     }
-    if !matches_hash(&sha.finalize(), digest)
-        || stamp(path, digest, executable).as_ref() != Some(&key)
-    {
+    let valid = matches_hash(&sha.finalize(), digest);
+    if stamp(path, digest, executable).as_ref() != Some(&key) {
         return false;
     }
-    let mut cache = GOOD.lock().unwrap();
-    cache.retain(|entry| entry.path != path);
+    let mut cache = CHECKS.lock().unwrap();
+    cache.retain(|(entry, _)| entry.path != path);
     if cache.len() >= 32 {
         cache.remove(0);
     }
-    cache.push(key);
-    true
+    cache.push((key, valid));
+    valid
 }
 
 pub(crate) fn checked(dir: &Path, files: &[(&str, bool)]) -> bool {

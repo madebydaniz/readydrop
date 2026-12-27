@@ -39,14 +39,17 @@ impl Model {
         data.len() as u64 == self.bytes
             && crate::platform::resources::matches_hash(&Sha256::digest(data), self.sha)
     }
-    fn write(&self, dir: &Path, data: &[u8]) -> io::Result<()> {
+    fn stage(&self, dir: &Path, data: &[u8]) -> io::Result<NamedTempFile> {
         if !self.matches(data) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut tmp = NamedTempFile::new_in(dir)?;
         tmp.write_all(data)?;
         tmp.as_file().sync_all()?;
-        tmp.persist(self.path(dir))?;
+        Ok(tmp)
+    }
+    fn write(&self, dir: &Path, data: &[u8]) -> io::Result<()> {
+        self.stage(dir, data)?.persist(self.path(dir))?;
         Ok(())
     }
 }
@@ -66,6 +69,11 @@ struct Transfer {
 type Id = &'static str;
 #[derive(Default)]
 struct State {
+    checked: Option<Instant>,
+    checking: bool,
+    revision: u64,
+    ready: Option<bool>,
+    damaged: BTreeSet<Id>,
     installed: BTreeSet<Id>,
     disabled: BTreeSet<String>,
     users: HashMap<Id, usize>,
@@ -94,6 +102,64 @@ impl Manager {
     pub fn engine(&self) -> bool {
         runtime().is_ok()
     }
+    // Display snapshots never authorize a lease or starting a helper.
+    pub fn readiness(&self, cx: &gpui::App) -> Option<bool> {
+        let (ready, check) = self.request_check();
+        if check {
+            let manager = self.clone();
+            let task = cx
+                .background_executor()
+                .spawn(async move { manager.refresh() });
+            cx.spawn(async move |cx| {
+                let retry = task.await;
+                cx.update(|cx| cx.refresh_windows());
+                if retry {
+                    // Only a visible consumer schedules another check on redraw.
+                    cx.background_executor().timer(Duration::from_secs(3)).await;
+                    cx.update(|cx| cx.refresh_windows());
+                }
+            })
+            .detach();
+        }
+        ready
+    }
+
+    fn request_check(&self) -> (Option<bool>, bool) {
+        let mut s = self.state.lock().unwrap();
+        let start = !s.checking
+            && s.checked
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(2));
+        s.checking |= start;
+        (s.ready, start)
+    }
+
+    fn refresh(&self) -> bool {
+        let (revision, installed) = {
+            let s = self.state.lock().unwrap();
+            (s.revision, s.installed.clone())
+        };
+        let ready = self.engine();
+        let damaged = CATALOG
+            .iter()
+            .filter(|m| installed.contains(m.id) && !m.valid(&self.dir))
+            .map(|m| m.id)
+            .collect();
+        let mut s = self.state.lock().unwrap();
+        s.checking = false;
+        if s.revision == revision {
+            s.ready = Some(ready);
+            s.checked = Some(Instant::now());
+            s.damaged = damaged;
+        }
+        !ready || !s.damaged.is_empty()
+    }
+
+    pub fn invalidate(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.checked = None;
+        s.revision += 1;
+    }
+
     fn save(&self, disabled: &BTreeSet<String>) -> io::Result<()> {
         let mut tmp = NamedTempFile::new_in(&self.dir)?;
         serde_json::to_writer(&mut tmp, disabled)?;
@@ -103,14 +169,17 @@ impl Manager {
     }
     fn restore(&self) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
-        let mut s = self.state.lock().unwrap();
-        s.disabled = match fs::read(self.dir.join("removed.json")) {
+        let disabled = match fs::read(self.dir.join("removed.json")) {
             Ok(data) => serde_json::from_slice(&data)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                self.save(&s.disabled)?;
+                self.save(&BTreeSet::new())?;
                 BTreeSet::new()
             }
             Err(e) => return Err(e),
+        };
+        let mut s = State {
+            disabled,
+            ..State::default()
         };
         for model in CATALOG {
             if s.disabled.contains(model.id) {
@@ -140,12 +209,27 @@ impl Manager {
                 }
             }
         }
+        *self.state.lock().unwrap() = s;
         Ok(())
     }
     pub fn removed(&self, id: Id) -> bool {
         self.state.lock().unwrap().disabled.contains(id)
     }
     pub fn status(&self, id: Id) -> Status {
+        let status = self.display_status(id);
+        if matches!(status, Status::Installed | Status::Failed("model-invalid"))
+            && self.state.lock().unwrap().installed.contains(id)
+        {
+            if CATALOG.iter().any(|m| m.id == id && m.valid(&self.dir)) {
+                Status::Installed
+            } else {
+                Status::Failed("model-invalid")
+            }
+        } else {
+            status
+        }
+    }
+    pub fn display_status(&self, id: Id) -> Status {
         let state = self.state.lock().unwrap();
         if let Some(task) = state.downloads.get(id).filter(|t| !t.cancel.load(Relaxed)) {
             Status::Downloading(task.received.load(Relaxed))
@@ -154,7 +238,7 @@ impl Manager {
         } else if state.installed.contains(id) {
             if state.disabled.contains(id) {
                 Status::Pending
-            } else if CATALOG.iter().any(|m| m.id == id && m.valid(&self.dir)) {
+            } else if !state.damaged.contains(id) {
                 Status::Installed
             } else {
                 Status::Failed("model-invalid")
@@ -166,7 +250,7 @@ impl Manager {
     pub fn installed(&self) -> impl Iterator<Item = &'static Model> + '_ {
         CATALOG
             .iter()
-            .filter(|m| self.status(m.id) == Status::Installed)
+            .filter(|m| self.display_status(m.id) == Status::Installed)
     }
     pub fn acquire(
         &self,
@@ -174,14 +258,18 @@ impl Manager {
     ) -> Result<Lease, &'static str> {
         let ids: BTreeSet<Id> = languages.into_iter().flat_map(Languages::ids).collect();
         if !ids.is_empty() && !self.engine() {
+            self.invalidate();
             return Err(super::RUNTIME);
         }
+        if ids.iter().any(|id| self.status(id) != Status::Installed) {
+            self.invalidate();
+            return Err("ocr-language-missing");
+        }
         let mut state = self.state.lock().unwrap();
-        if ids.iter().any(|id| {
-            !state.installed.contains(id)
-                || state.disabled.contains(*id)
-                || !CATALOG.iter().any(|m| m.id == *id && m.valid(&self.dir))
-        }) {
+        if ids
+            .iter()
+            .any(|id| !state.installed.contains(id) || state.disabled.contains(*id))
+        {
             return Err("ocr-language-missing");
         }
         for id in &ids {
@@ -213,6 +301,9 @@ impl Manager {
             s.errors.insert(m.id, "model-delete-failed");
             return;
         }
+        s.revision += 1;
+        s.checked = None;
+        s.damaged.remove(m.id);
         s.installed.remove(m.id);
         s.errors.remove(m.id);
     }
@@ -222,9 +313,13 @@ impl Manager {
         }
     }
     pub fn begin(&self, model: &'static Model) -> Option<Install> {
+        let revision = self.state.lock().unwrap().revision;
+        if self.status(model.id) == Status::Installed {
+            return None;
+        }
         let mut s = self.state.lock().unwrap();
         if self.error
-            || (s.installed.contains(model.id) && model.valid(&self.dir))
+            || (revision != s.revision && s.installed.contains(model.id))
             || s.users.contains_key(model.id)
             || s.downloads
                 .get(model.id)
@@ -234,6 +329,8 @@ impl Manager {
         }
         let task = Arc::new(Transfer::default());
         s.errors.remove(model.id);
+        s.revision += 1;
+        s.checked = None;
         s.downloads.insert(model.id, task.clone());
         Some(Install {
             task,
@@ -295,8 +392,10 @@ impl Install {
     }
 
     fn complete(self, result: io::Result<Vec<u8>>) {
-        let mut s = self.manager.state.lock().unwrap();
         let m = self.model;
+        let downloaded = result.is_ok();
+        let staged = result.map(|data| (m.stage(&self.manager.dir, &data), data));
+        let mut s = self.manager.state.lock().unwrap();
         if !s
             .downloads
             .get(m.id)
@@ -308,10 +407,13 @@ impl Install {
         if self.task.cancel.load(Relaxed) {
             return;
         }
-        let downloaded = result.is_ok();
-        let result = result.and_then(|data| {
-            if let Err(err) = m.write(&self.manager.dir, &data) {
-                if err.kind() != io::ErrorKind::InvalidData && m.matches(&data) {
+        let result = staged.and_then(|(file, data)| {
+            if let Err(err) = file.and_then(|tmp| {
+                tmp.persist(m.path(&self.manager.dir))
+                    .map(|_| ())
+                    .map_err(|e| e.error)
+            }) {
+                if err.kind() != io::ErrorKind::InvalidData {
                     s.unsaved = Some((m.id, data));
                 }
                 return Err(err);
@@ -326,6 +428,9 @@ impl Install {
                 }
                 s.disabled = next;
             }
+            s.revision += 1;
+            s.checked = None;
+            s.damaged.remove(m.id);
             s.installed.insert(m.id);
             Ok(())
         });
@@ -488,6 +593,29 @@ mod tests {
 #[cfg(test)]
 mod installation_errors {
     use super::*;
+    #[test]
+    fn display_checks_are_coalesced_but_never_authorize_execution() {
+        let home = tempfile::tempdir().unwrap();
+        let m = Manager::open(home.path());
+        assert_eq!(m.request_check(), (None, true));
+        assert_eq!(m.clone().request_check(), (None, false));
+        m.refresh();
+        assert_eq!(m.request_check(), (Some(true), false));
+        let path = CATALOG[0].path(&m.dir);
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, b"broken").unwrap();
+        assert_eq!(m.display_status("eng"), Status::Installed);
+        assert!(m.acquire([Languages::preferred("en")]).is_err());
+        assert!(m.request_check().1);
+        assert!(m.refresh());
+        assert_eq!(m.display_status("eng"), Status::Failed("model-invalid"));
+        fs::write(path, bytes).unwrap();
+        m.invalidate();
+        assert!(m.request_check().1);
+        assert!(!m.refresh());
+        assert_eq!(m.display_status("eng"), Status::Installed);
+        assert!(m.acquire([Languages::preferred("en")]).is_ok());
+    }
     #[test]
     fn profile_damage_and_recovery_are_visible_without_restart() {
         let home = tempfile::tempdir().unwrap();
