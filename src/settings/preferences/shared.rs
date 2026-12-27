@@ -61,7 +61,11 @@ impl Preferences {
             group(dark)
                 .child(setting(ui::SLIDERS, "app-data", None, manage))
                 .child(divider())
-                .child(setting(ui::SLIDERS, "setup-ocr", None, setup)),
+                .child(setting(ui::SLIDERS, "setup-ocr", None, setup))
+                .when_some(crate::platform::clipboard::access(), |rows, access| {
+                    rows.child(divider())
+                        .child(crate::ui::components::preferences::clipboard_access(access))
+                }),
         )
     }
 

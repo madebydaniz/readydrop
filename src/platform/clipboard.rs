@@ -4,6 +4,31 @@ use std::io;
 
 pub(crate) type Import = Task<io::Result<Option<ExternalPaths>>>;
 
+pub(crate) struct Access {
+    pub status: &'static str,
+    pub settings_url: &'static str,
+}
+
+// Reading the policy must never request the clipboard contents.
+pub(crate) fn access() -> Option<Access> {
+    #[cfg(target_os = "macos")]
+    if objc2::available!(macos = 15.4) {
+        use objc2_app_kit::{NSPasteboard, NSPasteboardAccessBehavior as Behavior};
+        let status = match NSPasteboard::generalPasteboard().accessBehavior() {
+            Behavior::Default => "setup-access-new",
+            Behavior::Ask => "setup-access-ask",
+            Behavior::AlwaysAllow => "setup-access-yes",
+            Behavior::AlwaysDeny => "setup-access-no",
+            _ => return None,
+        };
+        return Some(Access {
+            status,
+            settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard",
+        });
+    }
+    None
+}
+
 fn portable(item: ClipboardItem) -> Offer {
     let mut offer = Offer::default();
     for entry in item.into_entries() {
