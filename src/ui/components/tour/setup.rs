@@ -26,8 +26,10 @@ impl Layout<'_> {
 
     pub fn setup_action(self, id: &'static str, primary: bool, enabled: bool) -> Button {
         let width = match id {
-            "setup-start" | "setup-next" | "setup-done" => self.pick(162., 132.),
-            "setup-back" => self.pick(144., 98.),
+            "setup-start" | "setup-next" | "setup-done" | "setup-retry" | "setup-retry-save" => {
+                self.pick(162., 132.)
+            }
+            "setup-back" | "cancel" => self.pick(144., 98.),
             "setup-later" => self.pick(195., 155.),
             "setup-cancel" => self.pick(175., 135.),
             _ => self.pick(246., 203.),
@@ -214,12 +216,14 @@ impl Layout<'_> {
             .child(footer)
     }
 
-    pub fn ready(self, colors: Palette, demo: gpui::Entity<Demo>, error: bool, footer: Div) -> Div {
-        let note = self.labels.text(if error {
-            "setup-state"
-        } else {
-            "setup-ready-note"
-        });
+    pub fn setup_status(
+        self,
+        colors: Palette,
+        demo: gpui::Entity<Demo>,
+        issue: Option<(&'static str, &'static str)>,
+        footer: Div,
+    ) -> Div {
+        let (title, note) = issue.unwrap_or(("setup-ready", "setup-ready-note"));
         div()
             .flex()
             .flex_col()
@@ -231,7 +235,7 @@ impl Layout<'_> {
                     .min_h_0()
                     .id("ready-body")
                     .overflow_y_scroll()
-                    .child(self.message(colors, "setup-ready", note, error)),
+                    .child(self.message(colors, title, self.labels.text(note), issue.is_some())),
             )
             .child(footer)
     }

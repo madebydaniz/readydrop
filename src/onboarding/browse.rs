@@ -3,6 +3,7 @@ use crate::ui::components::tour::{Scene, scenes};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Entry {
     Welcome,
+    Recovery,
     Resume,
     Setup,
     Quick,

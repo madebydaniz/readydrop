@@ -1,7 +1,7 @@
 //! Static poses in the 600 × 280 design space. Fixed angles are baked into the transparent sprites.
 use super::{
     documents,
-    scene::{Scene, drawing, pic, tag},
+    scene::{Actor, Scene, drawing, pic, tag},
 };
 use gpui::{Image, ImageFormat};
 use std::sync::{Arc, LazyLock};
@@ -502,26 +502,27 @@ pub const PROTECT: Scene = Scene::Layers(&[
     tag("••••••", 289., 220., 113.),
 ]);
 
-pub const PERMISSIONS: Scene = Scene::Layers(&[
-    pic(|_| art!("explore/clipboard-ccw8"), 218., 134., 142., 169.).move_by(
-        [18., 4.],
-        0.95,
-        0,
-        500,
-        false,
-    ),
-    pic(|_| art!("explore/lock"), 390., 134., 128., 128.).move_by([-18., 4.], 0.95, 0, 500, false),
-    drawing(super::setup::shield, 760),
-]);
-
+const BOARD: Actor = pic(|_| art!("explore/clipboard-ccw8"), 218., 134., 142., 169.).move_by(
+    [18., 4.],
+    0.95,
+    0,
+    500,
+    false,
+);
+const LOCK: Actor =
+    pic(|_| art!("explore/lock"), 390., 134., 128., 128.).move_by([-18., 4.], 0.95, 0, 500, false);
+const LOGO: Actor = pic(|_| crate::settings::about::logo(), 300., 132., 184., 184.).move_by(
+    [0., 12.],
+    0.93,
+    0,
+    450,
+    false,
+);
+pub const PERMISSIONS: Scene = Scene::Layers(&[BOARD, LOCK]);
+pub const ALLOWED: Scene = Scene::Layers(&[BOARD, LOCK, drawing(super::setup::shield, 760)]);
+pub const NEUTRAL: Scene = Scene::Layers(&[LOGO]);
 pub const READY: Scene = Scene::Layers(&[
     drawing(super::setup::celebrate, 970),
-    pic(|_| crate::settings::about::logo(), 300., 132., 184., 184.).move_by(
-        [0., 12.],
-        0.93,
-        0,
-        450,
-        false,
-    ),
+    LOGO,
     pic(|_| art!("explore/check"), 373., 199., 98., 98.).pop(380),
 ]);

@@ -169,11 +169,31 @@ fn fresh_profile(dir: &Path) -> bool {
     }
 }
 
+const PENDING: &[u8] = b"readydrop-first-run-v1";
+
+pub(crate) fn retry_setup(
+    dir: &Path,
+) -> Result<Option<FirstRun>, crate::settings::profile::SetupIssue> {
+    use crate::settings::profile::SetupIssue;
+    let state = FirstRun::read(dir)?;
+    if state.is_none()
+        && fs::read(dir.join("readydrop.lock")).map_err(|_| SetupIssue::Access)? == PENDING
+    {
+        FirstRun::Welcome
+            .persist(dir)
+            .map_err(|_| SetupIssue::Access)?;
+        return Ok(Some(FirstRun::Welcome));
+    }
+    Ok(state)
+}
+
 // A pre-existing empty lock is a legacy profile, not a first-run intent.
 fn latch_first_run(dir: &Path, fresh: bool, mut lock: &File) -> io::Result<()> {
     use std::io::{Read, Write};
-    const PENDING: &[u8] = b"readydrop-first-run-v1";
-    if FirstRun::read(dir)?.is_some() {
+    if FirstRun::read(dir)
+        .map_err(|_| io::ErrorKind::InvalidData)?
+        .is_some()
+    {
         return Ok(());
     }
     if !fresh {
@@ -210,7 +230,11 @@ fn first_entry(dir: &Path, fresh: bool) -> Option<onboarding::Entry> {
     if fresh {
         return Some(Entry::Welcome);
     }
-    match FirstRun::resume(dir)? {
+    let state = match FirstRun::read(dir) {
+        Ok(value) => value?,
+        Err(_) => return Some(Entry::Recovery),
+    };
+    match state {
         FirstRun::Welcome => Some(Entry::Welcome),
         FirstRun::Languages | FirstRun::InProgress(_) => Some(Entry::Resume),
         FirstRun::Skipped | FirstRun::Completed => None,
@@ -287,24 +311,16 @@ pub fn run() -> io::Result<()> {
         } else if !_recovered
             && args.is_empty()
             && cx.windows().is_empty()
-            && let Some(entry) = first_entry(&dir, fresh)
+            && let Some(entry) = if marker_failed {
+                Some(onboarding::Entry::Recovery)
+            } else {
+                first_entry(&dir, fresh)
+            }
         {
             open_onboarding(cx, entry);
         } else if !_recovered {
             #[cfg(not(target_os = "macos"))]
             open_shelf(cx);
-        }
-        if marker_failed {
-            #[cfg(target_os = "macos")]
-            crate::macos::activation::alert(cx, "pref-save-failed", i18n::tr("setup-state"));
-            #[cfg(not(target_os = "macos"))]
-            cx.defer(|cx| {
-                if let Some(h) = cx.windows().first() {
-                    let _ = h.update(cx, |_, w, cx| {
-                        crate::warn(w, cx, "pref-save-failed", &i18n::tr("setup-state"))
-                    });
-                }
-            });
         }
         #[cfg(not(target_os = "macos"))]
         cx.activate(true);
@@ -419,4 +435,21 @@ fn failed_initial_marker_retries_after_lock_owner_restarts() {
     latch_first_run(path, false, &lock).unwrap();
     assert_eq!(FirstRun::resume(path), Some(FirstRun::Welcome));
     assert_eq!(lock.metadata().unwrap().len(), 0);
+}
+
+#[test]
+fn corrupt_setup_remains_recoverable_across_launches() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    let path = dir.join("first-run-v1.json");
+    let damaged = br#"{"InProgress":"#;
+    fs::write(&path, damaged).unwrap();
+    for _ in 0..2 {
+        let lock = lock_instance(dir).unwrap().unwrap();
+        assert!(latch_first_run(dir, false, &lock).is_err());
+        assert_eq!(first_entry(dir, false), Some(onboarding::Entry::Recovery));
+        assert_eq!(fs::read(&path).unwrap(), damaged);
+    }
+    FirstRun::restart(dir, damaged).unwrap();
+    assert_eq!(first_entry(dir, false), Some(onboarding::Entry::Welcome));
 }

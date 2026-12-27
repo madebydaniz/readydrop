@@ -204,6 +204,10 @@ fn first_run_skip_every_lesson_or_finish_without_samples(cx: &mut TestAppContext
     let flows = fs::read(dir.join("flows.json")).unwrap();
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
     for position in [0, 3, 6, 7, 35] {
+        if position != 0 {
+            assert_eq!(FirstRun::resume(dir), Some(FirstRun::Completed));
+            fs::remove_file(dir.join("first-run-v1.json")).unwrap();
+        }
         owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
         w.run_until_parked();
         for action in [
@@ -349,11 +353,14 @@ fn first_run_write_failure_keeps_completion_open_for_retry(cx: &mut TestAppConte
     let target = temp.path().join("first-run-v1.json");
     fs::create_dir(&target).unwrap();
     click(w, "setup-all");
-    click(w, "setup-done");
-    assert!(w.debug_bounds("setup-done").is_some());
-    assert!(target.is_dir());
+    for _ in 0..2 {
+        assert!(w.debug_bounds("setup-done").is_none());
+        assert!(w.debug_bounds("setup-retry-save").is_some());
+        click(w, "setup-retry-save");
+        assert!(target.is_dir());
+    }
     fs::remove_dir(target).unwrap();
-    click(w, "setup-done");
+    click(w, "setup-retry-save");
     assert_eq!(FirstRun::resume(temp.path()), Some(FirstRun::Completed));
 }
 
@@ -431,4 +438,64 @@ fn first_run_write_recovers_and_conflicting_replay_keeps_the_form(cx: &mut TestA
         );
         assert_eq!(fs::read(&marker).unwrap(), saved);
     }
+}
+
+#[gpui::test]
+fn explicit_repair_only_backs_up_the_damaged_marker(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let path = dir.join("first-run-v1.json");
+    let broken = br#"{"InProgress":"#;
+    fs::write(&path, broken).unwrap();
+    let store = fs::read(dir.join("flows.json")).unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Recovery, w, cx));
+    w.run_until_parked();
+    click(w, "setup-retry");
+    assert_eq!(fs::read(&path).unwrap(), broken);
+    click(w, "setup-restart");
+    assert!(w.debug_bounds("setup-app-system").is_some());
+    assert_eq!(FirstRun::resume(dir), Some(FirstRun::Welcome));
+    assert_eq!(fs::read(dir.join("flows.json")).unwrap(), store);
+    let backups = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|s| s == "bak"))
+        .collect::<Vec<_>>();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read(&backups[0]).unwrap(), broken);
+}
+
+#[gpui::test]
+fn final_save_failure_back_resume_and_repeat_done(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    click(w, "setup-next");
+    click(w, "setup-all");
+    let path = dir.join("first-run-v1.json");
+    let ok = dir.join("success");
+    fs::rename(&path, &ok).unwrap();
+    fs::create_dir(&path).unwrap();
+    click(w, "setup-done");
+    assert!(w.debug_bounds("setup-retry-save").is_some());
+    fs::remove_dir(&path).unwrap();
+    fs::rename(&ok, &path).unwrap();
+    click(w, "setup-back");
+    assert!(w.debug_bounds("pref-system").is_some());
+    let (restored, win) = cx.add_window_view(ShelfWindow::new);
+    restored.update_in(win, |v, w, cx| v.open_tour(Entry::Resume, w, cx));
+    win.run_until_parked();
+    assert!(win.debug_bounds("pref-system").is_some());
+    click(win, "setup-all");
+    let panel = restored.read_with(win, |v, _| v.onboarding().unwrap());
+    click(win, "setup-done");
+    panel.update_in(win, |p, w, cx| p.done(w, cx));
+    assert!(restored.read_with(win, |v, _| v.onboarding().is_none()));
+    assert_eq!(FirstRun::resume(dir), Some(FirstRun::Completed));
 }

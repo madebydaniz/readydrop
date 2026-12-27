@@ -38,6 +38,14 @@ pub(crate) enum FirstRun {
     Skipped,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SetupIssue {
+    Access,
+    Unsupported,
+    Corrupt(Vec<u8>),
+    Backup,
+}
+
 impl FirstRun {
     const FILE: &'static str = "first-run-v1.json";
 
@@ -45,33 +53,70 @@ impl FirstRun {
         Self::read(dir).ok().flatten()
     }
 
-    pub(crate) fn read(dir: &Path) -> io::Result<Option<Self>> {
+    pub(crate) fn read(dir: &Path) -> Result<Option<Self>, SetupIssue> {
         let path = dir.join(Self::FILE);
         match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Ok(m) if m.is_file() => {}
-            _ => return Err(io::ErrorKind::InvalidData.into()),
+            _ => return Err(SetupIssue::Access),
         }
-        let state: Self = serde_json::from_slice(&fs::read(path)?)?;
-        if matches!(&state, Self::InProgress(p) if !p.valid()) {
-            return Err(io::ErrorKind::InvalidData.into());
+        let bytes = fs::read(path).map_err(|_| SetupIssue::Access)?;
+        match serde_json::from_slice::<Self>(&bytes) {
+            Ok(Self::InProgress(p)) if !p.valid() => Err(SetupIssue::Unsupported),
+            Ok(value) => Ok(Some(value)),
+            // A well-formed newer schema must never be treated as corrupt.
+            Err(_) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
+                Err(e) if e.is_syntax() || e.is_eof() => Err(SetupIssue::Corrupt(bytes)),
+                _ => Err(SetupIssue::Unsupported),
+            },
         }
-        Ok(Some(state))
+    }
+
+    pub(crate) fn restart(dir: &Path, damaged: &[u8]) -> Result<(), SetupIssue> {
+        let backup = dir.join(format!("first-run-v1.{}.bak", Uuid::new_v4()));
+        Self::restart_at(dir, damaged, &backup)
+    }
+
+    fn restart_at(dir: &Path, damaged: &[u8], backup: &Path) -> Result<(), SetupIssue> {
+        let unchanged =
+            || matches!(Self::read(dir),Err(SetupIssue::Corrupt(bytes)) if bytes==damaged);
+        if !unchanged() {
+            return Err(SetupIssue::Access);
+        }
+        let mut copy = NamedTempFile::new_in(dir).map_err(|_| SetupIssue::Backup)?;
+        copy.write_all(damaged)
+            .and_then(|_| copy.as_file().sync_all())
+            .map_err(|_| SetupIssue::Backup)?;
+        copy.persist_noclobber(backup)
+            .map_err(|_| SetupIssue::Backup)?;
+        let marker = Self::Welcome.stage(dir).map_err(|_| SetupIssue::Access)?;
+        if !unchanged() {
+            return Err(SetupIssue::Access);
+        }
+        marker
+            .persist(dir.join(Self::FILE))
+            .map_err(|_| SetupIssue::Access)?;
+        Ok(())
     }
 
     pub(crate) fn persist(self, dir: &Path) -> io::Result<()> {
-        if let Some(old @ (Self::Skipped | Self::Completed)) = Self::read(dir)? {
+        if let Some(old @ (Self::Skipped | Self::Completed)) =
+            Self::read(dir).map_err(|_| io::ErrorKind::InvalidData)?
+        {
             return if self == old {
                 Ok(())
             } else {
                 Err(io::ErrorKind::AlreadyExists.into())
             };
         }
+        self.stage(dir)?.persist(dir.join(Self::FILE))?;
+        Ok(())
+    }
+    fn stage(self, dir: &Path) -> io::Result<NamedTempFile> {
         let mut tmp = NamedTempFile::new_in(dir)?;
         serde_json::to_writer(&mut tmp, &self)?;
         tmp.as_file().sync_all()?;
-        tmp.persist(dir.join(Self::FILE))?;
-        Ok(())
+        Ok(tmp)
     }
 
     pub fn record(self, cx: &mut App) -> bool {
@@ -259,5 +304,35 @@ mod tests {
         fs::write(old.path().join("installation-id"), "invalid").unwrap();
         assert!(identity(old.path(), None).is_err());
         assert!(identity(&old.path().join("missing"), None).is_err());
+    }
+}
+
+#[test]
+fn setup_repair_preserves_unreadable_future_and_replaced_markers() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    let path = dir.join(FirstRun::FILE);
+    let broken = br#"{"InProgress":"#;
+    fs::create_dir(&path).unwrap();
+    assert_eq!(FirstRun::read(dir), Err(SetupIssue::Access));
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, broken).unwrap();
+    assert_eq!(
+        FirstRun::read(dir),
+        Err(SetupIssue::Corrupt(broken.to_vec()))
+    );
+    let backup = dir.join("taken.bak");
+    fs::write(&backup, b"earlier").unwrap();
+    assert_eq!(
+        FirstRun::restart_at(dir, broken, &backup),
+        Err(SetupIssue::Backup)
+    );
+    assert_eq!(fs::read(&path).unwrap(), broken);
+    assert_eq!(fs::read(backup).unwrap(), b"earlier");
+    for future in [r#"{"version":2}"#, r#""NewStep""#] {
+        fs::write(&path, future).unwrap();
+        assert_eq!(FirstRun::read(dir), Err(SetupIssue::Unsupported));
+        assert!(FirstRun::restart(dir, broken).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), future);
     }
 }

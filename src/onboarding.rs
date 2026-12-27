@@ -5,7 +5,7 @@ use crate::{
     ShelfWindow,
     flow::{ocr::models::Languages, ui::setup::LanguagesForm},
     platform::clipboard,
-    settings::profile::{FirstRun, Profile},
+    settings::profile::{FirstRun, Profile, SetupIssue},
     shelf::window::ShelfAction,
     ui::components::{
         form,
@@ -105,6 +105,8 @@ pub(crate) struct Onboarding {
     form: Option<gpui::Entity<LanguagesForm>>,
     closed: bool,
     write_failed: bool,
+    recovery: Option<SetupIssue>,
+    success_art: bool,
     language_scroll: gpui::ScrollHandle,
     focus: FocusHandle,
     list_focus: FocusHandle,
@@ -131,7 +133,13 @@ impl Onboarding {
         });
         book.restore(&progress);
         let mut panel = Self {
-            initial: matches!(entry, Entry::Welcome | Entry::Resume),
+            initial: matches!(entry, Entry::Welcome | Entry::Resume | Entry::Recovery),
+            recovery: (entry == Entry::Recovery).then(|| {
+                FirstRun::read(&cx.global::<Profile>().dir)
+                    .err()
+                    .unwrap_or(SetupIssue::Access)
+            }),
+            success_art: false,
             progress,
             book,
             closed: false,
@@ -170,6 +178,11 @@ impl Onboarding {
         self.demo = None;
         self.form = None;
         self.play = true;
+        if self.recovery.is_some() {
+            w.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
         match self.progress.step() {
             Route::Languages => {
                 let owner = cx.weak_entity();
@@ -259,6 +272,35 @@ impl Onboarding {
         self.demo = None;
     }
 
+    fn recover(&mut self, restart: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.closed || self.recovery.is_none() {
+            return;
+        }
+        let dir = &cx.global::<Profile>().dir;
+        let result = if restart {
+            let Some(SetupIssue::Corrupt(bytes)) = &self.recovery else {
+                return;
+            };
+            FirstRun::restart(dir, bytes).map(|_| Some(FirstRun::Welcome))
+        } else {
+            crate::app::retry_setup(dir)
+        };
+        match result {
+            Err(issue) => self.recovery = Some(issue),
+            Ok(None | Some(FirstRun::Completed | FirstRun::Skipped)) => {
+                self.initial = false;
+                self.exit(w, cx);
+                return;
+            }
+            Ok(Some(_)) => {
+                self.recovery = None;
+                self.progress = Progress::start(Entry::Resume, cx);
+                self.book.restore(&self.progress);
+            }
+        }
+        self.enter(w, cx);
+    }
+
     fn done(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.closed || !self.initial || self.progress.step() != Route::Completion {
             return;
@@ -288,7 +330,7 @@ impl Onboarding {
         let key = &event.keystroke;
         let step = self.progress.step();
         let command = key.modifiers.platform || key.modifiers.control;
-        if (step == Route::Language && self.language_key(key, w, cx))
+        if (self.recovery.is_none() && step == Route::Language && self.language_key(key, w, cx))
             || (step == Route::Touring
                 && !command
                 && !key.modifiers.alt
@@ -328,6 +370,36 @@ impl Render for Onboarding {
             .rounded(px(crate::ui::RADIUS - 1.))
             .bg(rgb(colors.background))
             .on_key_down(cx.listener(Self::key));
+        if let Some(issue) = &self.recovery {
+            let (title, hint) = match issue {
+                SetupIssue::Corrupt(_) => ("setup-corrupt", "setup-backup-note"),
+                SetupIssue::Access => ("setup-unreadable", "setup-state"),
+                SetupIssue::Unsupported => ("setup-unsupported", "setup-version-note"),
+                SetupIssue::Backup => ("setup-backup-error", "setup-state"),
+            };
+            let demo = self
+                .demo
+                .get_or_insert_with(|| cx.new(|cx| Demo::new(w, cx, scenes::NEUTRAL, true)))
+                .clone();
+            let leading = if matches!(issue, SetupIssue::Corrupt(_)) {
+                layout
+                    .setup_action("setup-restart", false, true)
+                    .on_click(cx.listener(|v, _, w, cx| v.recover(true, w, cx)))
+            } else {
+                layout
+                    .setup_action("cancel", false, true)
+                    .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)))
+            };
+            let retry = layout
+                .setup_action("setup-retry", true, true)
+                .on_click(cx.listener(|v, _, w, cx| v.recover(false, w, cx)));
+            return shell.child(layout.setup_status(
+                colors,
+                demo,
+                Some((title, hint)),
+                layout.setup_footer(leading, retry),
+            ));
+        }
         match self.progress.step() {
             Route::Language | Route::Theme | Route::Welcome => {
                 shell.child(self.intro(layout, colors, cx))
@@ -339,10 +411,23 @@ impl Render for Onboarding {
             },
             Route::Permissions | Route::Completion => {
                 let permissions = self.progress.step() == Route::Permissions;
-                let scene = if permissions {
-                    scenes::PERMISSIONS
+                let access = permissions.then(clipboard::access).flatten();
+                let success = if permissions {
+                    access
+                        .as_ref()
+                        .is_some_and(|a| a.status == "setup-access-yes")
                 } else {
-                    scenes::READY
+                    !self.write_failed
+                };
+                if self.success_art != success {
+                    self.success_art = success;
+                    self.demo = None;
+                }
+                let scene = match (permissions, success) {
+                    (true, false) => scenes::PERMISSIONS,
+                    (true, true) => scenes::ALLOWED,
+                    (false, false) => scenes::NEUTRAL,
+                    (false, true) => scenes::READY,
                 };
                 let demo = self
                     .demo
@@ -363,19 +448,30 @@ impl Render for Onboarding {
                         colors,
                         demo,
                         skip,
-                        clipboard::access(),
+                        access,
                         layout.setup_footer(back, next),
                     ))
                 } else {
                     let done = layout
-                        .setup_action("setup-done", true, true)
+                        .setup_action(
+                            if self.write_failed {
+                                "setup-retry-save"
+                            } else {
+                                "setup-done"
+                            },
+                            true,
+                            true,
+                        )
                         .on_click(cx.listener(|v, _, w, cx| v.done(w, cx)));
-                    shell.child(layout.ready(
-                        colors,
-                        demo,
-                        self.write_failed,
-                        layout.setup_footer(back, done),
-                    ))
+                    shell.child(
+                        layout.setup_status(
+                            colors,
+                            demo,
+                            self.write_failed
+                                .then_some(("setup-save-error", "setup-state")),
+                            layout.setup_footer(back, done),
+                        ),
+                    )
                 }
             }
         }
