@@ -202,20 +202,9 @@ impl ShelfWindow {
                         .map(item),
                 );
                 if self.can_practice() {
-                    for (key, entry) in [
-                        ("setup-open", Entry::Setup),
-                        ("tour-replay", Entry::Quick),
-                        ("tour-catalog", Entry::Catalog),
-                    ] {
-                        rows.push(
-                            row(key, INFO)
-                                .on_click(cx.listener(move |v, _, w, cx| v.open_tour(entry, w, cx)))
-                                .into_any_element(),
-                        );
-                    }
                     rows.push(
-                        row("tour-practice", INFO)
-                            .on_click(cx.listener(|this, _, w, cx| this.start_practice(w, cx)))
+                        row("tour-replay", INFO)
+                            .on_click(cx.listener(|v, _, w, cx| v.open_tour(Entry::Quick, w, cx)))
                             .into_any_element(),
                     );
                 }

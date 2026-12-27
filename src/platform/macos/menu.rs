@@ -104,10 +104,7 @@ fn menu_symbol(key: &str) -> Option<Retained<NSImage>> {
         "about" => "info.circle",
         "app-settings" => "gearshape",
         "upd-check" => "arrow.triangle.2.circlepath",
-        "setup-open" => "globe",
         "tour-replay" => "graduationcap",
-        "tour-catalog" => "square.grid.2x2",
-        "tour-practice" => "archivebox",
         "quit" => "power",
         "pin" => "pin",
         "history" => "doc.on.doc",
@@ -244,13 +241,10 @@ fn status_icon() -> Retained<NSImage> {
 }
 
 use crate::archive::practice::Entry;
-const STATUS_ITEMS: [(&str, StatusAction); 10] = [
+const STATUS_ITEMS: [(&str, StatusAction); 7] = [
     ("new-shelf", StatusAction::New),
     ("clipboard-shelf", StatusAction::Paste),
-    ("setup-open", StatusAction::Practice(Entry::Setup)),
     ("tour-replay", StatusAction::Practice(Entry::Quick)),
-    ("tour-catalog", StatusAction::Practice(Entry::Catalog)),
-    ("tour-practice", StatusAction::Practice(Entry::Zip)),
     ("about", StatusAction::About),
     ("app-settings", StatusAction::Preferences),
     ("upd-check", StatusAction::Updates),
@@ -705,6 +699,18 @@ mod tests {
     }
 
     #[test]
+    fn quick_start_is_the_only_tour_in_the_status_menu() {
+        let routes: Vec<_> = super::STATUS_ITEMS
+            .iter()
+            .filter_map(|(label, action)| match action {
+                super::StatusAction::Practice(entry) => Some((*label, *entry)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(routes, [("tour-replay", super::Entry::Quick)]);
+    }
+
+    #[test]
     fn native_menu_actions_have_symbols() {
         if objc2::available!(macos = 11.0) {
             let actions = crate::shelf::window::menu::file_menu()
@@ -716,10 +722,7 @@ mod tests {
                 "clipboard-shelf",
                 "about",
                 "app-settings",
-                "setup-open",
                 "tour-replay",
-                "tour-catalog",
-                "tour-practice",
                 "quit",
                 "pin",
                 "history",

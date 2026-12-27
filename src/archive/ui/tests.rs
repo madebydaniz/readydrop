@@ -524,7 +524,7 @@ fn ordinary_zip_after_practice_keeps_the_selected_input_and_defaults(
         owner.update(cx, |v, cx| {
             v.shelf
                 .add_results(&[path.clone(), other], std::slice::from_ref(&path));
-            v.start_practice(win, cx);
+            v.open_tour(crate::archive::practice::Entry::Zip, win, cx);
         })
     });
     w.run_until_parked();

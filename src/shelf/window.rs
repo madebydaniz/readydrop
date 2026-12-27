@@ -395,10 +395,6 @@ impl ShelfWindow {
         self.action_panel.as_ref()?.view.clone().downcast().ok()
     }
 
-    pub(crate) fn start_practice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.open_tour(archive::practice::Entry::Zip, w, cx);
-    }
-
     pub(crate) fn open_tour(
         &mut self,
         entry: archive::practice::Entry,
