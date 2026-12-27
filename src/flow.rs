@@ -276,3 +276,15 @@ fn inspect(data: &[u8]) -> Result<Kind> {
     }
     pixels::decode(data).map(|p| p.kind())
 }
+
+#[cfg(test)]
+pub(crate) fn save_test_recipe(cx: &mut gpui::App) -> std::io::Result<()> {
+    let mut plan = Plan {
+        files: vec![],
+        steps: vec![],
+    };
+    plan.add(Tool::Resize, Options::default());
+    cx.global_mut::<recipes::Store>().update(|lib| {
+        lib.recipes.insert("Test".into(), plan.recipe());
+    })
+}

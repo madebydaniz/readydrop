@@ -1,10 +1,9 @@
 use super::*;
+use crate::profile_store::Snapshot;
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
-    io::{self, Write},
+    fs, io,
 };
-use tempfile::NamedTempFile;
 
 // A complete ordered group can be rebound automatically. Partial or reordered groups
 // become empty input slots, never an index or a filename from the previous shelf.
@@ -201,6 +200,7 @@ pub(super) struct Store {
     file: PathBuf,
     pub library: Library,
     pub unreadable: bool,
+    snapshot: Snapshot,
 }
 impl Library {
     pub fn dependent_recipes(&self, id: &str) -> Vec<&str> {
@@ -237,14 +237,19 @@ impl Store {
     }
     pub fn open(file: PathBuf) -> Self {
         let content = match fs::read(&file) {
-            Ok(bytes) => decode(&bytes),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Library::default()),
+            Ok(bytes) => Snapshot::read(&bytes, decode),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                Some((Snapshot::default(), Library::default()))
+            }
             Err(_) => None,
         };
+        let unreadable = content.is_none();
+        let (snapshot, content) = content.unwrap_or_default();
         Self {
             file,
-            unreadable: content.is_none(),
-            library: content.unwrap_or_default(),
+            unreadable,
+            snapshot,
+            library: content,
         }
     }
     pub fn update(&mut self, change: impl FnOnce(&mut Library)) -> io::Result<()> {
@@ -253,12 +258,43 @@ impl Store {
         }
         let mut next = self.library.clone();
         change(&mut next);
-        let mut tmp =
-            NamedTempFile::new_in(self.file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-        tmp.write_all(&serde_json::to_vec_pretty(&next)?)?;
-        tmp.as_file().sync_all()?;
-        tmp.persist(&self.file)?;
+        self.snapshot.save(&self.file, &next)?;
         self.library = next;
         Ok(())
     }
+}
+
+#[test]
+fn extensions_follow_surviving_steps_and_never_resurrect_a_deleted_recipe() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("flows.json");
+    let mut store = Store::open(file.clone());
+    let mut plan = Plan {
+        files: vec![],
+        steps: vec![],
+    };
+    plan.add(Tool::Resize, Options::default());
+    plan.add(Tool::Compress, Options::default());
+    store
+        .update(|lib| {
+            lib.recipes.insert("adjust".into(), plan.recipe());
+        })
+        .unwrap();
+    let mut raw: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    raw["recipes"]["adjust"][0]["future"] = true.into();
+    fs::write(&file, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let mut store = Store::open(file.clone());
+    store
+        .update(|lib| {
+            let steps = &mut lib.recipes.get_mut("adjust").unwrap().0;
+            steps[0].name = "Edited".into();
+            steps.swap(0, 1);
+        })
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(data["recipes"]["adjust"][1]["future"], true);
+    assert_eq!(data["recipes"]["adjust"][1]["name"], "Edited");
+    assert!(data["recipes"]["adjust"][0].get("future").is_none());
+    store.update(|lib| lib.recipes.clear()).unwrap();
+    assert!(Store::open(file).library.recipes.is_empty());
 }

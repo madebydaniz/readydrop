@@ -1,3 +1,4 @@
+use crate::profile_store::Snapshot;
 use crate::ui::theme::Theme;
 use gpui::App;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,7 @@ pub(crate) struct Profile {
     pub options: Appearance,
     pub error: bool,
     unreadable: bool,
+    snapshot: Snapshot,
 }
 impl gpui::Global for Profile {}
 
@@ -160,8 +162,10 @@ fn identity(dir: &Path, legacy: Option<String>) -> io::Result<String> {
 impl Profile {
     fn open(dir: &Path, legacy: Option<String>) -> Self {
         let options = match fs::read(dir.join("appearance.json")) {
-            Ok(raw) => serde_json::from_slice(&raw).ok(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Appearance::default()),
+            Ok(raw) => Snapshot::read(&raw, |b| serde_json::from_slice(b).ok()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                Some((Snapshot::default(), Appearance::default()))
+            }
             Err(_) => None,
         };
         // Keep pre-release profile files intact during upgrades.
@@ -172,22 +176,23 @@ impl Profile {
                 short_id(&value)
             }
         });
+        let unreadable = options.is_none();
+        let (snapshot, options) = options.unwrap_or_default();
         Self {
             dir: dir.into(),
             id,
-            error: options.is_none(),
-            unreadable: options.is_none(),
-            options: options.unwrap_or_default(),
+            error: unreadable,
+            unreadable,
+            snapshot,
+            options,
         }
     }
     fn save(&mut self, options: Appearance) -> io::Result<()> {
         if self.unreadable {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut tmp = NamedTempFile::new_in(&self.dir)?;
-        serde_json::to_writer(&mut tmp, &options)?;
-        tmp.as_file().sync_all()?;
-        tmp.persist(self.dir.join("appearance.json"))?;
+        self.snapshot
+            .save(&self.dir.join("appearance.json"), &options)?;
         self.options = options;
         Ok(())
     }

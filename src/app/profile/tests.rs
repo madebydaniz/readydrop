@@ -223,3 +223,205 @@ fn rejects_read_only_migration_and_linked_stores() {
         assert!(acquire(other.path()).is_err());
     }
 }
+
+fn stored(file: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
+}
+
+#[gpui::test]
+fn startup_edits_preserve_profile_extensions(cx: &mut gpui::TestAppContext) {
+    let d = legacy();
+    let dir = d.path();
+    let path = dir.join(HISTORY);
+    let initial = fs::read(&path).unwrap();
+    let (_owner, _, _) = acquire(dir).unwrap().unwrap();
+    cx.update(|cx| {
+        crate::app::install_profile(dir, "en", cx);
+        crate::settings::profile::Profile::edit(cx, |a| a.theme = crate::ui::theme::Theme::Light);
+        crate::flow::save_test_recipe(cx).unwrap();
+    });
+    let mut h = crate::history::History::load(path.clone()).unwrap();
+    std::sync::Arc::make_mut(&mut h.entries[0]).title = "Updated".into();
+    h.next_snapshot().save().unwrap();
+    drop(_owner);
+    for _ in 0..2 {
+        let (_owner, _, _) = acquire(dir).unwrap().unwrap();
+        let a = stored(&dir.join("appearance.json"));
+        let lib = stored(&dir.join("flows.json"));
+        let shelves = stored(&path);
+        assert_eq!(a["theme"], "Light");
+        assert!(lib["recipes"]["Test"].is_array());
+        assert_eq!(shelves[0]["title"], "Updated");
+        assert_eq!(
+            serde_json::json!([
+                a["extension"],
+                lib["extension"],
+                shelves[0]["extension"]["retain"]
+            ]),
+            serde_json::json!(["keep", 7, true])
+        );
+    }
+    assert!(
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .any(|e| fs::read(e.path()).is_ok_and(|v| v == initial))
+    );
+}
+
+#[test]
+fn startup_two_open_windows_never_replace_each_other() {
+    for reverse in [false, true] {
+        for id in [Uuid::new_v4(), Uuid::nil()] {
+            let d = legacy();
+            let dir = d.path();
+            let path = dir.join(HISTORY);
+            let mut rows = Vec::new();
+            for title in ["one", "two"] {
+                let target = dir.join(title);
+                fs::write(&target, title).unwrap();
+                rows.push(serde_json::json!({"title":title,"id":id,"paths":[target],"folders":[],"settings":{"name":title,"pinned":title=="one"},"sort":"Added","grid":true,"closed_at":10,"open":true,"tag":title}));
+            }
+            if reverse {
+                rows.reverse();
+            }
+            let original = serde_json::to_vec(&rows).unwrap();
+            fs::write(&path, &original).unwrap();
+            let mut ids = BTreeSet::new();
+            for i in 0..3 {
+                let (_owner, _, _) = acquire(dir).unwrap().unwrap();
+                let mut h = crate::history::History::load(path.clone()).unwrap();
+                assert_eq!(h.open.len(), 2);
+                for (key, row) in &h.open {
+                    assert!(!key.is_nil());
+                    assert_eq!(fs::read_to_string(&row.paths[0]).unwrap(), row.title);
+                    assert_eq!(row.settings.pinned, row.title == "one");
+                    if i == 0 {
+                        ids.insert(*key);
+                    } else {
+                        assert!(ids.contains(key) && !row.grid);
+                    }
+                }
+                if i == 0 {
+                    for row in h.open.values_mut() {
+                        std::sync::Arc::make_mut(row).grid = false;
+                    }
+                    h.next_snapshot().save().unwrap();
+                }
+                for row in stored(&path).as_array().unwrap() {
+                    assert_eq!(row["tag"], row["title"]);
+                }
+            }
+            assert!(
+                fs::read_dir(dir)
+                    .unwrap()
+                    .flatten()
+                    .any(|e| fs::read(e.path()).is_ok_and(|v| v == original))
+            );
+        }
+    }
+}
+
+#[test]
+fn startup_mixed_history_requires_recovery() {
+    let d = legacy();
+    let dir = d.path();
+    let path = dir.join(HISTORY);
+    let mut rows = stored(&path);
+    for i in 0..55 {
+        rows.as_array_mut().unwrap().push(serde_json::json!({
+          "title":format!("Shelf {i}"),"paths":[dir.join(i.to_string())],"settings":{},"sort":"Added","grid":false,"closed_at":100-i
+        }));
+    }
+    rows.as_array_mut()
+        .unwrap()
+        .insert(1, serde_json::json!({"paths":false}));
+    let original = serde_json::to_vec(&rows).unwrap();
+    fs::write(&path, &original).unwrap();
+    let offer = MixedHistory::offer(&acquire(dir).unwrap_err()).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert!(!dir.join(SCHEMA).exists());
+    let backup = dir.join(format!("history-{}.backup.json", digest(&original)));
+    fs::write(&backup, b"earlier").unwrap();
+    assert!(offer.restore(dir).is_err());
+    assert_eq!(fs::read(&backup).unwrap(), b"earlier");
+    fs::remove_file(&backup).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(offer.restore(dir).is_err());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    fs::write(dir.join(SCHEMA), "99").unwrap();
+    assert!(offer.restore(dir).is_err());
+    fs::remove_file(dir.join(SCHEMA)).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), original);
+    fs::write(&path, b"[]").unwrap();
+    assert!(offer.restore(dir).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"[]");
+    fs::write(&path, &original).unwrap();
+    offer.restore(dir).unwrap();
+    assert_eq!(stored(&path).as_array().unwrap().len(), 56);
+    for _ in 0..2 {
+        let (_owner, _, _) = acquire(dir).unwrap().unwrap();
+        let h = crate::history::History::load(path.clone()).unwrap();
+        assert_eq!(h.entries.len(), 51);
+        assert!(h.entries[0].settings.pinned);
+        assert_eq!(h.entries[50].title, "Shelf 49");
+        assert_eq!(stored(&path)[0]["extension"]["retain"], true);
+        assert_eq!(fs::read(&backup).unwrap(), original);
+    }
+}
+
+#[test]
+fn startup_live_pin_supersedes_closed_bookmark_in_both_orders() {
+    for first in [false, true] {
+        let d = legacy();
+        let dir = d.path();
+        let path = dir.join(HISTORY);
+        let id = Uuid::new_v4();
+        let rows=[first,!first].map(|open|serde_json::json!({
+            "title":if open{"active"}else{"closed"},"paths":[],"folders":[],"id":id,
+            "settings":{"pinned":true},"sort":"Added","grid":true,"closed_at":1,"open":open,"live":open
+        }));
+        fs::write(&path, serde_json::to_vec(&rows).unwrap()).unwrap();
+        for _ in 0..2 {
+            let (_owner, _, _) = acquire(dir).unwrap().unwrap();
+            let h = crate::history::History::load(path.clone()).unwrap();
+            assert!(h.entries.is_empty());
+            assert_eq!(h.open.len(), 1);
+            assert_eq!(h.open[&id].title, "active");
+            assert_eq!(stored(&path)[0]["live"], true);
+        }
+    }
+}
+
+#[gpui::test]
+fn startup_external_changes_fence_all_three_writers(cx: &mut gpui::TestAppContext) {
+    let d = legacy();
+    let dir = d.path();
+    let (_owner, _, _) = acquire(dir).unwrap().unwrap();
+    cx.update(|cx| {
+        crate::app::install_profile(dir, "en", cx);
+        let mut h = crate::history::History::load(dir.join(HISTORY)).unwrap();
+        let repaired = [
+            ("appearance.json", "{}"),
+            ("history.json", "[]"),
+            (
+                "flows.json",
+                r#"{"recipes":{},"defaults":{},"extension":100}"#,
+            ),
+        ];
+        for (f, data) in repaired {
+            fs::write(dir.join(f), data).unwrap();
+        }
+        assert!(h.next_snapshot().save().is_err());
+        assert!(crate::flow::save_test_recipe(cx).is_err());
+        crate::settings::profile::Profile::edit(cx, |a| a.theme = crate::ui::theme::Theme::Light);
+        assert!(cx.global::<crate::settings::profile::Profile>().error);
+        for (f, data) in repaired {
+            assert_eq!(fs::read_to_string(dir.join(f)).unwrap(), data);
+        }
+    });
+}

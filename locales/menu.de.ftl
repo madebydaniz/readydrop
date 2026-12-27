@@ -97,3 +97,7 @@ upd-restart-now = ReadyDrop neu starten
 tour-replay = Schnellstartanleitung…
 profile-too-new = Dieses Profil benötigt eine neuere Version von ReadyDrop. Öffne es mit einer kompatiblen Version.
 profile-damaged = ReadyDrop kann das Profil nicht lesen. Prüfe die Dateien oder stelle eine kompatible Sicherung wieder her.
+profile-recover = Ablagen retten
+profile-recover-detail = Einige Einträge sind beschädigt. Original sichern und nur lesbare Ablagen wiederherstellen? Abbrechen lässt den Verlauf unverändert.
+profile-recovered = Ablagen wiederhergestellt. Öffne ReadyDrop erneut.
+profile-recovery-failed = Wiederherstellung gestoppt. Prüfe Speicher und Originalverlauf vor dem nächsten Start.

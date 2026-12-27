@@ -14,6 +14,7 @@ use platform::macos;
 mod naming;
 mod path_serde;
 mod preview;
+mod profile_store;
 mod properties;
 mod settings;
 mod shelf;

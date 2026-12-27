@@ -1,4 +1,6 @@
+use crate::profile_store::Snapshot;
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::PathBuf,
@@ -42,6 +44,11 @@ pub struct SavedShelf {
 }
 
 impl SavedShelf {
+    pub(crate) fn valid_record(&self) -> bool {
+        (!self.paths.is_empty() || self.settings.pinned)
+            && self.paths.iter().all(|p| p.is_absolute())
+    }
+
     pub(crate) fn pin_subtitle(&self, format_date: impl FnOnce(u64) -> String) -> String {
         if self.open {
             crate::i18n::tr("pin-open")
@@ -103,6 +110,7 @@ pub struct History {
 struct Writes {
     latest: u64,
     damaged: Option<Vec<u8>>,
+    snapshot: Snapshot,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SaveOutcome {
@@ -145,6 +153,7 @@ impl History {
             file: Some(file),
             writes: Arc::new(Mutex::new(Writes {
                 latest: 0,
+                snapshot: Snapshot::from_bytes(&data),
                 damaged: Some(data),
             })),
             ..Self::default()
@@ -176,23 +185,24 @@ impl History {
         };
         let mut migrate = false;
         let rows = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes)?;
-        let mut unreadable = !rows.is_empty();
-        for row in rows {
+
+        let mut original = BTreeMap::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for mut row in rows {
             migrate |= row.get("folders").is_none() || row.get("id").is_none();
-            let Ok(mut entry) = serde_json::from_value::<SavedShelf>(row) else {
-                migrate = true;
-                continue;
-            };
-            if (entry.paths.is_empty() && !entry.settings.pinned)
-                || entry.paths.iter().any(|p| !p.is_absolute())
-            {
-                migrate = true;
-                continue;
+            let mut entry: SavedShelf = serde_json::from_value(row.clone())?;
+            if !entry.valid_record() {
+                return Err(io::ErrorKind::InvalidData.into());
             }
-            unreadable = false;
-            if entry.id.is_nil() || history.entries.iter().any(|old| old.id == entry.id) {
+
+            // A live window and its bookmark share an ID. Two live windows must not.
+            while entry.id.is_nil() || !seen.insert((entry.id, entry.open)) {
                 entry.id = Uuid::new_v4();
                 migrate = true;
+            }
+            row["id"] = entry.id.to_string().into();
+            if entry.open || !history.open.contains_key(&entry.id) {
+                original.insert(entry.id, row);
             }
             if entry.settings.color >= COLORS.len() {
                 entry.settings.color = 0;
@@ -213,15 +223,24 @@ impl History {
                 history.entries.push(Arc::new(entry));
             }
         }
-        if unreadable {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        let total = history.entries.len();
         history
             .entries
             .retain(|entry| !history.open.contains_key(&entry.id));
-        let count = history.entries.len();
+
         history.trim_recent();
-        migrate |= count != history.entries.len();
+        migrate |= total != history.entries.len();
+        let mut snapshot = Snapshot::from_bytes(&bytes);
+        let known = history
+            .open
+            .values()
+            .chain(&history.entries)
+            .collect::<Vec<_>>();
+        snapshot.capture(
+            serde_json::Value::Array(original.into_values().collect()),
+            &known,
+        )?;
+        history.writes.lock().unwrap().snapshot = snapshot;
         if migrate {
             Self::backup(&file, &bytes)?;
             history.save()?;
@@ -256,9 +275,6 @@ impl History {
         writes.latest = self.revision;
         let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(dir)?;
-        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(&serde_json::to_vec(&rows)?)?;
-        temp.as_file_mut().sync_all()?;
         if let Some(bytes) = &writes.damaged {
             if rows.is_empty()
                 || !fs::symlink_metadata(path)?.is_file()
@@ -268,7 +284,14 @@ impl History {
             }
             Self::backup(path, bytes)?;
         }
-        temp.persist(path)?;
+        // A retried Clear may recreate a missing store, but never replace a repair.
+        if rows.is_empty() && !path.try_exists()? {
+            let mut fresh = Snapshot::default();
+            fresh.save(path, &rows)?;
+            writes.snapshot = fresh;
+        } else {
+            writes.snapshot.save(path, &rows)?;
+        }
         writes.damaged = None;
         Ok(SaveOutcome::Committed)
     }
@@ -335,6 +358,11 @@ mod tests {
             })
             .collect::<Vec<_>>();
         rows.insert(1, serde_json::json!({"paths": false}));
+        let damaged = serde_json::to_vec(&rows).unwrap();
+        fs::write(&db, &damaged).unwrap();
+        assert!(History::load(db.clone()).is_err());
+        assert_eq!(fs::read(&db).unwrap(), damaged);
+        rows.remove(1);
         let original = serde_json::to_vec(&rows).unwrap();
         fs::write(&db, &original).unwrap();
         let history = History::load(db.clone()).unwrap();

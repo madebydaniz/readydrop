@@ -282,7 +282,7 @@ pub fn run() -> io::Result<()> {
         Ok(Some(owned)) => owned,
         Ok(None) => return Ok(()),
         Err(error) => {
-            profile::explain(&error);
+            profile::explain(&dir, &error);
             return Err(error);
         }
     };

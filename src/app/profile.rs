@@ -61,10 +61,7 @@ fn validate(stores: &Stores) -> io::Result<()> {
             "flows.json" if flow::valid_store(data) => (),
             HISTORY => {
                 let rows = serde_json::from_slice::<Vec<SavedShelf>>(data)?;
-                if rows
-                    .iter()
-                    .any(|r| r.paths.iter().any(|p| !p.is_absolute()))
-                {
+                if rows.iter().any(|r| !r.valid_record()) {
                     return Err(invalid());
                 }
             }
@@ -74,7 +71,7 @@ fn validate(stores: &Stores) -> io::Result<()> {
     Ok(())
 }
 
-fn inspect(dir: &Path) -> io::Result<Stores> {
+fn read_stores(dir: &Path) -> io::Result<Stores> {
     if let Some(raw) = bytes(&dir.join("installation-id"))?
         && !std::str::from_utf8(&raw).is_ok_and(|s| valid_id(s.trim()))
     {
@@ -100,7 +97,23 @@ fn inspect(dir: &Path) -> io::Result<Stores> {
             stores.insert(name.into(), data);
         }
     }
-    validate(&stores)?;
+    Ok(stores)
+}
+
+fn inspect(dir: &Path) -> io::Result<Stores> {
+    let stores = read_stores(dir)?;
+    if let Err(error) = validate(&stores) {
+        if let Some(raw) = stores.get(HISTORY)
+            && recovery_rows(raw).is_ok()
+        {
+            let hash = digest(raw);
+            let mut other = stores;
+            other.remove(HISTORY);
+            validate(&other)?;
+            return Err(io::Error::new(ErrorKind::InvalidData, MixedHistory(hash)));
+        }
+        return Err(error);
+    }
     Ok(stores)
 }
 
@@ -319,16 +332,89 @@ pub(super) fn acquire(dir: &Path) -> io::Result<Option<(File, bool, bool)>> {
     Ok(Some((lock, fresh, failed)))
 }
 
-pub(super) fn explain(error: &io::Error) {
+#[derive(Debug, Clone)]
+struct MixedHistory(String);
+
+impl std::fmt::Display for MixedHistory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("history contains recoverable shelves")
+    }
+}
+impl std::error::Error for MixedHistory {}
+
+fn recovery_rows(raw: &[u8]) -> io::Result<Vec<serde_json::Value>> {
+    let mut rows: Vec<serde_json::Value> = serde_json::from_slice(raw)?;
+    let count = rows.len();
+    rows.retain(|row| {
+        serde_json::from_value::<SavedShelf>(row.clone()).is_ok_and(|s| s.valid_record())
+    });
+    if rows.is_empty() || count == rows.len() {
+        return Err(invalid());
+    }
+    Ok(rows)
+}
+
+impl MixedHistory {
+    fn offer(error: &io::Error) -> Option<Self> {
+        error.get_ref()?.downcast_ref::<Self>().cloned()
+    }
+    fn restore(&self, dir: &Path) -> io::Result<()> {
+        if !fs::symlink_metadata(dir)?.is_dir() {
+            return Err(invalid());
+        }
+        let _lock = lock_instance(dir)?.ok_or_else(invalid)?;
+        schema(dir, STEPS)?;
+        if bytes(&dir.join(JOURNAL))?.is_some() {
+            return Err(invalid());
+        }
+        let mut stores = read_stores(dir)?;
+        let raw = stores.remove(HISTORY).ok_or_else(invalid)?;
+        if digest(&raw) != self.0 {
+            return Err(invalid());
+        }
+        let repaired = serde_json::to_vec(&recovery_rows(&raw)?)?;
+        stores.insert(HISTORY.to_owned(), repaired.clone());
+        validate(&stores)?;
+        let file = dir.join(HISTORY);
+        if fs::metadata(&file)?.permissions().readonly() {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let backup = format!("history-{}.backup.json", self.0);
+        match bytes(&dir.join(&backup))? {
+            None => put(dir, &backup, &raw, false)?,
+            Some(copy) if copy == raw => (),
+            _ => return Err(invalid()),
+        }
+        schema(dir, STEPS)?;
+        crate::profile_store::Snapshot::from_bytes(&raw).replace(&file, &repaired)
+    }
+    fn response(&self, dir: &Path) -> String {
+        crate::i18n::tr(if self.restore(dir).is_ok() {
+            "profile-recovered"
+        } else {
+            "profile-recovery-failed"
+        })
+    }
+}
+
+pub(super) fn explain(dir: &Path, error: &io::Error) {
     use crate::i18n::{set_language, tr};
     set_language("");
+    let offer = MixedHistory::offer(error);
     let detail = match error.kind() {
+        _ if offer.is_some() => tr("profile-recover-detail"),
         ErrorKind::Unsupported => tr("profile-too-new"),
         ErrorKind::InvalidData | ErrorKind::UnexpectedEof => tr("profile-damaged"),
         _ => tr("setup-state"),
     };
     #[cfg(target_os = "macos")]
-    crate::macos::activation::show_alert("app-data", &detail);
+    if let Some(offer) = offer {
+        if crate::macos::activation::confirm_recovery(&detail) {
+            crate::macos::activation::show_alert("app-data", &offer.response(dir));
+        }
+    } else {
+        crate::macos::activation::show_alert("app-data", &detail);
+    }
     #[cfg(not(target_os = "macos"))]
     {
         use gpui::{AppContext, prelude::*};
@@ -342,19 +428,43 @@ pub(super) fn explain(error: &io::Error) {
                 gpui::div()
             }
         }
+        let dir = dir.to_owned();
         let app = gpui::Application::with_platform(gpui_platform::current_platform(false));
         app.run(move |cx| {
             cx.open_window(gpui::WindowOptions::default(), move |w, cx| {
                 w.set_window_title("ReadyDrop");
+                let buttons = if offer.is_some() {
+                    vec![tr("cancel"), tr("profile-recover")]
+                } else {
+                    vec![tr("ok")]
+                };
+                let handle = w.window_handle();
                 let answer = w.prompt(
                     gpui::PromptLevel::Warning,
                     &tr("app-data"),
                     Some(&detail),
-                    &[tr("ok").as_str()],
+                    &buttons.iter().map(String::as_str).collect::<Vec<_>>(),
                     cx,
                 );
                 cx.spawn(async move |cx| {
-                    let _ = answer.await;
+                    if matches!(answer.await, Ok(1))
+                        && let Some(offer) = offer
+                    {
+                        let message = offer.response(&dir);
+                        if let Ok(result) = cx.update(|cx| {
+                            cx.update_window(handle, |_, w, cx| {
+                                w.prompt(
+                                    gpui::PromptLevel::Info,
+                                    &tr("app-data"),
+                                    Some(&message),
+                                    &[tr("ok").as_str()],
+                                    cx,
+                                )
+                            })
+                        }) {
+                            let _ = result.await;
+                        }
+                    }
                     cx.update(|cx| cx.quit());
                 })
                 .detach();

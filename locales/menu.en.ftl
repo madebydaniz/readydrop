@@ -97,3 +97,7 @@ upd-restart-now = Restart ReadyDrop
 tour-replay = Quick Start…
 profile-too-new = This profile needs a newer version of ReadyDrop. Open it with a compatible version.
 profile-damaged = ReadyDrop can’t read the profile. Check the files or restore a compatible backup before retrying.
+profile-recover = Recover shelves
+profile-recover-detail = Some history entries are damaged. Save a backup of the original and restore only readable shelves? Cancel leaves history untouched.
+profile-recovered = Shelves recovered. Reopen ReadyDrop.
+profile-recovery-failed = Recovery stopped. Check storage and the original history before reopening ReadyDrop.
