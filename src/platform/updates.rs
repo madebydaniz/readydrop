@@ -101,7 +101,7 @@ mod desktop {
                 }
             }
         }
-        pub(crate) fn apply(&self, allowed: bool, _candidate: &str) {
+        pub(crate) fn apply(&self, allowed: bool, _candidate: &str, _request: usize) {
             #[cfg(target_os = "macos")]
             if let Some(lib) = self.library
                 && let Ok(resume) = unsafe { lib.get::<extern "C" fn(bool)>(b"rd_resume") }

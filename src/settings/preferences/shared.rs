@@ -77,7 +77,11 @@ impl Preferences {
         };
         let state = client.stage;
         let mut rows = group(dark);
-        let mut status = tr(state.label());
+        let mut status = tr(if client.unconfirmed {
+            "upd-unconfirmed"
+        } else {
+            state.label()
+        });
         if !client.candidate.is_empty()
             && matches!(
                 state,
@@ -136,7 +140,7 @@ impl Preferences {
                 Stage::Manual | Stage::Failed => Some("upd-copy"),
                 Stage::Available => Some("upd-download"),
                 Stage::Downloaded => Some("upd-apply"),
-                Stage::Restart => Some("upd-restart-now"),
+                Stage::Restart | Stage::RestartFailed => Some("upd-restart-now"),
                 _ => None,
             } {
                 controls = controls.child(

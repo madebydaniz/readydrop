@@ -83,17 +83,17 @@ impl Driver {
         });
         Stage::Checking
     }
-    pub(crate) fn apply(&self, allowed: bool, candidate: &str) {
+    pub(crate) fn apply(&self, allowed: bool, candidate: &str, request: usize) {
         if allowed {
-            transfer(self.0.clone(), candidate.into(), false)
+            transfer(self.0.clone(), candidate.into(), false, request)
         }
     }
 }
 
-pub(crate) fn download(tx: Sender<Event>, version: String) {
-    transfer(tx, version, true)
+pub(crate) fn download(tx: Sender<Event>, version: String, request: usize) {
+    transfer(tx, version, true, request)
 }
-fn transfer(tx: Sender<Event>, version: String, download: bool) {
+fn transfer(tx: Sender<Event>, version: String, download: bool, request: usize) {
     std::thread::spawn(move || {
         let result = if !packagekit() {
             Stage::Manual
@@ -115,7 +115,7 @@ fn transfer(tx: Sender<Event>, version: String, download: bool) {
         } else {
             Stage::Failed
         };
-        let _ = tx.send(Event::State(result));
+        let _ = tx.send(Event::Transfer(request, result));
     });
 }
 

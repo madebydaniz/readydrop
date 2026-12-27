@@ -104,13 +104,15 @@ pub(crate) enum Stage {
     Manual,
     #[cfg(target_os = "linux")]
     Downloaded,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(test, target_os = "linux"))]
     Restart,
+    #[cfg(any(test, target_os = "linux"))]
+    RestartFailed,
 }
 impl Stage {
     pub fn can_check(self) -> bool {
-        #[cfg(target_os = "linux")]
-        if self == Self::Restart {
+        #[cfg(any(test, target_os = "linux"))]
+        if matches!(self, Self::Restart | Self::RestartFailed) {
             return false;
         }
         !matches!(
@@ -136,14 +138,18 @@ impl Stage {
             Self::Manual => "upd-manual",
             #[cfg(target_os = "linux")]
             Self::Downloaded => "upd-downloaded",
-            #[cfg(target_os = "linux")]
+            #[cfg(any(test, target_os = "linux"))]
             Self::Restart => "upd-restart",
+            #[cfg(any(test, target_os = "linux"))]
+            Self::RestartFailed => "upd-restart-failed",
         }
     }
 }
 
 pub(crate) enum Event {
     State(Stage),
+    #[cfg(any(test, target_os = "linux"))]
+    Transfer(usize, Stage),
     #[cfg(windows)]
     Shutdown,
     #[cfg(target_os = "linux")]
@@ -195,12 +201,16 @@ pub(crate) fn installing(cx: &App) -> bool {
 pub(crate) struct Client {
     gate: Gate,
     pub stage: Stage,
+    pub unconfirmed: bool,
     pub candidate: String,
     driver: Option<native::Driver>,
     #[cfg(target_os = "linux")]
     sender: mpsc::Sender<Event>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(test, target_os = "linux"))]
     restarting: bool,
+    #[cfg(test)]
+    restarts: usize,
+    transaction: usize,
     next: Instant,
 }
 impl Global for Client {}
@@ -226,19 +236,23 @@ pub(crate) fn auto_changed(cx: &mut App) {
         cx.global_mut::<Client>().next = Instant::now();
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 pub(crate) fn linux_action(cx: &mut App) {
     let c = cx.global_mut::<Client>();
     match c.stage {
+        #[cfg(target_os = "linux")]
         Stage::Available => {
             c.stage = Stage::Downloading;
-            native::download(c.sender.clone(), c.candidate.clone());
+            c.transaction += 1;
+            native::download(c.sender.clone(), c.candidate.clone(), c.transaction);
         }
+        #[cfg(target_os = "linux")]
         Stage::Downloaded => c.stage = Stage::Waiting,
-        Stage::Restart => {
+        Stage::Restart | Stage::RestartFailed => {
             c.restarting = true;
             c.stage = Stage::Waiting;
         }
+        #[cfg(target_os = "linux")]
         Stage::Manual | Stage::Failed => {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(native::MANUAL.into()))
         }
@@ -248,11 +262,41 @@ pub(crate) fn linux_action(cx: &mut App) {
 }
 fn handle(event: Event, cx: &mut App) {
     let c = cx.global_mut::<Client>();
-    #[cfg(target_os = "macos")]
-    let Event::State(stage) = event;
-    #[cfg(not(target_os = "macos"))]
     let stage = match event {
-        Event::State(state) => state,
+        Event::State(state) => {
+            // Desktop status callbacks have no request ID. A status message
+            // alone cannot prove a pending permit or installer has ended.
+            if matches!(c.stage, Stage::Waiting | Stage::Installing) {
+                if c.stage == Stage::Installing
+                    && matches!(state, Stage::Idle | Stage::Failed)
+                    && !c.unconfirmed
+                {
+                    c.unconfirmed = true;
+                    cx.refresh_windows();
+                }
+                return;
+            }
+            #[cfg(any(test, target_os = "linux"))]
+            if matches!(c.stage, Stage::Restart | Stage::RestartFailed) {
+                return;
+            }
+            #[cfg(target_os = "linux")]
+            if c.stage == Stage::Downloading {
+                return;
+            }
+            state
+        }
+        #[cfg(any(test, target_os = "linux"))]
+        Event::Transfer(id, result) => {
+            if id == 0
+                || c.transaction != id
+                || !matches!(c.stage, Stage::Installing | Stage::Downloading)
+            {
+                return;
+            }
+            c.gate.installing = false;
+            result
+        }
         #[cfg(windows)]
         Event::Shutdown => {
             if c.gate.installing {
@@ -269,37 +313,26 @@ fn handle(event: Event, cx: &mut App) {
             Stage::Available
         }
     };
-    // A check notification cannot release the install reservation or replace
-    // a pending decision. Cancellation and errors still end the transaction.
-    if matches!(c.stage, Stage::Waiting | Stage::Installing)
-        && matches!(
-            stage,
-            Stage::Checking
-                | Stage::Current
-                | Stage::Available
-                | Stage::Downloading
-                | Stage::Waiting
-        )
-    {
-        return;
-    }
-    if matches!(stage, Stage::Failed | Stage::Idle | Stage::Current) {
-        c.gate.installing = false;
-    }
-    #[cfg(target_os = "linux")]
-    if matches!(stage, Stage::Restart | Stage::Manual) {
-        c.gate.installing = false;
-    }
     if let Some(dir) = option_env!("RD_UPDATER_TEST_PROFILE") {
         let _ = std::fs::write(std::path::Path::new(dir).join("phase"), stage.label());
     }
+    c.unconfirmed = false;
     c.stage = stage;
     cx.refresh_windows();
 }
 fn tick(cx: &mut App) {
     let c = cx.global::<Client>();
     if c.stage == Stage::Waiting {
-        let queued = auto::outstanding(cx);
+        let queued = auto::outstanding(cx)
+            || cx.windows().into_iter().any(|handle| {
+                handle.downcast::<crate::ShelfWindow>().is_some_and(|h| {
+                    h.read(cx).ok().is_none_or(|s| {
+                        s.action_panel.is_some()
+                            || s.editor.is_some()
+                            || s.transfer_dialog.is_some()
+                    })
+                })
+            });
         if !cx.global_mut::<Client>().gate.reserve(queued) {
             return;
         }
@@ -311,17 +344,29 @@ fn tick(cx: &mut App) {
             Stage::Failed
         };
         c.gate.installing = saved;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(test, target_os = "linux"))]
         if c.restarting {
             c.restarting = false;
             if saved {
-                cx.set_restart_path("/opt/readydrop/readydrop".into());
-                cx.restart();
+                c.transaction += 1;
+                #[cfg(test)]
+                {
+                    c.restarts += 1;
+                }
+                #[cfg(not(test))]
+                {
+                    cx.set_restart_path("/opt/readydrop/readydrop".into());
+                    cx.restart();
+                }
+            } else {
+                c.stage = Stage::RestartFailed;
             }
+            cx.refresh_windows();
             return;
         }
+        c.transaction += 1;
         if let Some(d) = &c.driver {
-            d.apply(saved, &c.candidate)
+            d.apply(saved, &c.candidate, c.transaction);
         }
         cx.refresh_windows();
     } else if cx.global::<Profile>().options.check_updates
@@ -340,13 +385,17 @@ pub(crate) fn install(cx: &mut App) {
     cx.set_global(Client {
         gate: Gate::default(),
         stage,
+        unconfirmed: false,
         driver,
         candidate: String::new(),
         next: Instant::now(),
         #[cfg(target_os = "linux")]
         sender: tx,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(test, target_os = "linux"))]
         restarting: false,
+        #[cfg(test)]
+        restarts: 0,
+        transaction: 0,
     });
     if option_env!("RD_UPDATER_TEST_PROFILE").is_some() {
         #[cfg(target_os = "macos")]
@@ -397,6 +446,125 @@ pub(crate) fn install(cx: &mut App) {
 mod tests {
     use super::*;
     #[gpui::test]
+    fn waiting_update_respects_an_open_shelf_editor(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::flow::ui::install(cx, dir.path().join("flows.json"));
+            recovery::install(cx, dir.path().join("history.json"));
+            install(cx);
+        });
+        let (shelf, w) = cx.add_window_view(crate::ShelfWindow::new);
+        let src = dir.path().join("Draft.md");
+        std::fs::write(&src, "private").unwrap();
+        w.update(|w, cx| {
+            shelf.update(cx, |v, cx| {
+                v.shelf.add(&[src]);
+                v.perform(crate::ShelfAction::Redact, w, cx)
+            })
+        });
+        w.run_until_parked();
+        crate::ui::components::form::click(w, "red-phrase");
+        w.simulate_input("private");
+        w.run_until_parked();
+        cx.update(|cx| {
+            assert!(shelf.read(cx).action_panel.is_some());
+            handle(Event::State(Stage::Waiting), cx);
+            tick(cx);
+            assert_eq!(cx.global::<Client>().stage, Stage::Waiting);
+        });
+    }
+    #[gpui::test]
+    fn restart_retries_snapshot_without_a_second_install(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("history.json");
+        let file = dir.path().join("work.txt");
+        std::fs::write(&file, b"work").unwrap();
+        cx.update(|cx| {
+            recovery::install(cx, db.clone());
+            install(cx);
+        });
+        let (shelf, _w) = cx.add_window_view(crate::ShelfWindow::new);
+        cx.update(|cx| {
+            shelf.update(cx, |v, _| v.shelf.add(std::slice::from_ref(&file)));
+            let client = cx.global_mut::<Client>();
+            client.stage = Stage::Restart;
+            client.transaction = 2;
+            std::fs::create_dir(&db).unwrap();
+            linux_action(cx);
+            let held = work(cx).unwrap();
+            tick(cx);
+            assert_eq!(cx.global::<Client>().stage, Stage::Waiting);
+            drop(held);
+            tick(cx);
+            assert_eq!(cx.global::<Client>().stage, Stage::RestartFailed);
+            assert!(!installing(cx));
+            std::fs::remove_dir(&db).unwrap();
+            handle(Event::State(Stage::Idle), cx);
+            linux_action(cx);
+            tick(cx);
+            handle(Event::Transfer(2, Stage::Failed), cx);
+            linux_action(cx);
+            assert_eq!(cx.global::<Client>().restarts, 1);
+            assert_eq!(cx.global::<Client>().transaction, 3);
+            assert!(installing(cx));
+            let h = crate::history::History::load(db.clone()).unwrap();
+            assert_eq!(h.open[&shelf.read(cx).history_id].paths, [file]);
+        });
+    }
+
+    #[gpui::test]
+    fn old_terminal_notifications_never_release_current_install(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            recovery::install(cx, dir.path().join("history.json"));
+            install(cx);
+            handle(Event::State(Stage::Waiting), cx);
+            for phase in [Stage::Waiting, Stage::Installing] {
+                for event in [Stage::Idle, Stage::Failed] {
+                    handle(Event::State(event), cx);
+                    assert_eq!(cx.global::<Client>().stage, phase);
+                    assert_eq!(installing(cx), phase == Stage::Installing);
+                }
+                if phase == Stage::Waiting {
+                    tick(cx);
+                }
+            }
+        });
+    }
+    #[gpui::test]
+    fn only_a_matching_install_completion_releases_the_permit(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::settings::profile::install(dir.path(), "en", cx);
+            recovery::install(cx, dir.path().join("history.json"));
+            install(cx);
+            let mut last = 0;
+            for end in [Stage::Failed, Stage::Idle] {
+                handle(Event::State(Stage::Waiting), cx);
+                tick(cx);
+                let current = cx.global::<Client>().transaction;
+                assert_ne!(last, current);
+                let (tx, rx) = mpsc::channel();
+                for _ in 0..100 {
+                    tick(cx);
+                    assert!(rx.try_recv().is_err());
+                    assert!(work(cx).is_none());
+                }
+                handle(Event::State(Stage::Idle), cx);
+                assert!(cx.global::<Client>().unconfirmed);
+                handle(Event::Transfer(last, Stage::Failed), cx);
+                assert!(installing(cx));
+                tx.send(Event::Transfer(current, end)).unwrap();
+                handle(rx.recv().unwrap(), cx);
+                assert_eq!(cx.global::<Client>().stage, end);
+                assert!(!cx.global::<Client>().unconfirmed);
+                assert!(work(cx).is_some());
+                last = current;
+            }
+        });
+    }
+
+    #[gpui::test]
     fn late_check_events_cannot_unlock_an_accepted_install(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         cx.update(|cx| {
@@ -414,7 +582,10 @@ mod tests {
                 assert_eq!(cx.global::<Client>().stage, Stage::Installing);
                 assert!(work(cx).is_none());
             }
-            handle(Event::State(Stage::Failed), cx);
+            handle(
+                Event::Transfer(cx.global::<Client>().transaction, Stage::Failed),
+                cx,
+            );
             assert!(work(cx).is_some());
         });
     }
@@ -531,7 +702,10 @@ mod tests {
             assert_eq!(cx.global::<Client>().stage, Stage::Installing);
             assert!(file.is_file());
             assert!(work(cx).is_none());
-            handle(Event::State(Stage::Failed), cx);
+            handle(
+                Event::Transfer(cx.global::<Client>().transaction, Stage::Failed),
+                cx,
+            );
             assert!(work(cx).is_some());
         });
     }
