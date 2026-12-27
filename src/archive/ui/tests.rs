@@ -498,7 +498,7 @@ fn shelf_panels_keep_app_defaults_read_only(cx: &mut gpui::TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
-fn ordinary_zip_after_practice_keeps_the_selected_input_and_defaults(
+fn ordinary_zip_after_onboarding_keeps_the_selected_input_and_defaults(
     cx: &mut gpui::TestAppContext,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -524,13 +524,12 @@ fn ordinary_zip_after_practice_keeps_the_selected_input_and_defaults(
         owner.update(cx, |v, cx| {
             v.shelf
                 .add_results(&[path.clone(), other], std::slice::from_ref(&path));
-            v.open_tour(crate::archive::practice::Entry::Zip, win, cx);
+            v.open_tour(crate::onboarding::Entry::Quick, win, cx);
         })
     });
     w.run_until_parked();
     use crate::ui::components::form::click;
-    click(w, "tour-add");
-    click(w, "transfer-skip");
+    click(w, "tour-close");
     w.update(|win, cx| owner.update(cx, |v, cx| v.perform(crate::ShelfAction::Archive, win, cx)));
     w.run_until_parked();
     w.executor().advance_clock(Duration::from_millis(150));
@@ -555,9 +554,5 @@ fn ordinary_zip_after_practice_keeps_the_selected_input_and_defaults(
         "normal"
     );
     assert_eq!(fs::read(defaults).unwrap(), initial);
-    assert!(
-        !fs::read_to_string(history)
-            .unwrap()
-            .contains("readydrop-practice")
-    );
+    assert!(fs::read_to_string(history).unwrap().contains("normal.zip"));
 }

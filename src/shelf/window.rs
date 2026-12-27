@@ -1,3 +1,4 @@
+use crate::onboarding;
 #[cfg(target_os = "macos")]
 pub(crate) mod menu;
 mod render;
@@ -380,7 +381,7 @@ impl ShelfWindow {
             .unwrap()
     }
 
-    pub(crate) fn can_practice(&self) -> bool {
+    pub(crate) fn can_onboarding(&self) -> bool {
         self.action_panel.is_none()
             && self.running.is_none()
             && self.retry.is_none()
@@ -391,21 +392,21 @@ impl ShelfWindow {
             && self.editor.is_none()
     }
 
-    pub(crate) fn practice(&self) -> Option<gpui::Entity<archive::practice::Practice>> {
+    pub(crate) fn onboarding(&self) -> Option<gpui::Entity<onboarding::Onboarding>> {
         self.action_panel.as_ref()?.view.clone().downcast().ok()
     }
 
     pub(crate) fn open_tour(
         &mut self,
-        entry: archive::practice::Entry,
+        entry: onboarding::Entry,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(panel) = self.practice() {
+        if let Some(panel) = self.onboarding() {
             panel.update(cx, |v, cx| v.reopen(entry, w, cx));
             return;
         }
-        if !self.can_practice() {
+        if !self.can_onboarding() {
             return;
         }
         if self.popup.is_some() {
@@ -418,13 +419,13 @@ impl ShelfWindow {
 
     pub(crate) fn mount_tour(
         &mut self,
-        entry: archive::practice::Entry,
+        entry: onboarding::Entry,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let previous = w.focused(cx);
         let dock = self.motion.is_some();
-        let panel = cx.new(|cx| archive::practice::Practice::new(entry, dock, w, cx));
+        let panel = cx.new(|cx| onboarding::Onboarding::new(entry, dock, w, cx));
         self.action_panel = Some(InlinePanel {
             view: panel.into(),
             scrolls_body: true,
@@ -439,8 +440,8 @@ impl ShelfWindow {
         cx.notify();
     }
 
-    pub(crate) fn interrupt_practice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(panel) = self.practice() {
+    pub(crate) fn interrupt_onboarding(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.onboarding() {
             panel.update(cx, |v, cx| v.dismiss(cx));
             self.restore_shelf(w, cx);
         }
@@ -448,7 +449,7 @@ impl ShelfWindow {
 
     pub(crate) fn restore_shelf(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let previous = self
-            .practice()
+            .onboarding()
             .and_then(|_| self.action_panel.as_ref()?.previous.clone());
         let home = self.action_panel.take().and_then(|panel| panel.home);
         w.focus(previous.as_ref().unwrap_or(&self.focus), cx);
@@ -492,7 +493,7 @@ impl ShelfWindow {
         cx: &mut Context<Self>,
     ) {
         use crate::platform::shelf::ResizeStyle;
-        let style = if self.practice().is_some() || home.is_some() {
+        let style = if self.onboarding().is_some() || home.is_some() {
             ResizeStyle::Immediate
         } else if self.requested == panel_size(!self.expanded) && size == panel_size(self.expanded)
         {
@@ -520,7 +521,7 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.interrupt_practice(window, cx);
+        self.interrupt_onboarding(window, cx);
         self.shelf.add_results(paths, selected);
         self.watch_files(window, cx);
         self.refresh_title(window, cx);
@@ -533,7 +534,7 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.interrupt_practice(window, cx);
+        self.interrupt_onboarding(window, cx);
         self.popup = None;
         self.dismiss_editor(window, cx);
         let before = self.shelf.items.len();

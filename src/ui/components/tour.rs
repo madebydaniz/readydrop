@@ -4,10 +4,7 @@ use super::{
     form,
     theme::{self, Palette},
 };
-use crate::{
-    i18n::{counted, locale, rtl, tr},
-    transfer::Batch,
-};
+use crate::i18n::{locale, rtl, tr};
 use gpui::{
     Div, FontWeight, Image, ImageFormat, ObjectFit, Pixels, Role, Size, div, img, prelude::*, px,
     rgb, rgba, size,
@@ -69,7 +66,6 @@ mod setup;
 pub(crate) struct Labels {
     lang: &'static str,
     messages: std::cell::RefCell<std::collections::HashMap<&'static str, String>>,
-    steps: [String; 3],
 }
 
 impl Labels {
@@ -77,7 +73,6 @@ impl Labels {
         Self {
             lang: locale(),
             messages: Default::default(),
-            steps: std::array::from_fn(|i| counted("tour-step", i + 1)),
         }
     }
 
@@ -104,19 +99,6 @@ pub(crate) struct Layout<'a> {
     art: f32,
     scene: f32,
     width: f32,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum Action {
-    Back,
-    Skip,
-    Add,
-    Create,
-    PickAgain,
-    Retry,
-    Cancel,
-    Reveal,
-    Finish,
 }
 
 impl<'a> Layout<'a> {
@@ -156,21 +138,8 @@ impl<'a> Layout<'a> {
         if self.compact { compact } else { regular }
     }
 
-    pub fn copy(self, full: &'static str, short: &'static str) -> String {
-        self.labels.text(if self.compact { short } else { full })
-    }
-
     pub fn hero(self, colors: Palette, content: impl IntoElement) -> Div {
         self.banner(colors, content, self.scene)
-    }
-
-    // The ZIP introduction can show Skip. The file tiles and result use the full banner.
-    pub fn exercise_banner(self, colors: Palette, content: impl IntoElement, step: usize) -> Div {
-        if step == 1 {
-            self.hero(colors, content)
-        } else {
-            self.banner(colors, content, self.art - 1.)
-        }
     }
 
     fn banner(self, colors: Palette, content: impl IntoElement, height: f32) -> Div {
@@ -196,141 +165,6 @@ impl<'a> Layout<'a> {
                     .items_center()
                     .child(content),
             )
-    }
-
-    pub fn exercise(self, colors: Palette) -> Div {
-        let Scene::Layers(layers) = scenes::EXERCISE else {
-            unreachable!()
-        };
-        scene::illustration(layers, 0, self.scene / 280., colors.dark)
-    }
-
-    pub fn notes(self) -> Div {
-        form::line().gap(px(self.pick(24., 14.)))
-    }
-
-    pub fn tile(self, first: bool, name: String, selected: bool) -> Control {
-        let id = if first { "tour-first" } else { "tour-second" };
-        let radius = self.pick(21., 13.);
-        let check = self.pick(24., 19.);
-        let border = if selected { 2. } else { 1. };
-        let inset = self.pick(7., 4.5) - border;
-        let front = if selected { 0x0456c7ff } else { 0x082051c0 };
-        let height = self.pick(118., if self.short { 39. } else { 57. });
-        let note = img(if first { plan() } else { art!("notes") })
-            .w(px(height * 112. / 144.))
-            .h(px(height))
-            .object_fit(ObjectFit::Contain);
-        let tick = div()
-            .absolute()
-            .top(px(inset))
-            .when(rtl(), |s| s.left(px(inset)))
-            .when(!rtl(), |s| s.right(px(inset)))
-            .flex()
-            .justify_center()
-            .items_center()
-            .size(px(check))
-            .rounded_full()
-            .border_2()
-            .border_color(rgb(theme::ON_PRIMARY))
-            .bg(rgba(if selected { 0x095ad0ff } else { 0x153670aa }))
-            .when(selected, |s| {
-                s.child(crate::icon(
-                    "M5 12l5 5L19 6",
-                    self.pick(18., 15.),
-                    theme::ON_PRIMARY,
-                ))
-            });
-        let label = div()
-            .absolute()
-            .bottom(px(self.pick(13., 5.) - border))
-            .w(px(self.pick(116., 96.)))
-            .h(px(self.pick(27., 21.)))
-            .rounded_full()
-            .bg(rgba(front))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(rgb(theme::ON_PRIMARY))
-            .text_size(px(self.pick(13.2, 11.8)))
-            .font_weight(FontWeight::MEDIUM)
-            .child(form::ltr(name.clone()));
-        let tile = control(id)
-            .debug_selector(move || id.into())
-            .tab_index(1)
-            .role(Role::CheckBox)
-            .aria_label(name)
-            .aria_toggled(if selected {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
-            .cursor_pointer()
-            .relative()
-            .flex()
-            .flex_col()
-            .items_center()
-            .w(px(self.pick(143., 117.)))
-            .h(px(self.pick(174., if self.short { 71. } else { 92. })))
-            .rounded(px(radius))
-            .bg(rgba(if selected { 0xffffff52 } else { 0xffffff2b }))
-            .border(px(border))
-            .border_color(rgba(if selected { 0xffffffff } else { 0xffffffbc }))
-            .hover(|s| s.bg(rgba(if selected { 0xffffff69 } else { 0xffffff40 })))
-            .focus_visible(|s| s.border(px(3.)).border_color(rgb(0x082353)).shadow_md())
-            .child(
-                div()
-                    .absolute()
-                    .top(px(self.pick(14., 5.) - border))
-                    .child(note),
-            )
-            .child(tick)
-            .child(label);
-        Control::plain(tile)
-    }
-
-    pub fn result(self, name: String, size: String, batch: Batch) -> Control {
-        let icon_height = self
-            .pick(190., if self.short { 86. } else { 107. })
-            .min(self.art - self.pick(56., 34.));
-        let pill = div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(self.pick(21., 16.)))
-            .h(px(self.pick(31., 23.)))
-            .rounded_full()
-            .border_1()
-            .border_color(rgba(0xffffff52))
-            .text_color(rgb(theme::ON_PRIMARY))
-            .bg(rgba(0x082353cb))
-            .child(
-                div()
-                    .text_size(px(self.pick(14., 12.)))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(form::ltr(name.clone())),
-            )
-            .child(
-                div()
-                    .text_size(px(self.pick(13., 11.2)))
-                    .child(form::ltr(size.clone())),
-            );
-        let face = div()
-            .w(px(self.pick(266., 218.)))
-            .flex()
-            .flex_col()
-            .items_center()
-            .mb(px(self.pick(19., 9.)))
-            .gap(px(self.pick(4., 0.)))
-            .child(
-                img(art!("archive"))
-                    .w_full()
-                    .h(px(icon_height))
-                    .object_fit(ObjectFit::Contain),
-            )
-            .child(pill);
-        form::drag_file(name, face, size, batch)
     }
 
     pub fn message(self, colors: Palette, title: &'static str, hint: String, error: bool) -> Div {
@@ -376,133 +210,5 @@ impl<'a> Layout<'a> {
                     }))
                     .child(hint),
             )
-    }
-
-    pub fn footer(self, colors: Palette, step: usize, leading: Button, trailing: Button) -> Div {
-        let step = step.clamp(1, self.labels.steps.len());
-        let inset = self.pick(24., 14.);
-        let mut dots = form::line()
-            .justify_center()
-            .id("tour-progress")
-            .role(Role::ProgressIndicator)
-            .aria_label(self.labels.steps[step - 1].clone())
-            .aria_min_numeric_value(1.)
-            .aria_max_numeric_value(3.)
-            .aria_numeric_value(step as f64);
-        for n in 1..=3 {
-            let diameter = if n == step {
-                self.pick(8., 7.)
-            } else {
-                self.pick(6.6, 6.)
-            };
-            dots = dots.child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .size(px(self.pick(14., 12.)))
-                    .child(div().size(px(diameter)).rounded_full().bg(if n == step {
-                        rgb(colors.focus)
-                    } else {
-                        rgba(colors.border)
-                    })),
-            );
-        }
-        let narrow = self.width < 380.;
-        let position = div()
-            .absolute()
-            .left_0()
-            .w_full()
-            .flex()
-            .justify_center()
-            .when(narrow, |s| s.top(px(-18.)))
-            .child(dots);
-        form::line()
-            .relative()
-            .w_full()
-            .flex_none()
-            .justify_between()
-            .px(px(inset - 1.))
-            .mb(px(inset - 1.))
-            .when(narrow, |s| s.mt(px(18.)))
-            .child(position)
-            .child(leading)
-            .child(trailing)
-    }
-
-    pub fn action(self, action: Action, enabled: bool) -> Button {
-        use Action::*;
-        let (id, selector, label) = match action {
-            Back => ("tour-back", "tour-back", "tour-explore-ui-back"),
-            Skip => ("transfer-skip", "transfer-skip", "tour-skip"),
-            Add => (
-                "tour-add",
-                "tour-add",
-                if self.compact {
-                    "tour-add-small"
-                } else {
-                    "tour-add"
-                },
-            ),
-            Create => ("tour-zip", "arc-create-zip", "tour-create"),
-            PickAgain => ("tour-zip", "arc-retry", "tour-create"),
-            Retry => ("tour-zip", "arc-retry", "tour-retry"),
-            Cancel => ("cancel", "cancel", "cancel"),
-            Reveal => (
-                "video-reveal",
-                "video-reveal",
-                if cfg!(target_os = "macos") {
-                    "tour-show"
-                } else {
-                    "video-reveal"
-                },
-            ),
-            Finish => ("tour-finish", "tour-finish", "tour-finish"),
-        };
-        let quiet = matches!(action, Skip);
-        let primary = !matches!(action, Skip | Back | Reveal);
-        let w = match (action, locale()) {
-            (Add, "de") => self.pick(186., 152.),
-            (Add, "fa") => self.pick(184., 124.),
-            (Add, _) => self.pick(163., 118.),
-            (Create | PickAgain | Retry, "de") => self.pick(155., 138.),
-            (Create | PickAgain | Retry, "fa") => self.pick(152., 132.),
-            (Create | PickAgain | Retry, _) => self.pick(142., 115.),
-            (Finish, "fa") => self.pick(138., 114.),
-            (Finish, _) => self.pick(100., 82.),
-            (Reveal, "de") => self.pick(160., 138.),
-            (Reveal, _) => self.pick(147., 125.),
-            (_, "de" | "fa") => self.pick(132., 118.),
-            _ => self.pick(90., 74.),
-        };
-        let mut button = button::titled(
-            id,
-            selector,
-            self.labels.text(label),
-            if primary {
-                ButtonStyle::Primary
-            } else {
-                ButtonStyle::Normal
-            },
-            enabled.into(),
-        )
-        .size(ButtonSize::Tour {
-            width: w.min(self.width / 2. - self.pick(48., 15.)),
-            height: self.pick(36., 30.),
-            font: if rtl() {
-                self.pick(14.1, 12.8)
-            } else {
-                self.pick(13.6, 12.4)
-            },
-            quiet,
-        });
-        if primary {
-            button = button.after_content();
-        }
-        match action {
-            Add => button.help(self.labels.text("tour-help")),
-            Finish => button.help(self.labels.text("tour-life")),
-            _ => button,
-        }
     }
 }

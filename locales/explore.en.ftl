@@ -76,13 +76,7 @@ tour-explore-compare-hint = Open Before / after in the video results.
 tour-explore-retry = Retry failed files
 tour-explore-retry-hint = Fix the problem, then choose Retry.
     Finished files stay in the results.
-tour-explore-archive = Create a ZIP
-tour-explore-archive-hint = Select files from different folders.
-    Pack them into one ZIP to share.
-tour-explore-protect = Protect an archive
-tour-explore-protect-hint = Set a password for a ZIP or 7z archive.
-    The practice ZIP has no password.
-tour-explore-ui-lesson = Make your first ZIP
-tour-explore-ui-caption = Try it with two sample notes.
-    Your own files stay untouched.
-tour-explore-ui-small = Practice with two sample notes.
+tour-explore-archive = Create a ZIP archive
+tour-explore-archive-hint = Combine files and folders in a single ZIP archive for easy sharing.
+tour-explore-protect = Protect an archive with a password
+tour-explore-protect-hint = Set a password when creating a ZIP or 7z archive to protect sensitive files.

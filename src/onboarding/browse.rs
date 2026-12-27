@@ -6,22 +6,18 @@ pub(crate) enum Entry {
     Resume,
     Setup,
     Quick,
-    Catalog,
-    Zip,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
     Guide,
     Catalog(usize),
-    Exercise,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Nav {
     Catalog,
     Back,
-    Practice,
     Quick,
     Full,
     Step(bool),
@@ -136,11 +132,10 @@ pub(super) struct Browse {
     quick: Vec<usize>,
     pub short: bool,
     pub pos: usize,
-    origin: Option<View>,
 }
 
 impl Browse {
-    pub fn new(entry: Entry, allow: impl Fn(&str) -> bool) -> Self {
+    pub fn new(allow: impl Fn(&str) -> bool) -> Self {
         let mut full = Vec::new();
         let mut quick = Vec::new();
         let mut chapters = Vec::new();
@@ -156,25 +151,14 @@ impl Browse {
                 quick.push(start + preferred);
             }
         }
-        let view = match entry {
-            Entry::Zip => View::Exercise,
-            _ if full.is_empty() => View::Exercise,
-            Entry::Catalog => View::Catalog(chapters[0]),
-            Entry::Quick | Entry::Welcome | Entry::Resume | Entry::Setup => View::Guide,
-        };
         Self {
             full,
             chapters,
             quick,
             short: true,
             pos: 0,
-            view,
-            origin: None,
+            view: View::Guide,
         }
-    }
-
-    pub fn can_return(&self) -> bool {
-        self.origin.is_some()
     }
 
     pub fn len(&self) -> usize {
@@ -196,32 +180,16 @@ impl Browse {
 
     pub fn navigate(&mut self, nav: Nav) -> bool {
         use Nav::*;
-        use View::{Exercise, Guide};
+        use View::Guide;
         match (self.view, nav) {
-            (Guide | Exercise, Nav::Catalog) => {
+            (Guide, Nav::Catalog) => {
                 let Some((topic, _)) = self.current() else {
                     return false;
                 };
-                self.view = match self.origin.take() {
-                    Some(View::Catalog(previous)) => View::Catalog(previous),
-                    _ => View::Catalog(topic),
-                };
+                self.view = View::Catalog(topic);
             }
             (View::Catalog(_), Back) => self.view = Guide,
-            (Exercise, Back) => {
-                let Some(origin) = self.origin.take() else {
-                    return false;
-                };
-                self.view = origin;
-            }
-            (Guide | View::Catalog(_), Practice) => {
-                self.origin = Some(self.view);
-                self.view = Exercise;
-            }
-            (Guide | View::Catalog(_), Quick | Full) | (Exercise, Quick)
-                if !self.full.is_empty() =>
-            {
-                self.origin = None;
+            (Guide | View::Catalog(_), Quick | Full) if !self.full.is_empty() => {
                 self.short = nav == Quick;
                 self.pos = 0;
                 self.view = Guide;
@@ -272,7 +240,7 @@ mod tests {
 
     #[test]
     fn tour_catalog_all_jumps_bounds_and_return_paths() {
-        let mut book = Browse::new(Entry::Quick, |_| true);
+        let mut book = Browse::new(|_| true);
         assert_eq!((book.len(), book.full.len()), (7, 35));
         assert_eq!(
             book.full
@@ -288,9 +256,6 @@ mod tests {
             assert!(book.navigate(Catalog));
             assert_eq!(book.view, View::Catalog(i));
             assert!(book.navigate(Cycle(true)));
-            assert!(book.navigate(Practice));
-            assert!(!book.navigate(Full));
-            assert!(book.navigate(Back));
             assert_eq!(book.view, View::Catalog((i + 1) % 7));
             assert!(book.navigate(Back));
             assert_eq!(book.current().unwrap().1.id, key);
@@ -319,10 +284,9 @@ mod tests {
 
     #[test]
     fn tour_filtered_topics_keep_their_ids_and_fall_back_to_available_lessons() {
-        let mut book = Browse::new(Entry::Catalog, |id| {
-            matches!(id, "collect" | "pin" | "archive" | "protect")
-        });
+        let mut book = Browse::new(|id| matches!(id, "collect" | "pin" | "archive" | "protect"));
         assert_eq!(book.chapters, [0, 1, 6]);
+        assert!(book.navigate(Catalog));
         assert_eq!(book.len(), 3);
         assert!(book.navigate(Cycle(false)));
         assert_eq!(book.view, View::Catalog(6));
@@ -336,36 +300,9 @@ mod tests {
             assert_eq!(book.current().unwrap().1.id, key);
             book.navigate(Step(true));
         }
-        let mut none = Browse::new(Entry::Catalog, |_| false);
-        assert_eq!(none.view, View::Exercise);
+        let mut none = Browse::new(|_| false);
+        assert!(!none.navigate(Catalog));
         assert!(none.current().is_none());
         assert!(!none.navigate(Back));
-    }
-
-    #[test]
-    fn tour_idle_zip_menu_routes_keep_topic_and_clear_stale_origin() {
-        let mut b = Browse::new(Entry::Zip, |id| matches!(id, "pin" | "protect"));
-        assert!(!b.navigate(Practice));
-        assert!(b.navigate(Catalog));
-        assert_eq!(b.view, View::Catalog(1));
-        assert!(b.navigate(Topic(6)));
-        assert!(b.navigate(Practice));
-        assert!(b.navigate(Catalog));
-        assert_eq!(b.view, View::Catalog(6));
-        assert!(!b.can_return());
-        assert!(b.navigate(Jump(1)));
-        assert!(b.navigate(Practice));
-        assert!(b.navigate(Back));
-        assert_eq!(b.current().unwrap().1.id, "protect");
-        assert!(!b.short);
-        assert!(b.navigate(Practice));
-        assert!(b.navigate(Quick));
-        assert!(b.short && !b.can_return());
-        assert_eq!(b.current().unwrap().1.id, "pin");
-        let mut empty = Browse::new(Entry::Zip, |_| false);
-        for nav in [Catalog, Quick, Back] {
-            assert!(!empty.navigate(nav));
-            assert_eq!(empty.view, View::Exercise);
-        }
     }
 }

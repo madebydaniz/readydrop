@@ -1,3 +1,4 @@
+use crate::onboarding;
 #[cfg(target_os = "macos")]
 mod clipboard;
 #[cfg(target_os = "macos")]
@@ -50,7 +51,7 @@ fn build_window(
     files: Option<ExternalPaths>,
     during_drag: bool,
     results: Option<(uuid::Uuid, Vec<std::path::PathBuf>)>,
-    entry: Option<archive::practice::Entry>,
+    entry: Option<onboarding::Entry>,
 ) -> gpui::Task<gpui::Result<gpui::WindowHandle<ShelfWindow>>> {
     let size = if entry.is_some() {
         crate::ui::components::tour::preferred_size()
@@ -167,14 +168,14 @@ fn fresh_profile(dir: &Path) -> bool {
     }
 }
 
-fn open_practice(cx: &mut App, entry: archive::practice::Entry) {
+fn open_onboarding(cx: &mut App, entry: onboarding::Entry) {
     build_window(cx, None, None, false, None, Some(entry)).detach_and_log_err(cx);
 }
 
 use crate::settings::profile::FirstRun;
 
-fn first_entry(dir: &Path, fresh: bool) -> Option<archive::practice::Entry> {
-    use archive::practice::Entry;
+fn first_entry(dir: &Path, fresh: bool) -> Option<onboarding::Entry> {
+    use onboarding::Entry;
     if fresh {
         return Some(Entry::Welcome);
     }
@@ -185,7 +186,7 @@ fn first_entry(dir: &Path, fresh: bool) -> Option<archive::practice::Entry> {
     }
 }
 
-pub(crate) fn replay(entry: archive::practice::Entry, cx: &mut App) {
+pub(crate) fn replay(entry: onboarding::Entry, cx: &mut App) {
     // AppKit's ordered windows can omit floating Shelf panels.
     let active = cx.active_window();
     let target = cx
@@ -194,8 +195,8 @@ pub(crate) fn replay(entry: archive::practice::Entry, cx: &mut App) {
         .filter_map(|h| {
             let window = h.downcast::<ShelfWindow>()?;
             let view = window.read(cx).ok()?;
-            let ongoing = view.practice().is_some();
-            (ongoing || view.can_practice()).then_some(((!ongoing, Some(h) != active), window))
+            let ongoing = view.onboarding().is_some();
+            (ongoing || view.can_onboarding()).then_some(((!ongoing, Some(h) != active), window))
         })
         .min_by_key(|(priority, _)| *priority);
     if let Some((_, window)) = target {
@@ -204,7 +205,7 @@ pub(crate) fn replay(entry: archive::practice::Entry, cx: &mut App) {
             w.activate_window();
         });
     } else {
-        open_practice(cx, entry);
+        open_onboarding(cx, entry);
     }
 }
 
@@ -259,7 +260,7 @@ pub fn run() -> io::Result<()> {
             if fresh {
                 FirstRun::Welcome.record(cx);
             }
-            open_practice(cx, entry);
+            open_onboarding(cx, entry);
         } else if !_recovered {
             #[cfg(not(target_os = "macos"))]
             open_shelf(cx);
@@ -271,7 +272,7 @@ pub fn run() -> io::Result<()> {
 }
 
 #[test]
-fn practice_only_on_an_unused_profile() {
+fn onboarding_only_on_an_unused_profile() {
     let dir = tempfile::tempdir().unwrap();
     assert!(fresh_profile(dir.path()));
     assert!(fresh_profile(&dir.path().join("new")));
@@ -285,7 +286,7 @@ fn practice_only_on_an_unused_profile() {
 
 #[gpui::test]
 fn first_run_is_versioned_and_never_promotes_a_legacy_lock(cx: &mut gpui::TestAppContext) {
-    use archive::practice::Entry;
+    use onboarding::Entry;
     let d = tempfile::tempdir().unwrap();
     let dir = d.path();
     assert_eq!(first_entry(dir, fresh_profile(dir)), Some(Entry::Welcome));

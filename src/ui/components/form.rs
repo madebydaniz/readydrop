@@ -468,20 +468,6 @@ pub(crate) fn check(checked: bool) -> Div {
         })
 }
 
-pub(crate) fn drag_file(
-    name: String,
-    content: impl IntoElement,
-    size: String,
-    batch: crate::transfer::Batch,
-) -> Control {
-    let source = crate::ui::target("drag-file")
-        .debug_selector(|| "drag-file".into())
-        .role(gpui::Role::Image)
-        .aria_label(format!("{name}, {size}"))
-        .child(content);
-    Control::plain(crate::transfer::draggable(source, batch))
-}
-
 pub(crate) fn check_row(id: impl Into<gpui::ElementId>, title: String, on: bool) -> Control {
     Control::check_row(
         control(id)

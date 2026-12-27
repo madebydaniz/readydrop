@@ -803,7 +803,7 @@ mod tests {
         if std::env::var_os("RD_OCR_TEST").is_none() {
             return;
         }
-        use crate::archive::practice::Entry;
+        use crate::onboarding::Entry;
         let temp = tempfile::tempdir().unwrap();
         cx.update(|cx| crate::settings::profile::install(temp.path(), "en", cx));
         let settings = cx.new(|cx| Tools::settings(Group::Ocr, cx));

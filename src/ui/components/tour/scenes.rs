@@ -501,9 +501,3 @@ pub const PROTECT: Scene = Scene::Layers(&[
     pic(|_| art!("explore/lock"), 353., 181., 109., 109.).pop(410),
     tag("••••••", 289., 220., 113.),
 ]);
-
-pub const EXERCISE: Scene = Scene::Layers(&[
-    pic(|_| art!("notes"), 228., 136., 137., 176.143),
-    pic(|_| art!("plan"), 368., 136., 137., 176.143),
-    pic(|_| art!("archive"), 301., 179., 114., 117.167),
-]);

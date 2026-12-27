@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    archive::practice::Practice,
+    onboarding::Onboarding,
     shelf::file_size,
     ui::components::tour::{Labels, Layout},
 };
@@ -14,7 +14,7 @@ impl FieldKey for Search {}
 pub(crate) type LanguagesForm = TextForm<Choice, Search>;
 
 pub(crate) struct Choice {
-    owner: gpui::WeakEntity<Practice>,
+    owner: gpui::WeakEntity<Onboarding>,
     labels: Labels,
     filter: Editor,
     rows: Vec<gpui::FocusHandle>,
@@ -65,7 +65,7 @@ fn size_label(n: u64) -> String {
 }
 
 impl LanguagesForm {
-    pub fn open(owner: gpui::WeakEntity<Practice>, cx: &mut Context<Self>) -> Self {
+    pub fn open(owner: gpui::WeakEntity<Onboarding>, cx: &mut Context<Self>) -> Self {
         let initial = current(cx).ocr.languages;
         let manager = cx.global::<Manager>();
         let mut selected = initial;

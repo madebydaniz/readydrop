@@ -52,7 +52,7 @@ impl Preferences {
 
     pub(super) fn general(&self, dark: bool, cx: &Context<Self>) -> Div {
         let setup = pill("initial-setup", "setup-open").on_click(|_, _, cx| {
-            cx.defer(|cx| crate::app::replay(crate::archive::practice::Entry::Setup, cx));
+            cx.defer(|cx| crate::app::replay(crate::onboarding::Entry::Setup, cx));
         });
         let manage = pill("manage", "manage").on_click(cx.listener(|this, _, _, cx| {
             this.navigate(Page::Storage, cx);

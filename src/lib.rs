@@ -5,6 +5,7 @@ mod flow;
 mod grip;
 mod history;
 mod i18n;
+mod onboarding;
 mod platform;
 use platform::identity;
 #[cfg(target_os = "macos")]

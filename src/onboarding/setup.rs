@@ -7,7 +7,7 @@ use crate::{
     ui::Palette,
 };
 
-impl Practice {
+impl Onboarding {
     pub(super) fn language_index(cx: &gpui::App) -> usize {
         let current = preferences::app_language(cx);
         LANGUAGES

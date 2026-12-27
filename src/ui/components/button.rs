@@ -226,21 +226,6 @@ impl Button {
         self
     }
 
-    pub(super) fn after_content(mut self) -> Self {
-        if self.enabled {
-            self.element = self.element.tab_index(2);
-        }
-        self
-    }
-
-    pub(super) fn help(mut self, text: String) -> Self {
-        self.element = self
-            .element
-            .aria_description(text.clone())
-            .tooltip(move |_, cx| cx.new(|_| super::form::Tip(text.clone())).into());
-        self
-    }
-
     pub(crate) fn radio_choice(mut self, selected: bool) -> Self {
         self.element = self
             .element

@@ -6,7 +6,7 @@ pub(crate) enum RouteButton {
     Continue,
     Previous,
     Next,
-    Try,
+    Done,
     Quick,
     Full,
 }
@@ -108,20 +108,24 @@ impl Layout<'_> {
             .child(actions.child(close))
     }
 
+    fn route_width(self) -> f32 {
+        self.pick(124., 94.).min(self.width * 0.28)
+    }
+
     pub fn route(self, action: RouteButton, catalog: bool, primary: bool) -> Button {
         use RouteButton::*;
         let (id, key) = match action {
             Continue => ("setup-next", "setup-next"),
             Previous => ("tour-prev", "tour-explore-ui-prev"),
             Next => ("tour-next", "tour-explore-ui-next"),
-            Try => ("tour-try", "tour-explore-ui-practice"),
+            Done => ("tour-done", "setup-done"),
             Quick => ("tour-quick", "tour-explore-ui-quick"),
             Full => ("tour-full", "tour-explore-ui-full"),
         };
         let width = if catalog {
-            (self.width - 4. * self.pick(17., 9.)) / 3.
+            self.pick(186., 152.).min(self.width * 0.44)
         } else {
-            self.pick(124., 94.).min(self.width * 0.28)
+            self.route_width()
         };
         button::titled(
             id,
@@ -146,7 +150,7 @@ impl Layout<'_> {
         self,
         colors: Palette,
         progress: (String, usize, usize),
-        leading: Button,
+        leading: Option<Button>,
         trailing: Button,
     ) -> Div {
         let (label, n, count) = progress;
@@ -187,7 +191,7 @@ impl Layout<'_> {
             .w_full()
             .px(pad)
             .mb(pad)
-            .child(leading)
+            .child(div().w(px(self.route_width())).children(leading))
             .child(position)
             .child(trailing)
     }
@@ -331,7 +335,7 @@ impl Layout<'_> {
         colors: Palette,
         topics: Vec<Control>,
         items: Vec<Control>,
-        actions: [Button; 3],
+        actions: [Button; 2],
     ) -> Div {
         let pad = px(self.pick(17., 8.));
         let top = px(self.pick(14., 5.));

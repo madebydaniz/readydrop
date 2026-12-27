@@ -1,6 +1,6 @@
 use super::*;
-use crate::archive::practice::Entry;
 use crate::content::Kind;
+use crate::onboarding::Entry;
 use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::{Control, icon_button as control};
 use crate::ui::components::edge_handle::{self, Direction};
@@ -201,7 +201,7 @@ impl ShelfWindow {
                         })
                         .map(item),
                 );
-                if self.can_practice() {
+                if self.can_onboarding() {
                     rows.push(
                         row("tour-replay", INFO)
                             .on_click(cx.listener(|v, _, w, cx| v.open_tour(Entry::Quick, w, cx)))
@@ -971,11 +971,11 @@ impl Render for ShelfWindow {
         };
         // Start the demonstration only after the native host has taken its final size.
         if let Some(panel) = &self.action_panel
-            && !(resizing && self.practice().is_some() && viewport != self.requested)
+            && !(resizing && self.onboarding().is_some() && viewport != self.requested)
         {
             let surface = surface
                 .id("action-shelf")
-                .when(self.practice().is_some(), |s| {
+                .when(self.onboarding().is_some(), |s| {
                     s.on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| {
                         this.dropped(paths.paths(), w, cx);
                     }))

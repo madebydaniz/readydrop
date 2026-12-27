@@ -1,5 +1,5 @@
 use super::{
-    Demo, Entry, Layout, Practice, Route,
+    Demo, Entry, Layout, Onboarding, Route,
     browse::{CHAPTERS, Nav, View},
 };
 use crate::{
@@ -11,12 +11,8 @@ use crate::{
 };
 use gpui::{Context, Div, Window, div, prelude::*};
 
-impl Practice {
+impl Onboarding {
     pub(crate) fn reopen(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
-        // An unsuccessful Add can leave a retry notice without any samples.
-        if self.notice.is_some() || self.result.is_some() || self.samples.is_some() || self.busy() {
-            return;
-        }
         if entry == Entry::Setup {
             self.configure(w, cx);
             return;
@@ -29,13 +25,8 @@ impl Practice {
             w.focus(&self.focus, cx);
             cx.notify();
         }
-        match entry {
-            Entry::Zip => self.navigate(Nav::Practice, w, cx),
-            Entry::Catalog => self.navigate(Nav::Catalog, w, cx),
-            Entry::Quick if self.book.view != View::Guide || !self.book.short => {
-                self.navigate(Nav::Quick, w, cx)
-            }
-            _ => {}
+        if entry == Entry::Quick {
+            self.navigate(Nav::Quick, w, cx);
         }
     }
 
@@ -53,10 +44,9 @@ impl Practice {
                 return;
             }
         }
-        if self.samples.is_some() || self.busy() || !self.book.navigate(nav) {
+        if !self.book.navigate(nav) {
             return;
         }
-        self.notice = None;
         self.demo = None;
         self.play = nav != Nav::Back;
         if matches!(nav, Nav::Cycle(_) | Nav::Topic(_)) {
@@ -77,11 +67,6 @@ impl Practice {
             (View::Guide, "left" | "right") => Nav::Step((key == "right") != rtl()),
             (View::Catalog(_), "up" | "down") => Nav::Cycle(key == "down"),
             (View::Catalog(_), "escape") => Nav::Back,
-            (View::Exercise, "escape")
-                if !self.busy() && self.samples.is_none() && self.book.can_return() =>
-            {
-                Nav::Back
-            }
             _ => return false,
         };
         self.navigate(nav, w, cx);
@@ -100,10 +85,10 @@ impl Practice {
             RouteButton::Continue | RouteButton::Next => Nav::Step(true),
             RouteButton::Quick => Nav::Quick,
             RouteButton::Full => Nav::Full,
-            RouteButton::Try => {
+            RouteButton::Done => {
                 return layout
                     .route(action, catalog, primary)
-                    .on_click(cx.listener(|v, _, w, cx| v.reopen(Entry::Zip, w, cx)));
+                    .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)));
             }
         };
         layout
@@ -156,7 +141,7 @@ impl Practice {
                     .on_click(cx.listener(move |v, _, w, cx| v.navigate(Nav::Jump(i), w, cx)))
             })
             .collect();
-        let actions = [RouteButton::Quick, RouteButton::Full, RouteButton::Try]
+        let actions = [RouteButton::Quick, RouteButton::Full]
             .map(|a| Self::route(layout, a, true, matches!(a, RouteButton::Full), cx));
         div()
             .flex()
@@ -186,7 +171,7 @@ impl Practice {
         );
         let list = layout
             .catalog_button(count, &self.list_focus)
-            .on_click(cx.listener(|v, _, w, cx| v.reopen(Entry::Catalog, w, cx)));
+            .on_click(cx.listener(|v, _, w, cx| v.navigate(Nav::Catalog, w, cx)));
         let close = layout
             .close()
             .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)));
@@ -218,18 +203,18 @@ impl Practice {
             })
         );
         let leading = if n > 1 || (short && self.route.initial()) {
-            Previous
-        } else if short {
-            Try
+            Some(Previous)
+        } else if !short {
+            Some(Quick)
         } else {
-            Quick
+            None
         };
         let trailing = if n != total {
             Next
         } else if self.route.initial() {
             Continue
         } else {
-            Try
+            Done
         };
         div()
             .size_full()
@@ -239,7 +224,7 @@ impl Practice {
             .child(layout.browse_footer(
                 colors,
                 (label, n, total),
-                Self::route(layout, leading, false, false, cx),
+                leading.map(|a| Self::route(layout, a, false, false, cx)),
                 Self::route(layout, trailing, false, true, cx),
             ))
     }

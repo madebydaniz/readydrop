@@ -77,12 +77,6 @@ tour-explore-retry = Fehlversuche wiederholen
 tour-explore-retry-hint = Behebe das Problem und versuche es erneut.
     Fertige Dateien bleiben in den Ergebnissen.
 tour-explore-archive = ZIP-Archiv erstellen
-tour-explore-archive-hint = Wähle Dateien aus verschiedenen Ordnern.
-    Packe sie für den Versand in ein ZIP-Archiv.
+tour-explore-archive-hint = Fasse mehrere Dateien und Ordner in einem ZIP-Archiv zusammen und teile sie ganz einfach.
 tour-explore-protect = Archiv mit Passwort schützen
-tour-explore-protect-hint = Lege ein Passwort für ein ZIP- oder 7z-Archiv fest.
-    Das ZIP aus der Übung hat kein Passwort.
-tour-explore-ui-lesson = Erstelle ein ZIP-Archiv
-tour-explore-ui-caption = Übe mit zwei Beispielnotizen.
-    Deine Dateien bleiben unverändert.
-tour-explore-ui-small = Übe mit zwei Beispielnotizen.
+tour-explore-protect-hint = Schütze vertrauliche Dateien, indem du beim Erstellen eines ZIP- oder 7z-Archivs ein Passwort festlegst.

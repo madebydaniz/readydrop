@@ -240,11 +240,11 @@ fn status_icon() -> Retained<NSImage> {
     image
 }
 
-use crate::archive::practice::Entry;
+use crate::onboarding::Entry;
 const STATUS_ITEMS: [(&str, StatusAction); 7] = [
     ("new-shelf", StatusAction::New),
     ("clipboard-shelf", StatusAction::Paste),
-    ("tour-replay", StatusAction::Practice(Entry::Quick)),
+    ("tour-replay", StatusAction::Onboarding(Entry::Quick)),
     ("about", StatusAction::About),
     ("app-settings", StatusAction::Preferences),
     ("upd-check", StatusAction::Updates),
@@ -258,7 +258,7 @@ pub(crate) enum StatusAction {
     About,
     Preferences,
     Updates,
-    Practice(Entry),
+    Onboarding(Entry),
     Quit,
     Clear,
     Reopen(usize),
@@ -703,7 +703,7 @@ mod tests {
         let routes: Vec<_> = super::STATUS_ITEMS
             .iter()
             .filter_map(|(label, action)| match action {
-                super::StatusAction::Practice(entry) => Some((*label, *entry)),
+                super::StatusAction::Onboarding(entry) => Some((*label, *entry)),
                 _ => None,
             })
             .collect();
