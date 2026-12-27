@@ -676,7 +676,9 @@ impl Tools {
                 ),
                 _ => row()
                     .gap(px(8.))
-                    .child(small(file_size(model.download)))
+                    .when(!model.bundled(), |r| {
+                        r.child(small(file_size(model.download)))
+                    })
                     .when(readiness == Some(true) && !manager.error, |r| {
                         r.child(
                             secondary(

@@ -35,6 +35,25 @@ impl Model {
         fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == self.bytes)
             && crate::platform::resources::matches_digest(&path, self.sha, false)
     }
+    pub fn bundled(&self) -> bool {
+        matches!(self.id, "eng" | "deu" | "fas")
+    }
+    pub fn network_bytes(&self) -> u64 {
+        if self.bundled() { 0 } else { self.download }
+    }
+    fn bundled_data(&self) -> io::Result<Vec<u8>> {
+        let path = self.path(&super::resource_dir().map_err(io::Error::other)?);
+        let meta = fs::symlink_metadata(&path)?;
+        if !meta.is_file() || meta.len() != self.bytes {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut data = Vec::with_capacity(self.bytes as usize);
+        fs::File::open(path)?
+            .take(self.bytes + 1)
+            .read_to_end(&mut data)?;
+        // Both seeding and explicit installs validate the digest in stage().
+        Ok(data)
+    }
     fn matches(&self, data: &[u8]) -> bool {
         data.len() as u64 == self.bytes
             && crate::platform::resources::matches_hash(&Sha256::digest(data), self.sha)
@@ -188,9 +207,8 @@ impl Manager {
             }
             if model.valid(&self.dir) {
                 s.installed.insert(model.id);
-            } else if matches!(model.id, "eng" | "deu" | "fas")
-                && let Ok(root) = super::resource_dir()
-                && let Ok(data) = fs::read(model.path(&root))
+            } else if model.bundled()
+                && let Ok(data) = model.bundled_data()
             {
                 match model.write(&self.dir, &data) {
                     Ok(()) => {
@@ -438,6 +456,7 @@ impl Install {
             s.errors.insert(
                 m.id,
                 match err.kind() {
+                    io::ErrorKind::InvalidInput if m.bundled() => super::RUNTIME,
                     io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => "model-invalid",
                     io::ErrorKind::PermissionDenied
                     | io::ErrorKind::StorageFull
@@ -461,6 +480,12 @@ impl Install {
             {
                 return Ok(data);
             }
+        }
+        if self.model.bundled() {
+            return self
+                .model
+                .bundled_data()
+                .map_err(|_| io::ErrorKind::InvalidInput.into());
         }
         let tmp = NamedTempFile::new_in(&self.manager.dir)?;
         let mut cmd = Command::new(runtime().map_err(io::Error::other)?.join(binary()));
@@ -633,6 +658,45 @@ mod installation_errors {
         assert_eq!(m.status("eng"), Status::Installed);
         assert!(m.acquire([en]).is_ok());
     }
+    #[test]
+    fn offline_reinstall_preserves_opt_out_until_commit() {
+        let home = tempfile::tempdir().unwrap();
+        let m = Manager::open(home.path());
+        for model in CATALOG.iter().filter(|l| l.bundled()) {
+            m.remove(model).unwrap();
+        }
+        let m = Manager::open(home.path());
+        let record = m.dir.join("removed.json");
+        let before = fs::read(&record).unwrap();
+        let en = &CATALOG[0];
+        let cancelled = m.begin(en).unwrap();
+        cancelled.cancellation().cancel();
+        let install = m.begin(en).unwrap();
+        cancelled.run();
+        assert_eq!(m.status(en.id), Status::Downloading(0));
+        let target = en.path(&m.dir);
+        fs::create_dir(&target).unwrap();
+        install.run();
+        assert_eq!(m.status(en.id), Status::Failed("model-storage"));
+        assert_eq!(fs::read(&record).unwrap(), before);
+        fs::remove_dir(target).unwrap();
+        m.begin(en).unwrap().run();
+        assert_eq!(m.status("eng"), Status::Installed);
+        assert!(m.removed("deu") && m.removed("fas"));
+        let m = Manager::open(home.path());
+        assert_eq!(m.installed().count(), 1);
+        for id in ["deu", "fas"] {
+            let model = CATALOG.iter().find(|l| l.id == id).unwrap();
+            assert!(m.removed(id));
+            m.begin(model).unwrap().run();
+            assert!(model.valid(&m.dir));
+        }
+        let next = Manager::open(home.path());
+        assert_eq!(next.installed().count(), 3);
+        assert!(next.installed().all(|l| l.bundled() && !next.removed(l.id)));
+        assert_eq!(next.status("fra"), Status::Missing);
+    }
+
     #[test]
     fn retired_transfer_cannot_own_an_immediate_retry() {
         let dir = tempfile::tempdir().unwrap();

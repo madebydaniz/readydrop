@@ -364,7 +364,7 @@ impl Render for LanguagesForm {
             .px(pad);
         let missing = self.missing(manager);
         let installed = verified(self.selected, manager);
-        let total = missing.iter().map(|m| m.download).sum::<u64>();
+        let total = missing.iter().map(|m| m.network_bytes()).sum::<u64>();
         let ready = manager.readiness(cx);
         let error = if ready == Some(false) {
             Some("ocr-runtime")
@@ -410,16 +410,20 @@ impl Render for LanguagesForm {
             };
             let downloaded = queue.models[..queue.index]
                 .iter()
-                .map(|m| m.download)
+                .map(|m| m.network_bytes())
                 .sum::<u64>()
                 + bytes;
-            let total = queue.models.iter().map(|m| m.download).sum();
-            note = format!(
-                "{} · {} / {}",
-                item.name,
-                size_label(downloaded),
-                size_label(total)
-            );
+            let total = queue.models.iter().map(|m| m.network_bytes()).sum();
+            note = if total == 0 {
+                item.name.to_owned()
+            } else {
+                format!(
+                    "{} · {} / {}",
+                    item.name,
+                    size_label(downloaded),
+                    size_label(total)
+                )
+            };
             body = body.child(
                 div()
                     .flex()
@@ -440,6 +444,8 @@ impl Render for LanguagesForm {
                     let status = match manager.display_status(id) {
                         Status::Installed => tr("setup-installed"),
                         Status::Pending => tr("model-pending"),
+                        Status::Failed(_) if model.bundled() => tr("setup-retry"),
+                        _ if model.bundled() => tr("model-reinstall"),
                         Status::Failed(_) => {
                             format!("{} · {}", tr("setup-retry"), size_label(model.download))
                         }
@@ -490,10 +496,12 @@ impl Render for LanguagesForm {
         } else {
             layout
                 .setup_action(
-                    if total == 0 {
+                    if missing.is_empty() {
                         "setup-save"
                     } else if self.note.is_some() {
                         "setup-retry"
+                    } else if total == 0 {
+                        "setup-save"
                     } else {
                         "setup-download"
                     },
