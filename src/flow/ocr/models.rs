@@ -78,6 +78,8 @@ struct State {
     users: HashMap<Id, usize>,
     errors: HashMap<Id, &'static str>,
     downloads: HashMap<Id, Arc<Transfer>>,
+    // Keep at most one verified pack for an explicit storage retry.
+    unsaved: Option<(Id, Vec<u8>)>,
 }
 #[derive(Clone)]
 pub(crate) struct Manager {
@@ -151,7 +153,7 @@ impl Manager {
     }
     pub fn status(&self, id: Id) -> Status {
         let state = self.state.lock().unwrap();
-        if let Some(task) = state.downloads.get(id) {
+        if let Some(task) = state.downloads.get(id).filter(|t| !t.cancel.load(Relaxed)) {
             Status::Downloading(task.received.load(Relaxed))
         } else if let Some(error) = state.errors.get(id) {
             Status::Failed(error)
@@ -227,7 +229,9 @@ impl Manager {
         if self.error
             || s.installed.contains(model.id)
             || s.users.contains_key(model.id)
-            || s.downloads.contains_key(model.id)
+            || s.downloads
+                .get(model.id)
+                .is_some_and(|t| !t.cancel.load(Relaxed))
         {
             return None;
         }
@@ -291,18 +295,31 @@ impl Install {
     fn complete(self, result: io::Result<Vec<u8>>) {
         let mut s = self.manager.state.lock().unwrap();
         let m = self.model;
+        if !s
+            .downloads
+            .get(m.id)
+            .is_some_and(|active| Arc::ptr_eq(active, &self.task))
+        {
+            return;
+        }
         s.downloads.remove(m.id);
         if self.task.cancel.load(Relaxed) {
             return;
         }
         let downloaded = result.is_ok();
         let result = result.and_then(|data| {
-            m.write(&self.manager.dir, &data)?;
+            if let Err(err) = m.write(&self.manager.dir, &data) {
+                if err.kind() != io::ErrorKind::InvalidData && m.matches(&data) {
+                    s.unsaved = Some((m.id, data));
+                }
+                return Err(err);
+            }
             if s.disabled.contains(m.id) {
                 let mut next = s.disabled.clone();
                 next.remove(m.id);
                 if let Err(err) = self.manager.save(&next) {
                     self.manager.unlink(&mut s, m);
+                    s.unsaved = Some((m.id, data));
                     return Err(err);
                 }
                 s.disabled = next;
@@ -327,6 +344,16 @@ impl Install {
     fn download(&self) -> io::Result<Vec<u8>> {
         if self.task.cancel.load(Relaxed) {
             return Err(io::ErrorKind::Interrupted.into());
+        }
+        {
+            let mut s = self.manager.state.lock().unwrap();
+            if s.unsaved
+                .as_ref()
+                .is_some_and(|(id, _)| *id == self.model.id)
+                && let Some((_, data)) = s.unsaved.take()
+            {
+                return Ok(data);
+            }
         }
         let tmp = NamedTempFile::new_in(&self.manager.dir)?;
         let mut cmd = Command::new(runtime().map_err(io::Error::other)?.join(binary()));
@@ -448,7 +475,10 @@ mod tests {
         assert!(blocked.is_dir());
         assert_eq!(next.status("eng"), Status::Failed("model-storage"));
         fs::remove_dir(blocked).unwrap();
-        next.begin(model).unwrap().complete(Ok(data));
+        let retry = next.begin(model).unwrap();
+        let recovered = retry.download().unwrap();
+        assert_eq!(recovered, data);
+        retry.complete(Ok(recovered));
         assert_eq!(Manager::open(dir.path()).installed().count(), 1);
     }
 }
@@ -456,6 +486,24 @@ mod tests {
 #[cfg(test)]
 mod installation_errors {
     use super::*;
+    #[test]
+    fn retired_transfer_cannot_own_an_immediate_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = Manager::open(dir.path());
+        let optional = CATALOG.iter().find(|l| l.id == "fra").unwrap();
+        let old = m.begin(optional).unwrap();
+        let token = old.cancellation();
+        token.cancel();
+        let retry = m
+            .begin(optional)
+            .expect("retry while the old worker drains");
+        old.complete(Err(io::ErrorKind::ConnectionAborted.into()));
+        token.cancel();
+        assert_eq!(m.status("fra"), Status::Downloading(0));
+        retry.complete(Err(io::ErrorKind::StorageFull.into()));
+        assert_eq!(m.status("fra"), Status::Failed("model-storage"));
+        assert!(!optional.path(&m.dir).exists());
+    }
     #[test]
     fn bounded_failures_and_request_scoped_cancellation() {
         let dir = tempfile::tempdir().unwrap();

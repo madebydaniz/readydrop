@@ -57,7 +57,7 @@ fn verified(selected: Languages, m: &Manager) -> Languages {
 }
 
 fn size_label(n: u64) -> String {
-    let value = file_size(n);
+    let value = file_size(n).replace(' ', "\u{a0}");
     if crate::i18n::rtl() {
         format!("\u{2066}{value}\u{2069}")
     } else {
@@ -239,6 +239,11 @@ impl LanguagesForm {
                         _ => "model-network",
                     });
                     self.pending = None;
+                    self.filter = Editor::default();
+                    self.field = None;
+                    self.order.sort_by_key(|m| m.id != model.id);
+                    self.scroll.scroll_to_item(0);
+                    w.focus(&self.rows[0], cx);
                     cx.notify();
                     return false;
                 }
@@ -362,9 +367,13 @@ impl Render for LanguagesForm {
             self.note
         };
         let mut note = if let Some(key) = error {
-            let text = tr(key);
-            if total > 0 {
-                if compact && crate::i18n::rtl() {
+            let text = tr(if key == "model-storage" {
+                "setup-storage"
+            } else {
+                key
+            });
+            if total > 0 && key == "setup-cancelled" {
+                if compact {
                     format!("{text}\n{}", size_label(total))
                 } else {
                     format!("{text} · {}", size_label(total))
@@ -422,6 +431,9 @@ impl Render for LanguagesForm {
                     let status = match manager.status(id) {
                         Status::Installed => tr("setup-installed"),
                         Status::Pending => tr("model-pending"),
+                        Status::Failed(_) => {
+                            format!("{} · {}", tr("setup-retry"), size_label(model.download))
+                        }
                         Status::Downloading(n) => {
                             format!("{} / {}", size_label(n), size_label(model.download))
                         }
@@ -436,12 +448,12 @@ impl Render for LanguagesForm {
                             self.selected.contains(id),
                             &self.rows[index],
                         )
-                        .on_click(cx.listener(move |v, _, _, cx| {
+                        .on_click(cx.listener(move |v, _, w, cx| {
                             if v.pending.is_none() {
                                 v.selected.toggle(id);
                                 let entity = cx.entity_id();
                                 let _ = v.owner.update(cx, |owner, cx| {
-                                    owner.selection(entity, v.selected, cx)
+                                    owner.selection(entity, v.selected, w, cx)
                                 });
                                 v.note = None;
                                 cx.notify();
@@ -505,11 +517,49 @@ impl Render for LanguagesForm {
                     .py(gap)
                     .child(
                         layout
-                            .language_note(colors, note, error.is_some())
+                            .language_note(
+                                colors,
+                                note,
+                                error.is_some_and(|k| k != "setup-cancelled"),
+                            )
                             .min_w_0(),
                     )
                     .children(available),
             )
             .child(layout.setup_footer(back, save))
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+impl LanguagesForm {
+    pub(crate) fn check_immediate_retry(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let french = CATALOG.iter().find(|m| m.id == "fra").unwrap();
+        let m = cx.global::<Manager>().clone();
+        let hold = |v: &mut Self| {
+            let task = m.begin(french).unwrap();
+            v.pending = Some(Downloads {
+                models: vec![french],
+                index: 0,
+                waiting: false,
+                cancel: Some(task.cancellation()),
+            });
+            task
+        };
+        let old = hold(self);
+        let stale = self.generation;
+        assert!(self.advance(stale, w, cx));
+        self.cancel(cx);
+        let next = hold(self);
+        self.note = None;
+        old.run();
+        assert!(!self.advance(stale, w, cx));
+        assert!(self.advance(self.generation, w, cx));
+        assert!(self.note.is_none() && self.pending.is_some());
+        assert_eq!(m.status("fra"), Status::Downloading(0));
+        assert!(self.selected.contains("fra"));
+        self.cancel(cx);
+        next.run();
+        assert_eq!(m.status("fra"), Status::Missing);
+        assert!(current(cx).ocr.languages == self.initial);
     }
 }

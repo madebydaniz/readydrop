@@ -187,6 +187,15 @@ impl Layout<'_> {
                         .child(self.labels.text("setup-access-note")),
                 )
             })
+            .when(access.is_none(), |s| {
+                s.child(
+                    div()
+                        .text_center()
+                        .mt(px(6.))
+                        .text_color(rgb(colors.secondary))
+                        .child(self.labels.text("setup-unavailable")),
+                )
+            })
             .when_some(access, |s, access| {
                 s.child(
                     super::super::preferences::group(colors.dark)
@@ -207,7 +216,7 @@ impl Layout<'_> {
 
     pub fn ready(self, colors: Palette, demo: gpui::Entity<Demo>, error: bool, footer: Div) -> Div {
         let note = self.labels.text(if error {
-            "pref-save-failed"
+            "setup-state"
         } else {
             "setup-ready-note"
         });

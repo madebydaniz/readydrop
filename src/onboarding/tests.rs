@@ -289,6 +289,7 @@ fn first_run_catalog_restores_and_expired_ocr_cannot_advance(cx: &mut TestAppCon
     }
     let panel = owner.read_with(w, |v, _| v.onboarding().unwrap());
     let old = panel.read_with(w, |p, _| p.form.clone().unwrap());
+    old.update_in(w, |f, w, cx| f.check_immediate_retry(w, cx));
     click(w, "setup-back");
     panel.read_with(w, |p, _| assert_eq!(p.book.view, View::Catalog(3)));
     click(w, "setup-skip");
