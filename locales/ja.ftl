@@ -192,7 +192,6 @@ tour-explore-ui-close = 閉じる
 tour-explore-ui-practice = ZIP を試す
 tour-explore-ui-all = すべての機能
 tour-explore-ui-again = 再生
-tour-explore-ui-more = { $name } の詳細
 tour-explore-ui-count = { $count } 件の機能
 tour-explore-chapter-1 = シェルフ
 tour-explore-chapter-2 = 整理

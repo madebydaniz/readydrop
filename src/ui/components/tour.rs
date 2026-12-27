@@ -102,6 +102,7 @@ pub(crate) struct Layout<'a> {
     compact: bool,
     short: bool,
     art: f32,
+    scene: f32,
     width: f32,
 }
 
@@ -125,6 +126,7 @@ impl<'a> Layout<'a> {
             compact: Self::compact(size),
             short: size.height < px(300.),
             art: Self::art_height(size),
+            scene: Self::scene_height(size),
             width: size.width.as_f32(),
         }
     }
@@ -135,12 +137,19 @@ impl<'a> Layout<'a> {
 
     fn art_height(size: Size<Pixels>) -> f32 {
         if !Self::compact(size) {
-            192.
+            256.
         } else if size.height < px(300.) {
-            78.
-        } else {
             100.
+        } else {
+            120.
         }
+    }
+
+    // Reserve the toolbar even when Replay or Skip is absent. Changing
+    // motion preferences must never move the illustration.
+    fn scene_height(size: Size<Pixels>) -> f32 {
+        let toolbar = if Self::compact(size) { 45. } else { 60. };
+        Self::art_height(size) - 1. - toolbar
     }
 
     fn pick(self, regular: f32, compact: f32) -> f32 {
@@ -152,6 +161,19 @@ impl<'a> Layout<'a> {
     }
 
     pub fn hero(self, colors: Palette, content: impl IntoElement) -> Div {
+        self.banner(colors, content, self.scene)
+    }
+
+    // The ZIP introduction can show Skip. The file tiles and result use the full banner.
+    pub fn exercise_banner(self, colors: Palette, content: impl IntoElement, step: usize) -> Div {
+        if step == 1 {
+            self.hero(colors, content)
+        } else {
+            self.banner(colors, content, self.art - 1.)
+        }
+    }
+
+    fn banner(self, colors: Palette, content: impl IntoElement, height: f32) -> Div {
         div()
             .debug_selector(|| "tour-art".into())
             .relative()
@@ -162,8 +184,13 @@ impl<'a> Layout<'a> {
             .child(coast(colors))
             .child(
                 div()
+                    .debug_selector(|| "tour-art-stage".into())
                     .absolute()
-                    .inset_0()
+                    .h(px(height))
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .overflow_hidden()
                     .flex()
                     .justify_center()
                     .items_center()
@@ -175,7 +202,7 @@ impl<'a> Layout<'a> {
         let Scene::Layers(layers) = scenes::EXERCISE else {
             unreachable!()
         };
-        scene::illustration(layers, 0, (self.art - 1.) / 280., colors.dark)
+        scene::illustration(layers, 0, self.scene / 280., colors.dark)
     }
 
     pub fn notes(self) -> Div {
@@ -322,7 +349,7 @@ impl<'a> Layout<'a> {
             .flex_col()
             .items_center()
             .px(px(self.pick(26., 10.)))
-            .pt(px(self.pick(53., if self.short { 25. } else { 32. })))
+            .pt(px(self.pick(48., if self.short { 18. } else { 26. })))
             .gap(px(self.pick(10., 6.)))
             .text_center()
             .child(

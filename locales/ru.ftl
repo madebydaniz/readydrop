@@ -204,7 +204,6 @@ tour-explore-ui-close = Закрыть
 tour-explore-ui-practice = Создать ZIP
 tour-explore-ui-all = Все функции
 tour-explore-ui-again = Повторить
-tour-explore-ui-more = Подробнее: { $name }
 tour-explore-ui-count = Функций: { $count }
 tour-explore-chapter-1 = Полка
 tour-explore-chapter-2 = Порядок

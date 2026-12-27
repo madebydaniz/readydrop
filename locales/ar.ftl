@@ -208,7 +208,6 @@ tour-explore-ui-close = إغلاق
 tour-explore-ui-practice = جرّب ZIP
 tour-explore-ui-all = كل الميزات
 tour-explore-ui-again = إعادة العرض
-tour-explore-ui-more = المزيد في { $name }
 tour-explore-ui-count = { $count } ميزة
 tour-explore-chapter-1 = الرف
 tour-explore-chapter-2 = التنظيم

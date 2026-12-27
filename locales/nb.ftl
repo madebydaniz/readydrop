@@ -200,7 +200,6 @@ tour-explore-ui-close = Lukk
 tour-explore-ui-practice = Prøv ZIP
 tour-explore-ui-all = Alle funksjoner
 tour-explore-ui-again = Spill igjen
-tour-explore-ui-more = Mer om { $name }
 tour-explore-ui-count = { $count } funksjoner
 tour-explore-chapter-1 = Hylle
 tour-explore-chapter-2 = Organisering

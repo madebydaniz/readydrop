@@ -52,8 +52,6 @@ pub(crate) struct Practice {
     language_scroll: gpui::ScrollHandle,
     focus: FocusHandle,
     list_focus: FocusHandle,
-    more_focus: FocusHandle,
-    more_focused: bool,
     book: Browse,
     play: bool,
     labels: Labels,
@@ -107,8 +105,6 @@ impl Practice {
                 _ => true,
             }),
             list_focus: cx.focus_handle().tab_stop(true),
-            more_focus: cx.focus_handle().tab_stop(true),
-            more_focused: false,
             play: true,
             focus,
             labels: Labels::new(),
@@ -526,7 +522,7 @@ impl Render for Practice {
             .flex_1()
             .id("tour-body")
             .overflow_y_scroll()
-            .child(layout.hero(colors, art));
+            .child(layout.exercise_banner(colors, art, step));
         let body = if self.route.initial()
             && self.samples.is_none()
             && !self.busy()

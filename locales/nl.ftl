@@ -200,7 +200,6 @@ tour-explore-ui-close = Sluiten
 tour-explore-ui-practice = Probeer ZIP
 tour-explore-ui-all = Alle functies
 tour-explore-ui-again = Herhalen
-tour-explore-ui-more = Meer over { $name }
 tour-explore-ui-count = { $count } functies
 tour-explore-chapter-1 = Plank
 tour-explore-chapter-2 = Ordenen

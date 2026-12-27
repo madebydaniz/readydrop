@@ -192,7 +192,6 @@ tour-explore-ui-close = Bezárás
 tour-explore-ui-practice = ZIP-próba
 tour-explore-ui-all = Minden funkció
 tour-explore-ui-again = Újra
-tour-explore-ui-more = Továbbiak: { $name }
 tour-explore-ui-count = { $count } funkció
 tour-explore-chapter-1 = Polc
 tour-explore-chapter-2 = Rendezés

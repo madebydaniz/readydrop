@@ -192,7 +192,6 @@ tour-explore-ui-close = Tutup
 tour-explore-ui-practice = Coba ZIP
 tour-explore-ui-all = Semua fitur
 tour-explore-ui-again = Putar lagi
-tour-explore-ui-more = Lainnya: { $name }
 tour-explore-ui-count = { $count } fitur
 tour-explore-chapter-1 = Rak
 tour-explore-chapter-2 = Penataan

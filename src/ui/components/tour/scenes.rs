@@ -278,8 +278,8 @@ pub const COMPRESS: Scene = Scene::Layers(&[
 ]);
 
 pub const STRIP: Scene = Scene::Layers(&[
-    pic(|_| art!("explore/sunset-ccw6"), 297., 139., 285.42, 222.451),
-    pic(|_| art!("explore/location"), 381., 170., 106., 106.).pop(530),
+    pic(|_| art!("explore/sunset-ccw6"), 226., 140., 285.42, 222.451),
+    drawing(documents::metadata, 1420),
 ]);
 
 pub const IMAGES: Scene = Scene::Layers(&[

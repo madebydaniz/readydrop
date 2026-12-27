@@ -200,7 +200,6 @@ tour-explore-ui-close = Fermer
 tour-explore-ui-practice = Essayer ZIP
 tour-explore-ui-all = Tout voir
 tour-explore-ui-again = Rejouer
-tour-explore-ui-more = Plus sur { $name }
 tour-explore-ui-count = { $count } fonctions
 tour-explore-chapter-1 = Étagère
 tour-explore-chapter-2 = Organisation

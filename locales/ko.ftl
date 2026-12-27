@@ -192,7 +192,6 @@ tour-explore-ui-close = 닫기
 tour-explore-ui-practice = ZIP 체험
 tour-explore-ui-all = 모든 기능
 tour-explore-ui-again = 다시 재생
-tour-explore-ui-more = { $name } 더 보기
 tour-explore-ui-count = 기능 { $count }개
 tour-explore-chapter-1 = 선반
 tour-explore-chapter-2 = 정리

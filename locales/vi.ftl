@@ -192,7 +192,6 @@ tour-explore-ui-close = Đóng
 tour-explore-ui-practice = Thử ZIP
 tour-explore-ui-all = Mọi tính năng
 tour-explore-ui-again = Phát lại
-tour-explore-ui-more = Xem thêm: { $name }
 tour-explore-ui-count = { $count } tính năng
 tour-explore-chapter-1 = Kệ
 tour-explore-chapter-2 = Sắp xếp

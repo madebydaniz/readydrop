@@ -196,7 +196,6 @@ tour-explore-ui-close = Stäng
 tour-explore-ui-practice = Prova ZIP
 tour-explore-ui-all = Alla funktioner
 tour-explore-ui-again = Spela igen
-tour-explore-ui-more = Mer om { $name }
 tour-explore-ui-count = { $count } funktioner
 tour-explore-chapter-1 = Hylla
 tour-explore-chapter-2 = Ordna

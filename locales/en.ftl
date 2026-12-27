@@ -200,7 +200,6 @@ tour-explore-ui-close = Close
 tour-explore-ui-practice = Try ZIP
 tour-explore-ui-all = All features
 tour-explore-ui-again = Replay animation
-tour-explore-ui-more = More in { $name }
 tour-explore-ui-count = { $count } features
 tour-explore-chapter-1 = Shelf basics
 tour-explore-chapter-2 = Organization

@@ -192,7 +192,6 @@ tour-explore-ui-close = বন্ধ করুন
 tour-explore-ui-practice = ZIP চেষ্টা করুন
 tour-explore-ui-all = সব সুবিধা
 tour-explore-ui-again = আবার চালান
-tour-explore-ui-more = আরও: { $name }
 tour-explore-ui-count = { $count }টি সুবিধা
 tour-explore-chapter-1 = শেল্ফ
 tour-explore-chapter-2 = সাজানো

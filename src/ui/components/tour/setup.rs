@@ -65,6 +65,7 @@ impl Layout<'_> {
         let title = self.labels.text(id);
         div()
             .id(id)
+            .debug_selector(move || id.into())
             .w_full()
             .whitespace_nowrap()
             .role(Role::Heading)
@@ -80,8 +81,8 @@ impl Layout<'_> {
     }
 
     pub fn welcome(self, colors: Palette, all: Control, skip: Button, start: Button) -> Div {
-        let k = (self.art - 1.) / 271.;
-        let mut hero = div().relative().w(px(600. * k)).h(px(self.art - 1.));
+        let k = self.scene / 271.;
+        let mut hero = div().relative().w(px(600. * k)).h(px(self.scene));
         for (art, x, y, width) in [
             (art!("explore/lake-ccw12"), 129., 73., 177.),
             (art!("explore/plan-cw11"), 333., 51., 135.),
@@ -135,7 +136,7 @@ impl Layout<'_> {
     }
 
     pub fn languages_header(self, colors: Palette, open: Control) -> Div {
-        let h = (self.art - 1.) * 0.88;
+        let h = self.scene * 0.88;
         let k = h / 148.;
         let mut scene = div().relative().w(px(224. * k)).h(px(h)).child(
             img(art!("explore/scan-ccw3"))
@@ -177,23 +178,24 @@ impl Layout<'_> {
                     .child(title),
             )
         }
-        let art = self.hero(colors, scene).child(self.top_link(open));
+        self.hero(colors, scene).child(self.top_link(open))
+    }
+
+    pub fn languages_heading(self, colors: Palette) -> Div {
         div()
-            .w_full()
+            .flex()
+            .flex_col()
             .flex_none()
-            .child(art)
-            .child(
-                div()
-                    .mt(px(self.pick(8., 3.)))
-                    .child(self.heading(colors, "setup-languages")),
-            )
+            .w_full()
+            .mt(px(self.pick(8., 3.)))
+            .child(self.heading(colors, "setup-languages"))
             .when(!self.compact, |s| {
                 s.child(
                     div()
                         .text_center()
                         .text_color(rgb(colors.secondary))
                         .text_size(px(14.))
-                        .mt(px(3.))
+                        .line_height(px(18.))
                         .child(self.labels.text("setup-hint")),
                 )
             })

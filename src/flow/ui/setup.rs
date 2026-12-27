@@ -298,8 +298,10 @@ impl Render for LanguagesForm {
             .size_full()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::handle_key))
-            .child(layout.languages_header(colors, open));
+            .child(layout.languages_header(colors, open))
+            .child(layout.languages_heading(colors));
         let pad = px(if compact { 14. } else { 30. });
+        let gap = px(if compact { 2. } else { 4. });
         if self.pending.is_none() {
             let count = crate::i18n::tour_label(
                 "setup-selected",
@@ -312,7 +314,7 @@ impl Render for LanguagesForm {
                 form::line()
                     .px(pad)
                     .gap(px(10.))
-                    .my(px(if compact { 3. } else { 6. }))
+                    .my(gap)
                     .flex_none()
                     .child(self.input("model-search", Search, cx))
                     .child(layout.language_note(colors, count, false)),
@@ -454,13 +456,17 @@ impl Render for LanguagesForm {
             .on_click(cx.listener(|v, _, w, cx| v.finish(false, w, cx)));
         root.child(body)
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
+                form::line()
                     .flex_none()
-                    .py(px(if compact { 3. } else { 6. }))
-                    .child(layout.language_note(colors, note, error.is_some()))
+                    .justify_center()
+                    .gap(px(8.))
+                    .px(pad)
+                    .py(gap)
+                    .child(
+                        layout
+                            .language_note(colors, note, error.is_some())
+                            .min_w_0(),
+                    )
                     .children(available),
             )
             .child(layout.setup_footer(skip, save))

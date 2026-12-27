@@ -196,7 +196,6 @@ tour-explore-ui-close = बंद करें
 tour-explore-ui-practice = ZIP आज़माएँ
 tour-explore-ui-all = सभी सुविधाएँ
 tour-explore-ui-again = फिर चलाएँ
-tour-explore-ui-more = और देखें: { $name }
 tour-explore-ui-count = { $count } सुविधाएँ
 tour-explore-chapter-1 = शेल्फ़
 tour-explore-chapter-2 = व्यवस्था

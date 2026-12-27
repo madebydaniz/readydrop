@@ -192,7 +192,6 @@ tour-explore-ui-close = بستن
 tour-explore-ui-practice = تمرین ZIP
 tour-explore-ui-all = همهٔ امکانات
 tour-explore-ui-again = تکرار حرکت
-tour-explore-ui-more = بیشتر در بخش { $name }
 tour-explore-ui-count = { $count } قابلیت
 tour-explore-chapter-1 = قفسه
 tour-explore-chapter-2 = مدیریت فایل

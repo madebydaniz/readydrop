@@ -59,20 +59,12 @@ impl Practice {
         self.notice = None;
         self.demo = None;
         self.play = nav != Nav::Back;
-        match nav {
-            Nav::Catalog => self.more_focused = self.more_focus.is_focused(w),
-            Nav::Cycle(_) | Nav::Topic(_) => {
-                cx.notify();
-                return;
-            }
-            _ => {}
+        if matches!(nav, Nav::Cycle(_) | Nav::Topic(_)) {
+            cx.notify();
+            return;
         }
         let focus = if nav == Nav::Back && self.book.view == View::Guide {
-            if self.more_focused && !Layout::compact(w.viewport_size()) {
-                &self.more_focus
-            } else {
-                &self.list_focus
-            }
+            &self.list_focus
         } else {
             &self.focus
         };
@@ -108,7 +100,11 @@ impl Practice {
             RouteButton::Continue | RouteButton::Next => Nav::Step(true),
             RouteButton::Quick => Nav::Quick,
             RouteButton::Full => Nav::Full,
-            RouteButton::Try => Nav::Practice,
+            RouteButton::Try => {
+                return layout
+                    .route(action, catalog, primary)
+                    .on_click(cx.listener(|v, _, w, cx| v.reopen(Entry::Zip, w, cx)));
+            }
         };
         layout
             .route(action, catalog, primary)
@@ -173,7 +169,7 @@ impl Practice {
     pub(super) fn guide(&mut self, colors: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
         use RouteButton::*;
         let layout = Layout::new(w.viewport_size(), &self.labels);
-        let Some((topic, lesson)) = self.book.current() else {
+        let Some((_, lesson)) = self.book.current() else {
             return self.catalog(0, layout, colors, cx);
         };
         let shake = crate::platform::shake_available(cx);
@@ -189,22 +185,14 @@ impl Practice {
             &[("count", number(self.book.full.len()))],
         );
         let list = layout
-            .catalog_button(count.clone(), &self.list_focus)
-            .on_click(cx.listener(|v, _, w, cx| v.navigate(Nav::Catalog, w, cx)));
+            .catalog_button(count, &self.list_focus)
+            .on_click(cx.listener(|v, _, w, cx| v.reopen(Entry::Catalog, w, cx)));
         let close = layout
             .close()
             .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)));
         let header = layout.browse_header(list, close, replay, skip);
         let hero = layout.hero(colors, demo.clone()).child(header);
         let short = self.book.short;
-        let label = if short {
-            i18n::tour_label("tour-explore-ui-more", &[("name", tr(CHAPTERS[topic]))])
-        } else {
-            format!("{}  ·  {count}", tr(CHAPTERS[topic]))
-        };
-        let more = layout
-            .more(label, &self.more_focus)
-            .map(|el| el.on_click(cx.listener(|v, _, w, cx| v.navigate(Nav::Catalog, w, cx))));
         let body = div()
             .flex()
             .flex_col()
@@ -214,8 +202,7 @@ impl Practice {
             .id("tour-guide")
             .overflow_y_scroll()
             .child(hero)
-            .child(layout.message(colors, lesson.title, tr(lesson.hint), false))
-            .children(more);
+            .child(layout.message(colors, lesson.title, tr(lesson.hint), false));
         let n = self.book.pos + 1;
         let total = self.book.len();
         let position = i18n::tour_label(

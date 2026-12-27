@@ -202,7 +202,7 @@ impl Layout<'_> {
         list: form::ControlGroup,
         next: Button,
     ) -> Div {
-        let scale = (self.art - 1.) / 177.;
+        let scale = self.scene / 177.;
         div()
             .flex()
             .flex_col()
@@ -276,7 +276,7 @@ impl Layout<'_> {
         back: Button,
         next: Button,
     ) -> Div {
-        let scale = (self.art - 1.) / 192.;
+        let scale = self.scene / 192.;
         div()
             .flex()
             .flex_col()

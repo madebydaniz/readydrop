@@ -192,7 +192,6 @@ tour-explore-ui-close = Tutup
 tour-explore-ui-practice = Cuba ZIP
 tour-explore-ui-all = Semua ciri
 tour-explore-ui-again = Main semula
-tour-explore-ui-more = Lagi: { $name }
 tour-explore-ui-count = { $count } ciri
 tour-explore-chapter-1 = Rak
 tour-explore-chapter-2 = Susunan

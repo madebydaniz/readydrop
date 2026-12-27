@@ -105,7 +105,7 @@ impl Render for Demo {
         }
         let colors = theme::Palette::window(w);
         let compact = Layout::compact(w.viewport_size());
-        let scale = (Layout::art_height(w.viewport_size()) - 1.) / 280.;
+        let scale = Layout::scene_height(w.viewport_size()) / 280.;
         let shake = match self.scene {
             Scene::Gesture(shake) => shake,
             Scene::Layers(layers) => return scene::illustration(layers, ms, scale, colors.dark),

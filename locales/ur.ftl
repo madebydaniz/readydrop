@@ -200,7 +200,6 @@ tour-explore-ui-close = بند کریں
 tour-explore-ui-practice = ZIP آزمائیں
 tour-explore-ui-all = تمام خصوصیات
 tour-explore-ui-again = دوبارہ چلائیں
-tour-explore-ui-more = مزید: { $name }
 tour-explore-ui-count = { $count } خصوصیات
 tour-explore-chapter-1 = شیلف
 tour-explore-chapter-2 = ترتیب

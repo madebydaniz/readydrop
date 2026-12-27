@@ -108,28 +108,6 @@ impl Layout<'_> {
             .child(actions.child(close))
     }
 
-    pub fn more(self, label: String, focus: &FocusHandle) -> Option<Control> {
-        (!self.compact).then(|| {
-            Control::link(
-                control("tour-more")
-                    .mt(px(7.))
-                    .track_focus(focus)
-                    .debug_selector(|| "tour-more".into())
-                    .aria_label(label.clone())
-                    .cursor_pointer()
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .h(px(33.))
-                    .rounded(px(8.))
-                    .px(px(8.))
-                    .text_size(px(13.3))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(label),
-            )
-        })
-    }
-
     pub fn route(self, action: RouteButton, catalog: bool, primary: bool) -> Button {
         use RouteButton::*;
         let (id, key) = match action {

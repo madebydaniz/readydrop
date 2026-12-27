@@ -202,7 +202,6 @@ tour-explore-ui-close = Închide
 tour-explore-ui-practice = Test ZIP
 tour-explore-ui-all = Toate funcțiile
 tour-explore-ui-again = Repetă
-tour-explore-ui-more = Mai multe: { $name }
 tour-explore-ui-count = { $count } funcții
 tour-explore-chapter-1 = Raft
 tour-explore-chapter-2 = Organizare

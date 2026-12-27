@@ -196,7 +196,6 @@ tour-explore-ui-close = Chiudi
 tour-explore-ui-practice = Prova ZIP
 tour-explore-ui-all = Tutte le funzioni
 tour-explore-ui-again = Ripeti
-tour-explore-ui-more = Altro su { $name }
 tour-explore-ui-count = { $count } funzioni
 tour-explore-chapter-1 = Mensola
 tour-explore-chapter-2 = Organizzazione

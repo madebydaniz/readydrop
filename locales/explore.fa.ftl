@@ -31,9 +31,9 @@ tour-explore-resize-hint = برای تغییر اندازهٔ گروهی، ضل�
 tour-explore-convert = فرمت عکس را عوض کن
 tour-explore-convert-hint = برای استفاده در وب، عکس‌های PNG را انتخاب کن
     و نسخه‌های WebP بساز.
-tour-explore-strip = موقعیت عکس را حذف کن
-tour-explore-strip-hint = پیش از ارسال، اطلاعات مکان را از فرادادهٔ عکس حذف کن.
-    بقیهٔ اطلاعات را می‌توانی نگه داری.
+tour-explore-strip = فراداده‌های عکس را حذف کن
+tour-explore-strip-hint = می‌توانی مکان و نام نویسنده را از عکس حذف کنی
+    و تاریخ ثبت عکس را نگه داری.
 tour-explore-merge = چند PDF را یکی کن
 tour-explore-merge-hint = گزارش و پیوست‌های PDF را به ترتیب دلخواه بچین.
     همه را در یک فایل PDF ذخیره کن.

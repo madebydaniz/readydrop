@@ -254,7 +254,6 @@ mod tests {
                         args.set("count", 2);
                         args.set("total", 17);
                     }
-                    "tour-explore-ui-more" => args.set("name", "PDF"),
                     "file-count"
                     | "item-count"
                     | "skipped"

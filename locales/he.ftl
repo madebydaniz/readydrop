@@ -200,7 +200,6 @@ tour-explore-ui-close = סגירה
 tour-explore-ui-practice = ניסיון ZIP
 tour-explore-ui-all = כל התכונות
 tour-explore-ui-again = הפעלה חוזרת
-tour-explore-ui-more = עוד בנושא { $name }
 tour-explore-ui-count = { $count } תכונות
 tour-explore-chapter-1 = מדף
 tour-explore-chapter-2 = ארגון

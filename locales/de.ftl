@@ -200,7 +200,6 @@ tour-explore-ui-close = Schließen
 tour-explore-ui-practice = ZIP üben
 tour-explore-ui-all = Alle Funktionen
 tour-explore-ui-again = Animation wiederholen
-tour-explore-ui-more = Mehr zum Thema „{ $name }“
 tour-explore-ui-count = { $count } Funktionen
 tour-explore-chapter-1 = Erste Schritte
 tour-explore-chapter-2 = Organisieren

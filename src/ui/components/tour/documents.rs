@@ -146,3 +146,66 @@ pub(super) fn review(k: f32, ms: u64) -> Div {
     }
     sheet
 }
+
+/// The example removes location and author while retaining the timestamp.
+pub(super) fn metadata(k: f32, ms: u64) -> Div {
+    let rect = |x: f32, y: f32, w: f32, h: f32| {
+        div()
+            .absolute()
+            .left(px(x * k))
+            .top(px(y * k))
+            .w(px(w * k))
+            .h(px(h * k))
+    };
+    let mut card = rect(294., 51., 208., 178.)
+        .rounded(px(22. * k))
+        .shadow_lg()
+        .bg(rgb(0xf1f6ff))
+        .border(px(2. * k))
+        .border_color(rgb(0xffffff));
+    let fields = [
+        (
+            "M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+            false,
+        ),
+        (
+            "M5 20v-1a7 5 0 0 1 14 0v1M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+            false,
+        ),
+        ("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2", true),
+    ];
+    for (i, (icon, keep)) in fields.into_iter().enumerate() {
+        let start = 280 + 400 * i as u64;
+        let done = progress(ms, start, start + 340);
+        let y = 35. + 52. * i as f32;
+        let (mark, tint) = if keep {
+            ("M4 12l5 5 11-11", 0x07845b)
+        } else {
+            ("M6 6l12 12M6 18L18 6", 0xd6314d)
+        };
+        let value = if keep { 1. } else { 1. - done };
+        card = card
+            .child(rect(18., y - 16., 32., 32.).child(crate::icon(icon, 32. * k, BLUE)))
+            .child(
+                rect(62., y - 10., 78. * value, 8.)
+                    .rounded_full()
+                    .bg(rgb(INK)),
+            )
+            .child(
+                rect(62., y + 5., 52. * value, 6.)
+                    .rounded_full()
+                    .bg(rgb(0x9bb7dc)),
+            )
+            .child(
+                rect(154., y - 17., 34., 34.)
+                    .rounded_full()
+                    .opacity(done)
+                    .bg(rgb(tint))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::icon(mark, 24. * k, 0xffffff)),
+            );
+    }
+    card
+}

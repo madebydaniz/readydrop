@@ -192,7 +192,6 @@ tour-explore-ui-close = Kapat
 tour-explore-ui-practice = ZIP dene
 tour-explore-ui-all = Tüm özellikler
 tour-explore-ui-again = Yeniden oynat
-tour-explore-ui-more = Daha fazla: { $name }
 tour-explore-ui-count = { $count } özellik
 tour-explore-chapter-1 = Raf
 tour-explore-chapter-2 = Düzen

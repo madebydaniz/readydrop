@@ -200,7 +200,6 @@ tour-explore-ui-close = Sulje
 tour-explore-ui-practice = Kokeile ZIPiä
 tour-explore-ui-all = Kaikki toiminnot
 tour-explore-ui-again = Toista
-tour-explore-ui-more = Lisää: { $name }
 tour-explore-ui-count = { $count } toimintoa
 tour-explore-chapter-1 = Hylly
 tour-explore-chapter-2 = Järjestäminen

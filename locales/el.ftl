@@ -200,7 +200,6 @@ tour-explore-ui-close = Κλείσιμο
 tour-explore-ui-practice = Δοκιμή ZIP
 tour-explore-ui-all = Όλες οι λειτουργίες
 tour-explore-ui-again = Επανάληψη
-tour-explore-ui-more = Περισσότερα: { $name }
 tour-explore-ui-count = { $count } λειτουργίες
 tour-explore-chapter-1 = Ράφι
 tour-explore-chapter-2 = Οργάνωση

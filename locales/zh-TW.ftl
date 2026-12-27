@@ -192,7 +192,6 @@ tour-explore-ui-close = 關閉
 tour-explore-ui-practice = 試用 ZIP
 tour-explore-ui-all = 所有功能
 tour-explore-ui-again = 重播
-tour-explore-ui-more = 更多：{ $name }
 tour-explore-ui-count = { $count } 項功能
 tour-explore-chapter-1 = 置物架
 tour-explore-chapter-2 = 整理

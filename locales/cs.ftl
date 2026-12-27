@@ -202,7 +202,6 @@ tour-explore-ui-close = Zavřít
 tour-explore-ui-practice = Zkusit ZIP
 tour-explore-ui-all = Všechny funkce
 tour-explore-ui-again = Přehrát znovu
-tour-explore-ui-more = Více: { $name }
 tour-explore-ui-count = Funkce: { $count }
 tour-explore-chapter-1 = Polička
 tour-explore-chapter-2 = Uspořádání

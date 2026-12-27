@@ -21,7 +21,7 @@ fn practice_picker_retry_reveal_finish_and_replay(cx: &mut TestAppContext) {
                 .add_results(std::slice::from_ref(&normal), std::slice::from_ref(&normal));
             v.archive.format = Some(Format::SevenZip);
             v.archive.protection = Some(Protection::Saved);
-            v.start_practice(win, cx);
+            v.open_tour(Entry::Zip, win, cx);
         });
         focus
     });
@@ -131,7 +131,7 @@ fn practice_invite_keyboard_and_incoming_work(cx: &mut TestAppContext) {
     for (i, dropped) in [true, false].into_iter().enumerate() {
         let path = temp.path().join(format!("personal-{i}"));
         fs::write(&path, "private").unwrap();
-        w.update(|win, cx| owner.update(cx, |v, cx| v.start_practice(win, cx)));
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Zip, win, cx)));
         w.run_until_parked();
         click(w, "tour-add");
         let paths = ExternalPaths(vec![path.clone()].into());
@@ -165,7 +165,7 @@ fn practice_exit_ignores_old_picker_and_cancels_worker(cx: &mut TestAppContext) 
     let temp = tempfile::tempdir().unwrap();
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
     let enter = |w: &mut gpui::VisualTestContext| {
-        w.update(|win, cx| owner.update(cx, |v, cx| v.start_practice(win, cx)));
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Zip, win, cx)));
         w.run_until_parked();
         w.simulate_resize(size(px(400.), px(304.)));
         w.run_until_parked();
@@ -203,7 +203,7 @@ fn practice_exit_ignores_old_picker_and_cancels_worker(cx: &mut TestAppContext) 
             assert!(progress.check().is_err());
             assert!(path.exists(), "worker still holds samples");
         });
-        owner.update(cx, |v, cx| v.start_practice(win, cx));
+        owner.update(cx, |v, cx| v.open_tour(Entry::Zip, win, cx));
     });
     w.run_until_parked();
     owner.read_with(w, |v, cx| {
@@ -351,9 +351,12 @@ fn practice_browse_reopens_without_losing_notes_or_picker(cx: &mut TestAppContex
     let panel = owner.read_with(w, |v, _| v.practice().unwrap());
     let bounds = w.update(|win, _| win.viewport_size());
     click(w, "tour-next");
+    assert!(w.debug_bounds("tour-more").is_none());
     click(w, "tour-list");
+    panel.read_with(w, |v, _| assert_eq!(v.book.view, View::Catalog(1)));
     w.simulate_keystrokes("down escape");
     w.run_until_parked();
+    w.update(|win, cx| assert!(panel.read(cx).list_focus.is_focused(win)));
     panel.read_with(w, |v, _| {
         assert_eq!(v.book.current().unwrap().1.id, "rename");
         assert!(!v.play);
@@ -366,6 +369,10 @@ fn practice_browse_reopens_without_losing_notes_or_picker(cx: &mut TestAppContex
     panel.read_with(w, |v, _| assert_eq!(v.book.view, View::Catalog(6)));
     click(w, "tour-full");
     click(w, "tour-next");
+    assert!(w.debug_bounds("tour-more").is_none());
+    click(w, "tour-list");
+    click(w, "tour-return");
+    w.update(|win, cx| assert!(panel.read(cx).list_focus.is_focused(win)));
     click(w, "tour-list");
     click(w, "tour-try");
     assert_eq!(bounds, w.update(|win, _| win.viewport_size()));
@@ -537,16 +544,57 @@ fn first_run_keeps_the_illustration_boundary_across_steps(cx: &mut TestAppContex
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
     owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
     w.run_until_parked();
-    let art = w.debug_bounds("tour-art").unwrap();
-    for key in [
-        "setup-next",
-        "setup-next",
-        "setup-start",
-        "tour-next",
-        "setup-skip",
+    let mut baseline = [None; 3];
+    for step in [
+        None,
+        Some("setup-next"),
+        Some("setup-next"),
+        Some("setup-start"),
+        Some("tour-next"),
+        Some("setup-skip"),
     ] {
-        click(w, key);
-        assert_eq!(w.debug_bounds("tour-art"), Some(art), "{key}");
+        if let Some(key) = step {
+            click(w, key);
+        }
+        for (i, (width, height, edge, inset)) in [
+            (400., 264., 100., 45.),
+            (400., 304., 120., 45.),
+            (600., 520., 256., 60.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            w.simulate_resize(size(px(width), px(height)));
+            w.run_until_parked();
+            let art = w.debug_bounds("tour-art").unwrap();
+            let stage = w.debug_bounds("tour-art-stage").unwrap();
+            assert_eq!(*baseline[i].get_or_insert(art), art, "{step:?}");
+            assert_eq!(art.bottom(), px(edge), "{step:?}");
+            assert_eq!(stage.top(), art.top() + px(inset));
+            assert_eq!(stage.bottom(), art.bottom());
+            if step == Some("setup-skip") {
+                let title = w.debug_bounds("setup-languages").unwrap();
+                assert!(title.top() > art.bottom());
+                assert!(title.bottom() <= w.debug_bounds("setup-deu").unwrap().top());
+            }
+            let mut found = false;
+            for id in [
+                "setup-all",
+                "setup-shelf",
+                "tour-list",
+                "setup-skip",
+                "tour-demo-play",
+                "tour-close",
+            ] {
+                if let Some(control) = w.debug_bounds(id)
+                    && control.top() < art.bottom()
+                {
+                    assert!(control.bottom() + px(6.) <= stage.top(), "{step:?} {id}");
+                    found = true;
+                }
+            }
+            assert!(found, "{step:?}");
+        }
     }
 }
 

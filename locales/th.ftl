@@ -192,7 +192,6 @@ tour-explore-ui-close = ปิด
 tour-explore-ui-practice = ลอง ZIP
 tour-explore-ui-all = ทุกคุณสมบัติ
 tour-explore-ui-again = เล่นอีกครั้ง
-tour-explore-ui-more = เพิ่มเติม: { $name }
 tour-explore-ui-count = { $count } คุณสมบัติ
 tour-explore-chapter-1 = ชั้นวาง
 tour-explore-chapter-2 = จัดระเบียบ

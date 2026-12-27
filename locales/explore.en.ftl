@@ -31,9 +31,9 @@ tour-explore-resize-hint = Select several photos and set a target size.
 tour-explore-convert = Change the image format
 tour-explore-convert-hint = Select a PNG and choose WebP as the format.
     Save the converted image as a new file.
-tour-explore-strip = Remove location data
-tour-explore-strip-hint = Choose which details to remove from a photo.
-    You can clear the location and keep the date.
+tour-explore-strip = Remove image metadata
+tour-explore-strip-hint = You can remove the location and author’s name
+    and keep the date the photo was taken.
 tour-explore-merge = Merge two PDFs
 tour-explore-merge-hint = Choose which PDF comes first.
     Merge both files into one document.
