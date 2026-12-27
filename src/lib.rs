@@ -30,9 +30,6 @@ use app::{close_panel, open_shelf, open_window};
 use settings::Settings;
 use shelf::{
     Shelf, Sort,
-    window::{MissingTooltip, ShelfWindow, panel_size},
+    window::{MissingTooltip, ShelfAction, ShelfWindow, panel_size},
 };
 use ui::{icon, info_button, motion, target, warn};
-
-#[cfg(any(target_os = "macos", test))]
-use shelf::window::ShelfAction;
