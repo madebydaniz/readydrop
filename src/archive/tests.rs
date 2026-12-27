@@ -4,7 +4,12 @@ use super::{
     *,
 };
 use crate::Shelf;
-use std::{collections::HashSet, io::Read, path::Path, sync::Arc};
+use std::{
+    collections::HashSet,
+    io::{Read, Write},
+    path::Path,
+    sync::Arc,
+};
 use tempfile::tempdir;
 
 fn collect(paths: &[PathBuf]) -> Vec<crate::shelf::Source> {
@@ -1057,4 +1062,118 @@ fn unreadable_store_survives_startup_and_save() {
             .is_err()
     );
     assert_eq!(fs::read(path).unwrap(), b"{truncated");
+}
+
+#[test]
+fn archive_defaults_round_trip_through_startup_and_two_restarts() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("archives.json");
+    let other = dir.path().join("appearance.json");
+    let _ = crate::app::profile::acquire(dir.path()).unwrap().unwrap();
+    fs::write(&other, b"{}").unwrap();
+    let original = serde_json::json!({
+        "external":{"mode":42},
+        "exclusions":{"extension":[12,34],"rules":[
+            {"pattern":"a","enabled":true,"tag":"first"},
+            {"pattern":"b","enabled":false,"tag":"second"}]}
+    });
+    fs::write(&path, original.to_string()).unwrap();
+    {
+        let _owned = crate::app::profile::acquire(dir.path()).unwrap().unwrap();
+        let mut settings = Defaults::load(path.clone());
+        assert!(settings.error.is_none());
+        let mut change = settings.options.clone();
+        change.compression = Compression::Maximum;
+        settings.save(change).unwrap();
+    }
+    for turn in 0..2 {
+        let _owned = crate::app::profile::acquire(dir.path()).unwrap().unwrap();
+        let mut settings = Defaults::load(path.clone());
+        assert_eq!(settings.options.compression, Compression::Maximum);
+        assert_eq!(fs::read(&other).unwrap(), b"{}");
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["external"], original["external"]);
+        assert_eq!(
+            value["exclusions"]["extension"],
+            original["exclusions"]["extension"]
+        );
+        let rules = &value["exclusions"]["rules"];
+        if turn == 0 {
+            assert_eq!(rules, &original["exclusions"]["rules"]);
+            let mut change = settings.options.clone();
+            change.exclusions.rules.remove(0);
+            change.exclusions.rules.push(Rule::new("c"));
+            settings.save(change).unwrap();
+        } else {
+            assert_eq!(rules[0]["tag"], "second");
+            assert!(rules[1].get("tag").is_none());
+        }
+    }
+}
+
+#[test]
+fn stale_archive_preferences_never_replace_another_writer() {
+    let mut failures = Vec::new();
+    for case in [
+        "repaired",
+        "removed",
+        "appeared",
+        "read-only",
+        "broken",
+        "future",
+        "failed",
+    ] {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("archives.json");
+        let schema = dir.path().join("profile-schema.json");
+        if case != "appeared" && case != "failed" {
+            fs::write(&path, b"{}").unwrap();
+        }
+        let lock = crate::app::profile::acquire(dir.path()).unwrap().unwrap();
+        let mut settings = Defaults::load(path.clone());
+        let prior = settings.options.clone();
+        let mut change = prior.clone();
+        change.compression = Compression::Maximum;
+        match case {
+            "repaired" | "appeared" => fs::write(&path, br#"{"other":17}"#).unwrap(),
+            "removed" => fs::remove_file(&path).unwrap(),
+            "broken" => fs::write(&path, b"{").unwrap(),
+            "future" => fs::write(&schema, b"999").unwrap(),
+            "failed" => fs::create_dir(&path).unwrap(),
+            _ => {
+                let mut p = fs::metadata(&path).unwrap().permissions();
+                p.set_readonly(true);
+                fs::set_permissions(&path, p).unwrap();
+            }
+        }
+        let expected = fs::read(&path).ok();
+        let result = settings.save(change.clone());
+        if result.is_ok() || settings.options != prior || fs::read(&path).ok() != expected {
+            failures.push(case);
+            continue;
+        }
+        drop(lock);
+        if matches!(case, "future" | "broken") {
+            assert!(crate::app::profile::acquire(dir.path()).is_err());
+            assert_eq!(fs::read(&path).ok(), expected);
+            continue;
+        }
+        if case == "failed" {
+            fs::remove_dir(&path).unwrap();
+        }
+        if case == "read-only" {
+            continue;
+        }
+        let _owned = crate::app::profile::acquire(dir.path()).unwrap().unwrap();
+        let mut fresh = Defaults::load(path.clone());
+        fresh.save(change.clone()).unwrap();
+        assert_eq!(Defaults::load(path.clone()).options, change);
+        if matches!(case, "repaired" | "appeared") {
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&fs::read(path).unwrap()).unwrap()["other"],
+                17
+            );
+        }
+    }
+    assert!(failures.is_empty(), "silently overwritten: {failures:?}");
 }

@@ -8,8 +8,7 @@ use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::PathBuf,
     sync::{
         Arc,
@@ -305,6 +304,7 @@ impl Retry {
 }
 
 pub struct Defaults {
+    snapshot: crate::profile_store::Snapshot,
     path: PathBuf,
     options: Options,
     error: Option<String>,
@@ -312,34 +312,49 @@ pub struct Defaults {
 impl Global for Defaults {}
 impl Defaults {
     fn load(path: PathBuf) -> Self {
-        let loaded = match fs::read(&path) {
-            Ok(data) => serde_json::from_slice(&data).map_err(io::Error::other),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Options::default()),
-            Err(e) => Err(e),
+        use crate::profile_store::Snapshot;
+        let mut snapshot = Snapshot::default();
+        let loaded = fs::read(&path)
+            .map(Some)
+            .or_else(|e| {
+                if e.kind() == io::ErrorKind::NotFound {
+                    Ok(None)
+                } else {
+                    Err(e)
+                }
+            })
+            .and_then(|bytes| {
+                let Some(data) = bytes else {
+                    return Ok(Options::default());
+                };
+                let options: Options = serde_json::from_slice(&data)?;
+                let mut raw: serde_json::Value = serde_json::from_slice(&data)?;
+                // These legacy switches were consumed by StoredExclusions.
+                if let Some(fields) = raw.get_mut("exclusions").and_then(|v| v.as_object_mut()) {
+                    fields.remove("mac");
+                    fields.remove("git");
+                }
+                snapshot = Snapshot::from_bytes(&data).with_list_key("pattern");
+                snapshot.capture(raw, &options)?;
+                Ok(options)
+            });
+        let (options, error) = match loaded {
+            Ok(options) => (options, None),
+            Err(e) => (Options::default(), Some(e.to_string())),
         };
-        match loaded {
-            Ok(options) => Self {
-                path,
-                options,
-                error: None,
-            },
-            Err(e) => Self {
-                path,
-                options: Options::default(),
-                error: Some(e.to_string()),
-            },
+        Self {
+            path,
+            snapshot,
+            options,
+            error,
         }
     }
     fn save(&mut self, options: Options) -> io::Result<()> {
         if self.error.is_some() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut temp = tempfile::NamedTempFile::new_in(
-            self.path.parent().ok_or(io::ErrorKind::InvalidInput)?,
-        )?;
-        temp.write_all(&serde_json::to_vec_pretty(&options)?)?;
-        temp.as_file_mut().sync_all()?;
-        temp.persist(&self.path)?;
+        crate::app::profile::check_version(self.path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        self.snapshot.save(&self.path, &options)?;
         self.options = options;
         self.error = None;
         Ok(())

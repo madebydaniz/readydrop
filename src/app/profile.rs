@@ -310,7 +310,10 @@ fn migrate(
     Ok(())
 }
 
-pub(super) fn acquire(dir: &Path) -> io::Result<Option<(File, bool, bool)>> {
+pub(crate) fn check_version(dir: &Path) -> io::Result<()> {
+    schema(dir, STEPS).map(|_| ())
+}
+pub(crate) fn acquire(dir: &Path) -> io::Result<Option<(File, bool, bool)>> {
     match fs::symlink_metadata(dir) {
         Ok(meta) if meta.is_dir() => (),
         Err(e) if e.kind() == ErrorKind::NotFound => (),
@@ -318,7 +321,7 @@ pub(super) fn acquire(dir: &Path) -> io::Result<Option<(File, bool, bool)>> {
     }
     let fresh = fresh_profile(dir);
     // Even creation of a lock must leave a newer profile untouched.
-    schema(dir, STEPS)?;
+    check_version(dir)?;
     let Some(mut lock) = lock_instance(dir)? else {
         return Ok(None);
     };
@@ -363,7 +366,7 @@ impl MixedHistory {
             return Err(invalid());
         }
         let _lock = lock_instance(dir)?.ok_or_else(invalid)?;
-        schema(dir, STEPS)?;
+        check_version(dir)?;
         if bytes(&dir.join(JOURNAL))?.is_some() {
             return Err(invalid());
         }
@@ -385,7 +388,7 @@ impl MixedHistory {
             Some(copy) if copy == raw => (),
             _ => return Err(invalid()),
         }
-        schema(dir, STEPS)?;
+        check_version(dir)?;
         crate::profile_store::Snapshot::from_bytes(&raw).replace(&file, &repaired)
     }
     fn response(&self, dir: &Path) -> String {

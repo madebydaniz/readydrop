@@ -14,6 +14,7 @@ use tempfile::NamedTempFile;
 pub(crate) struct Snapshot {
     digest: Option<[u8; 32]>,
     extra: Extensions,
+    list_key: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -23,13 +24,13 @@ struct Extensions {
 }
 
 impl Extensions {
-    fn collect(raw: Value, known: &Value) -> Self {
+    fn collect(raw: Value, known: &Value, list_key: &str) -> Self {
         let mut extra = Self::default();
         match (raw, known) {
             (Value::Object(fields), Value::Object(typed)) => {
                 for (key, value) in fields {
                     if let Some(old) = typed.get(&key) {
-                        extra.child(key, value, old);
+                        extra.child(key, value, old, list_key);
                     } else {
                         extra.fields.insert(key, value);
                     }
@@ -39,13 +40,13 @@ impl Extensions {
                 // Only join list members by a persistent ID, never by position.
                 let by_id: BTreeMap<_, _> = typed
                     .iter()
-                    .filter_map(|v| Some((v.get("id")?.as_str()?, v)))
+                    .filter_map(|v| Some((v.get(list_key)?.as_str()?, v)))
                     .collect();
                 for item in items {
-                    if let Some(id) = item.get("id").and_then(Value::as_str)
+                    if let Some(id) = item.get(list_key).and_then(Value::as_str)
                         && let Some(old) = by_id.get(id)
                     {
-                        extra.child(id.to_owned(), item, old);
+                        extra.child(id.to_owned(), item, old, list_key);
                     }
                 }
             }
@@ -53,18 +54,18 @@ impl Extensions {
         }
         extra
     }
-    fn child(&mut self, key: String, raw: Value, known: &Value) {
-        let ext = Self::collect(raw, known);
+    fn child(&mut self, key: String, raw: Value, known: &Value, list_key: &str) {
+        let ext = Self::collect(raw, known, list_key);
         if !ext.fields.is_empty() || !ext.children.is_empty() {
             self.children.insert(key, ext);
         }
     }
-    fn apply(&self, value: &mut Value) {
+    fn apply(&self, value: &mut Value, list_key: &str) {
         match value {
             Value::Object(map) => {
                 for (key, child) in &self.children {
                     if let Some(v) = map.get_mut(key) {
-                        child.apply(v);
+                        child.apply(v, list_key);
                     }
                 }
                 for (k, v) in &self.fields {
@@ -74,11 +75,11 @@ impl Extensions {
             Value::Array(items) => {
                 for item in items {
                     if let Some(ext) = item
-                        .get("id")
+                        .get(list_key)
                         .and_then(Value::as_str)
                         .and_then(|id| self.children.get(id))
                     {
-                        ext.apply(item);
+                        ext.apply(item, list_key);
                     }
                 }
             }
@@ -93,8 +94,16 @@ impl Snapshot {
             ..Self::default()
         }
     }
+    pub fn with_list_key(mut self, key: &'static str) -> Self {
+        self.list_key = Some(key);
+        self
+    }
     pub fn capture(&mut self, raw: Value, known: &impl Serialize) -> io::Result<()> {
-        self.extra = Extensions::collect(raw, &serde_json::to_value(known)?);
+        self.extra = Extensions::collect(
+            raw,
+            &serde_json::to_value(known)?,
+            self.list_key.unwrap_or("id"),
+        );
         Ok(())
     }
     pub fn read<T: Serialize>(
@@ -113,8 +122,11 @@ impl Snapshot {
             return self.replace(path, &serde_json::to_vec(record)?);
         }
         let mut value = serde_json::to_value(record)?;
-        self.extra.apply(&mut value);
-        let mut next = Self::default();
+        self.extra.apply(&mut value, self.list_key.unwrap_or("id"));
+        let mut next = Self {
+            list_key: self.list_key,
+            ..Self::default()
+        };
         next.capture(value.clone(), record)?;
         self.replace(path, &serde_json::to_vec(&value)?)?;
         self.extra = next.extra;
