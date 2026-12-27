@@ -1,3 +1,5 @@
+#[cfg(any(test, windows))]
+mod permission;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod query;
 use crate::updates::{Event, Release, Stage};
@@ -22,17 +24,25 @@ mod desktop {
         }
     }
     #[cfg(target_os = "macos")]
-    extern "C" fn notify(code: i32) {
+    extern "C" fn notify(code: i32, id: usize) {
+        post(sparkle_event(code, id));
+    }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn sparkle_event(code: i32, id: usize) -> Event {
         let stage = match code {
             0 => Stage::Idle,
             1 => Stage::Checking,
             2 => Stage::Current,
             3 => Stage::Available,
             4 => Stage::Downloading,
-            5 => Stage::Waiting,
+            5 if id != 0 => return Event::Permit(id),
             _ => Stage::Failed,
         };
-        post(Event::State(stage));
+        if id != 0 && matches!(stage, Stage::Idle | Stage::Failed) {
+            Event::Transfer(id, stage)
+        } else {
+            Event::State(stage)
+        }
     }
     // Both libraries retain callbacks (and Sparkle registers ObjC classes).
     // Only load the named library from the application, once per process.
@@ -57,9 +67,12 @@ mod desktop {
             #[cfg(target_os = "macos")]
             {
                 let _ = release;
-                let start =
-                    unsafe { lib.get::<extern "C" fn(extern "C" fn(i32)) -> bool>(b"rd_start") }
-                        .ok()?;
+                let start = unsafe {
+                    lib.get::<extern "C" fn(extern "C" fn(i32, usize)) -> bool>(b"rd_start_v2")
+                }
+                .ok()?;
+                unsafe { lib.get::<extern "C" fn(bool, usize)>(b"rd_resume_v2") }.ok()?;
+                unsafe { lib.get::<extern "C" fn()>(b"rd_close_v2") }.ok()?;
                 if !start(notify) {
                     return None;
                 }
@@ -68,10 +81,14 @@ mod desktop {
             win::start(lib, release)?;
             Some(Self { library: Some(lib) })
         }
-        #[cfg(windows)]
         pub(crate) fn close(&self) {
             if let Some(lib) = self.library {
+                #[cfg(windows)]
                 win::cleanup(lib);
+                #[cfg(target_os = "macos")]
+                if let Ok(close) = unsafe { lib.get::<extern "C" fn()>(b"rd_close_v2") } {
+                    close();
+                }
             }
         }
         pub(crate) fn initial(&self) -> Stage {
@@ -103,30 +120,32 @@ mod desktop {
                 }
             }
         }
-        pub(crate) fn apply(&self, allowed: bool, _candidate: &str, _request: usize) {
+        pub(crate) fn apply(&self, allowed: bool, _candidate: &str, request: usize) {
             #[cfg(target_os = "macos")]
             if let Some(lib) = self.library
-                && let Ok(resume) = unsafe { lib.get::<extern "C" fn(bool)>(b"rd_resume") }
+                && let Ok(resume) =
+                    unsafe { lib.get::<extern "C" fn(bool, usize)>(b"rd_resume_v2") }
             {
-                resume(allowed)
+                resume(allowed, request)
             }
             #[cfg(windows)]
-            win::resume(allowed)
+            win::resume(allowed, request)
         }
     }
 
     #[cfg(windows)]
     mod win {
+        use super::super::permission::Permissions;
         use super::*;
         use std::{
             ffi::{CString, c_char},
-            sync::{Mutex, mpsc::SyncSender},
+            sync::Mutex,
         };
-        static PERMIT: Mutex<Option<SyncSender<bool>>> = Mutex::new(None);
-        static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        static PERMIT: Mutex<Permissions> = Mutex::new(Permissions::new());
         pub(super) fn cleanup(lib: &Library) {
-            CLOSING.store(true, std::sync::atomic::Ordering::Release);
-            resume(false);
+            if let Ok(mut queue) = PERMIT.lock() {
+                queue.close();
+            }
             if let Ok(close) = unsafe { lib.get::<extern "C" fn()>(b"win_sparkle_cleanup") } {
                 close();
             }
@@ -140,23 +159,14 @@ mod desktop {
             unsafe { GetCurrentPackageFullName(&mut 0, std::ptr::null_mut()) != 15700 }
         }
         extern "C" fn can_shutdown() -> i32 {
-            let (tx, rx) = std::sync::mpsc::sync_channel(1);
-            let Ok(mut pending) = PERMIT.lock() else {
-                return 0;
-            };
-            if pending.is_some() || CLOSING.load(std::sync::atomic::Ordering::Acquire) {
-                return 0;
-            }
-            *pending = Some(tx);
-            drop(pending);
-            post(Event::State(Stage::Waiting));
-            i32::from(rx.recv().unwrap_or(false))
+            i32::from(
+                SINK.get()
+                    .is_some_and(|sink| Permissions::ask(&PERMIT, sink)),
+            )
         }
-        pub(super) fn resume(allowed: bool) {
-            if let Ok(mut pending) = PERMIT.lock()
-                && let Some(reply) = pending.take()
-            {
-                let _ = reply.send(allowed);
+        pub(super) fn resume(allowed: bool, request: usize) {
+            if let Ok(mut queue) = PERMIT.lock() {
+                queue.answer(request, allowed);
             }
         }
         extern "C" fn shutdown() {
@@ -240,3 +250,6 @@ mod desktop {
 }
 #[cfg(not(target_os = "linux"))]
 pub(crate) use desktop::Driver;
+
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use desktop::sparkle_event;

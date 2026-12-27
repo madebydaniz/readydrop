@@ -148,7 +148,9 @@ impl Stage {
 
 pub(crate) enum Event {
     State(Stage),
-    #[cfg(any(test, target_os = "linux"))]
+    #[cfg(any(test, not(target_os = "linux")))]
+    Permit(usize),
+    #[cfg(any(test, not(windows)))]
     Transfer(usize, Stage),
     #[cfg(windows)]
     Shutdown,
@@ -286,11 +288,28 @@ fn handle(event: Event, cx: &mut App) {
             }
             state
         }
-        #[cfg(any(test, target_os = "linux"))]
+        #[cfg(any(test, not(target_os = "linux")))]
+        Event::Permit(id) => {
+            if id <= c.transaction {
+                return;
+            }
+            if matches!(c.stage, Stage::Waiting | Stage::Installing) {
+                if let Some(driver) = &c.driver {
+                    driver.apply(false, "", id);
+                }
+                return;
+            }
+            c.transaction = id;
+            Stage::Waiting
+        }
+        #[cfg(any(test, not(windows)))]
         Event::Transfer(id, result) => {
             if id == 0
                 || c.transaction != id
-                || !matches!(c.stage, Stage::Installing | Stage::Downloading)
+                || !(matches!(c.stage, Stage::Installing | Stage::Downloading)
+                    || (cfg!(not(target_os = "linux"))
+                        && c.stage == Stage::Waiting
+                        && matches!(result, Stage::Idle | Stage::Failed)))
             {
                 return;
             }
@@ -334,6 +353,14 @@ fn tick(cx: &mut App) {
                 })
             });
         if !cx.global_mut::<Client>().gate.reserve(queued) {
+            // WinSparkle cannot process dismissals while can_shutdown is blocked.
+            // Decline before handing over control and let its dialog offer retry.
+            #[cfg(windows)]
+            if let Some(driver) = &cx.global::<Client>().driver {
+                driver.apply(false, "", cx.global::<Client>().transaction);
+                cx.global_mut::<Client>().stage = Stage::Failed;
+                cx.refresh_windows();
+            }
             return;
         }
         let saved = recovery::prepare_restart(cx);
@@ -364,7 +391,10 @@ fn tick(cx: &mut App) {
             cx.refresh_windows();
             return;
         }
-        c.transaction += 1;
+        #[cfg(target_os = "linux")]
+        {
+            c.transaction += 1;
+        }
         if let Some(d) = &c.driver {
             d.apply(saved, &c.candidate, c.transaction);
         }
@@ -415,7 +445,7 @@ pub(crate) fn install(cx: &mut App) {
         })
         .detach();
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     cx.on_app_quit(|cx| {
         if let Some(driver) = &cx.global::<Client>().driver {
             driver.close()
@@ -469,7 +499,7 @@ mod tests {
         w.run_until_parked();
         cx.update(|cx| {
             assert!(shelf.read(cx).action_panel.is_some());
-            handle(Event::State(Stage::Waiting), cx);
+            handle(Event::Permit(cx.global::<Client>().transaction + 1), cx);
             tick(cx);
             assert_eq!(cx.global::<Client>().stage, Stage::Waiting);
         });
@@ -519,7 +549,7 @@ mod tests {
         cx.update(|cx| {
             recovery::install(cx, dir.path().join("history.json"));
             install(cx);
-            handle(Event::State(Stage::Waiting), cx);
+            handle(Event::Permit(cx.global::<Client>().transaction + 1), cx);
             for phase in [Stage::Waiting, Stage::Installing] {
                 for event in [Stage::Idle, Stage::Failed] {
                     handle(Event::State(event), cx);
@@ -532,6 +562,42 @@ mod tests {
             }
         });
     }
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn native_session_end_before_and_after_handoff(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::settings::profile::install(dir.path(), "en", cx);
+            recovery::install(cx, dir.path().join("history.json"));
+            install(cx);
+            let send = |cx: &mut App, code, id| {
+                handle(native::sparkle_event(code, id), cx);
+                let c = cx.global::<Client>();
+                eprintln!(
+                    "native {code} session={id} stage={:?} work={} retry={}",
+                    c.stage,
+                    !c.gate.installing,
+                    c.stage.can_check()
+                );
+            };
+            send(cx, 5, 1);
+            send(cx, 0, 1);
+            assert!(work(cx).is_some() && cx.global::<Client>().stage.can_check());
+            send(cx, 5, 2);
+            send(cx, 6, 1);
+            assert_eq!(cx.global::<Client>().stage, Stage::Waiting);
+            tick(cx);
+            send(cx, 6, 0);
+            send(cx, 6, 1);
+            assert!(work(cx).is_none());
+            send(cx, 6, 2);
+            send(cx, 6, 2);
+            assert!(work(cx).is_some() && cx.global::<Client>().stage.can_check());
+            send(cx, 5, 2);
+            assert_eq!(cx.global::<Client>().stage, Stage::Failed);
+        });
+    }
+
     #[gpui::test]
     fn only_a_matching_install_completion_releases_the_permit(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
@@ -541,7 +607,7 @@ mod tests {
             install(cx);
             let mut last = 0;
             for end in [Stage::Failed, Stage::Idle] {
-                handle(Event::State(Stage::Waiting), cx);
+                handle(Event::Permit(cx.global::<Client>().transaction + 1), cx);
                 tick(cx);
                 let current = cx.global::<Client>().transaction;
                 assert_ne!(last, current);
@@ -571,7 +637,7 @@ mod tests {
         cx.update(|cx| {
             recovery::install(cx, dir.path().join("history.json"));
             install(cx);
-            handle(Event::State(Stage::Waiting), cx);
+            handle(Event::Permit(cx.global::<Client>().transaction + 1), cx);
             tick(cx);
             for late in [
                 Stage::Checking,
@@ -688,7 +754,7 @@ mod tests {
             recovery::install(cx, file.clone());
             install(cx);
             let held = work(cx).unwrap();
-            handle(Event::State(Stage::Waiting), cx);
+            handle(Event::Permit(cx.global::<Client>().transaction + 1), cx);
             tick(cx);
             assert_eq!(cx.global::<Client>().stage, Stage::Waiting);
             assert!(!installing(cx));
@@ -698,7 +764,7 @@ mod tests {
             assert_eq!(cx.global::<Client>().stage, Stage::Failed);
             assert!(work(cx).is_some());
             std::fs::remove_dir(&file).unwrap();
-            handle(Event::State(Stage::Waiting), cx);
+            handle(Event::Permit(cx.global::<Client>().transaction + 1), cx);
             tick(cx);
             assert_eq!(cx.global::<Client>().stage, Stage::Installing);
             assert!(file.is_file());
