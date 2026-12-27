@@ -213,7 +213,9 @@ impl Model {
         self.plan.files.iter().filter_map(|file| {
             let reason = match &file.info {
                 Err(reason) => *reason,
-                Ok((_, Kind::ReadPdf(_))) if self.step().tool == Searchable => "flow-form",
+                Ok((_, Kind::ReadPdf(_))) if matches!(self.step().tool, Searchable | Optimize) => {
+                    "flow-form"
+                }
                 _ => return None,
             };
             (!matches!(reason, UNSUPPORTED | "flow-folder"))

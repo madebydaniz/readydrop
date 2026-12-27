@@ -600,7 +600,7 @@ impl Panel {
                             });
                         let close = success
                             && !save_failed
-                            && !matches!(s.step().tool, Extract | Markdown | Compress)
+                            && !matches!(s.step().tool, Extract | Markdown | Compress | Optimize)
                             && !(s.step().tool == Searchable && s.scan_errors().next().is_some());
                         view.update(cx, |v, cx| {
                             s.present(&report.files, retry, v, w, cx);
@@ -680,7 +680,7 @@ impl Panel {
         };
         format!(
             "{} {} · {} {} · {} {}",
-            tr(if self.step().tool == Compress {
+            tr(if matches!(self.step().tool, Compress | Optimize) {
                 "compress-reduced"
             } else {
                 "quick-ok"
@@ -690,7 +690,7 @@ impl Panel {
             same,
             tr("flow-errors"),
             report.errors.len()
-                + if matches!(self.step().tool, Searchable | Markdown) {
+                + if matches!(self.step().tool, Searchable | Markdown | Optimize) {
                     self.scan_errors().count()
                 } else {
                     0

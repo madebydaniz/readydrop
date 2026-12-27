@@ -109,7 +109,7 @@ pub(super) const PNG: [(bool, &str); 2] = [(false, "flow-fast"), (true, "flow-be
 
 impl Panel {
     fn issue(&self) -> Option<&'static str> {
-        if matches!(self.step().tool, Searchable | Markdown)
+        if matches!(self.step().tool, Searchable | Markdown | Optimize)
             && self.step().inputs.is_empty()
             && let Some((_, reason)) = self.scan_errors().next()
         {
@@ -572,12 +572,15 @@ impl Panel {
                 r.child(divider()).child(self.save_in(cx))
             });
         let body = form::stack()
-            .when(tool.uses_ocr() || tool == Markdown, |b| {
-                let skipped = self.scan_errors().count();
-                b.when(skipped > 0, |b| {
-                    b.child(form::hint(format!("{} {skipped}", tr("flow-skipped"))))
-                })
-            })
+            .when(
+                tool.uses_ocr() || matches!(tool, Markdown | Optimize),
+                |b| {
+                    let skipped = self.scan_errors().count();
+                    b.when(skipped > 0, |b| {
+                        b.child(form::hint(format!("{} {skipped}", tr("flow-skipped"))))
+                    })
+                },
+            )
             .child(self.essential(cx))
             .child(delivery)
             .when_some(self.extra(cx), |b, extra| {

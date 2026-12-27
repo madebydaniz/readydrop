@@ -1306,3 +1306,62 @@ fn markdown_rebind_workbook_slot(cx: &mut gpui::TestAppContext) {
         assert!(text.starts_with("## Totals") && !text.contains("Orders"));
     });
 }
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn quick_optimize_reports_each_size_and_no_gain(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = super::super::tests::setup(dir.path()).files[2].path.clone();
+    let mut optimized = fs::read(&path).unwrap();
+    for _ in 0..3 {
+        optimized = super::super::pdf::optimize(&optimized).unwrap();
+    }
+    fs::write(&path, &optimized).unwrap();
+    let mut padded = optimized.clone();
+    padded.extend(vec![b' '; 16384]);
+    let other = dir.path().join("Ü فارسی.pdf");
+    fs::write(&other, &padded).unwrap();
+    let form = dir.path().join("Form.pdf");
+    let locked = dir.path().join("Locked.pdf");
+    fs::write(&form, include_bytes!("../../../tests/ocr/form.pdf")).unwrap();
+    fs::write(&locked, include_bytes!("../../../tests/ocr/locked.pdf")).unwrap();
+    cx.update(|cx| install(cx, dir.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            v.shelf.add(&[path.clone(), other.clone(), form, locked]);
+            v.perform(ShelfAction::Flow(Some(Optimize)), w, cx);
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    panel.update(w, |p, cx| {
+        p.set_show(Show::New);
+        p.copy = true;
+        cx.notify();
+    });
+    w.run_until_parked();
+    form::click(w, "quick-apply");
+    panel.read_with(w, |p, _| {
+        assert!(p.report.errors.is_empty());
+        assert!(p.screen == Screen::Done);
+        let skipped = p
+            .scan_errors()
+            .map(|(_, reason)| reason)
+            .collect::<Vec<_>>();
+        assert!(skipped.contains(&"flow-form") && skipped.contains(&"flow-locked"));
+        assert_eq!(p.report.files.len(), 2);
+        for f in &p.report.files {
+            assert_eq!(f.after, fs::metadata(&f.path).unwrap().len());
+            assert!(f.after <= f.before);
+            assert_eq!(f.unchanged, f.before == f.after);
+        }
+        assert_eq!(p.report.files.iter().filter(|f| f.unchanged).count(), 1);
+        assert!(p.result_text(&p.report).contains(&tr("flow-no-win")));
+    });
+    for card in ["file-size-result-0", "file-size-result-1"] {
+        assert!(w.debug_bounds(card).is_some());
+    }
+    assert_eq!(fs::read(path).unwrap(), optimized);
+    assert_eq!(fs::read(other).unwrap(), padded);
+}

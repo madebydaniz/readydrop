@@ -298,7 +298,7 @@ impl Panel {
                 }),
         );
         if self.is_quick()
-            && (self.step().tool.uses_ocr() || self.step().tool == Markdown)
+            && (self.step().tool.uses_ocr() || matches!(self.step().tool, Markdown | Optimize))
             && self.scan_errors().next().is_some()
         {
             let skipped = self.scan_errors().fold(
@@ -394,7 +394,7 @@ impl Panel {
                 *after,
             ));
         }
-        for f in &r.files {
+        for (index, f) in r.files.iter().enumerate() {
             if let Some(attempted) = f.attempted {
                 let name = f
                     .path
@@ -405,7 +405,7 @@ impl Panel {
                 body = body.child(compression_result(name, f.before, attempted, f.after));
                 continue;
             }
-            if self.is_quick() {
+            if self.is_quick() && self.step().tool != Optimize {
                 continue;
             }
             let same = f.after >= f.before
@@ -416,6 +416,7 @@ impl Panel {
                     .any(|s| Some(s.id) == f.key.producer() && s.tool == Optimize);
             body = body.child(
                 card()
+                    .debug_selector(move || format!("file-size-result-{index}"))
                     .child(
                         div().truncate().child(ltr(f
                             .path
