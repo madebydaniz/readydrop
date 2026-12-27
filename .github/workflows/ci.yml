@@ -20,6 +20,19 @@ env:
   RD_OCR_TEST: "1"
 
 jobs:
+  advisories:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/test_advisories.py
+      - run: cargo install cargo-deny --locked --version 0.20.2
+      - run: cargo deny --locked fetch
+      - run: python3 .github/scripts/check_advisories.py
+
   check:
     strategy:
       fail-fast: false
