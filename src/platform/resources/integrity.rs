@@ -3,7 +3,6 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::Mutex,
     time::SystemTime,
 };
 
@@ -49,11 +48,13 @@ pub(crate) fn matches_hash(bytes: &[u8], hex: &str) -> bool {
 }
 
 pub(crate) fn matches_digest(path: &Path, digest: &str, executable: bool) -> bool {
-    // Only a complete, stable read can cache a match or mismatch. I/O errors retry.
-    static CHECKS: Mutex<Vec<(Stamp, bool)>> = Mutex::new(Vec::new());
+    // Without inode and change time, a same-size rewrite can reuse the entire stamp.
+    #[cfg(unix)]
+    static CHECKS: std::sync::Mutex<Vec<(Stamp, bool)>> = std::sync::Mutex::new(Vec::new());
     let Some(key) = stamp(path, digest, executable) else {
         return false;
     };
+    #[cfg(unix)]
     if let Some((_, valid)) = CHECKS.lock().unwrap().iter().find(|(s, _)| *s == key) {
         return *valid;
     }
@@ -73,12 +74,15 @@ pub(crate) fn matches_digest(path: &Path, digest: &str, executable: bool) -> boo
     if stamp(path, digest, executable).as_ref() != Some(&key) {
         return false;
     }
-    let mut cache = CHECKS.lock().unwrap();
-    cache.retain(|(entry, _)| entry.path != path);
-    if cache.len() >= 32 {
-        cache.remove(0);
+    #[cfg(unix)]
+    {
+        let mut cache = CHECKS.lock().unwrap();
+        cache.retain(|(entry, _)| entry.path != path);
+        if cache.len() >= 32 {
+            cache.remove(0);
+        }
+        cache.push((key, valid));
     }
-    cache.push((key, valid));
     valid
 }
 
@@ -151,6 +155,18 @@ fn runtime_rejects_wrong_target_bad_assets_and_missing_entries() {
     let valid = || checked(&dir, &[("helper", false)]);
     fs::write(&record, manifest.to_string()).unwrap();
     assert!(valid());
+    let modified = path.metadata().unwrap().modified().unwrap();
+    for (bytes, expected) in [(b"abd", false), (b"abc", true)] {
+        fs::write(&path, bytes).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
+        assert_eq!(valid(), expected);
+    }
     assert!(!checked(&dir, &[("other", false)]));
     fs::remove_file(&path).unwrap();
     assert!(!valid());
