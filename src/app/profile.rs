@@ -352,7 +352,7 @@ pub(super) fn explain(error: &io::Error) {
                     gpui::PromptLevel::Warning,
                     &tr("app-data"),
                     Some(&detail),
-                    &[&tr("ok")],
+                    &[tr("ok").as_str()],
                     cx,
                 );
                 cx.spawn(async move |cx| {
