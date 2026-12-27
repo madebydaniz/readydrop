@@ -240,7 +240,7 @@ fn searchable_does_not_publish_when_damaged_word_is_obscured() {
 fn seed_model_recognizes_image_and_creates_searchable_pdf() {
     let dir = tempfile::tempdir().unwrap();
     let manager = models::Manager::open(dir.path());
-    assert!(manager.engine && !manager.error);
+    assert!(manager.engine() && !manager.error);
     eprintln!(
         "OCR executable: {}",
         dunce::canonicalize(runtime().unwrap())

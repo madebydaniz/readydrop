@@ -33,18 +33,11 @@ impl Model {
     fn valid(&self, dir: &Path) -> bool {
         let path = self.path(dir);
         fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == self.bytes)
-            && fs::read(path).is_ok_and(|data| self.matches(&data))
+            && crate::platform::resources::matches_digest(&path, self.sha, false)
     }
     fn matches(&self, data: &[u8]) -> bool {
         data.len() as u64 == self.bytes
-            && Sha256::digest(data)
-                .iter()
-                .copied()
-                .zip(self.sha.as_bytes().as_chunks::<2>().0)
-                .all(|(byte, h)| {
-                    u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16) == Ok(byte)
-                })
-            && self.sha.len() == 64
+            && crate::platform::resources::matches_hash(&Sha256::digest(data), self.sha)
     }
     fn write(&self, dir: &Path, data: &[u8]) -> io::Result<()> {
         if !self.matches(data) {
@@ -85,7 +78,6 @@ struct State {
 pub(crate) struct Manager {
     dir: PathBuf,
     state: Arc<Mutex<State>>,
-    pub engine: bool,
     pub error: bool,
 }
 impl gpui::Global for Manager {}
@@ -94,21 +86,13 @@ impl Manager {
         let mut manager = Self {
             dir: profile.join("OCR").join("models-v1"),
             state: Default::default(),
-            engine: runtime().is_ok_and(|r| {
-                [
-                    binary(),
-                    "tesseract-core-simd-lstm.cjs",
-                    "tesseract-core-simd-lstm.wasm",
-                    "pdfium.cjs",
-                    "pdfium.wasm",
-                ]
-                .iter()
-                .all(|f| r.join(f).is_file())
-            }),
             error: false,
         };
         manager.error = manager.restore().is_err();
         manager
+    }
+    pub fn engine(&self) -> bool {
+        runtime().is_ok()
     }
     fn save(&self, disabled: &BTreeSet<String>) -> io::Result<()> {
         let mut tmp = NamedTempFile::new_in(&self.dir)?;
@@ -136,13 +120,23 @@ impl Manager {
             if model.valid(&self.dir) {
                 s.installed.insert(model.id);
             } else if matches!(model.id, "eng" | "deu" | "fas")
-                && let Ok(root) = runtime()
+                && let Ok(root) = super::resource_dir()
                 && let Ok(data) = fs::read(model.path(&root))
             {
-                if model.write(&self.dir, &data).is_ok() {
-                    s.installed.insert(model.id);
-                } else {
-                    s.errors.insert(model.id, "model-invalid");
+                match model.write(&self.dir, &data) {
+                    Ok(()) => {
+                        s.installed.insert(model.id);
+                    }
+                    Err(e) => {
+                        s.errors.insert(
+                            model.id,
+                            if e.kind() == io::ErrorKind::InvalidData {
+                                "model-invalid"
+                            } else {
+                                "model-storage"
+                            },
+                        );
+                    }
                 }
             }
         }
@@ -160,8 +154,10 @@ impl Manager {
         } else if state.installed.contains(id) {
             if state.disabled.contains(id) {
                 Status::Pending
-            } else {
+            } else if CATALOG.iter().any(|m| m.id == id && m.valid(&self.dir)) {
                 Status::Installed
+            } else {
+                Status::Failed("model-invalid")
             }
         } else {
             Status::Missing
@@ -177,14 +173,15 @@ impl Manager {
         languages: impl IntoIterator<Item = Languages>,
     ) -> Result<Lease, &'static str> {
         let ids: BTreeSet<Id> = languages.into_iter().flat_map(Languages::ids).collect();
-        if !ids.is_empty() && !self.engine {
+        if !ids.is_empty() && !self.engine() {
             return Err(super::RUNTIME);
         }
         let mut state = self.state.lock().unwrap();
-        if ids
-            .iter()
-            .any(|id| !state.installed.contains(id) || state.disabled.contains(*id))
-        {
+        if ids.iter().any(|id| {
+            !state.installed.contains(id)
+                || state.disabled.contains(*id)
+                || !CATALOG.iter().any(|m| m.id == *id && m.valid(&self.dir))
+        }) {
             return Err("ocr-language-missing");
         }
         for id in &ids {
@@ -227,7 +224,7 @@ impl Manager {
     pub fn begin(&self, model: &'static Model) -> Option<Install> {
         let mut s = self.state.lock().unwrap();
         if self.error
-            || s.installed.contains(model.id)
+            || (s.installed.contains(model.id) && model.valid(&self.dir))
             || s.users.contains_key(model.id)
             || s.downloads
                 .get(model.id)
@@ -292,6 +289,11 @@ impl Install {
         let result = self.download();
         self.complete(result);
     }
+    #[cfg(all(test, debug_assertions))]
+    pub(crate) fn fail_storage(self) {
+        self.complete(Err(io::ErrorKind::StorageFull.into()))
+    }
+
     fn complete(self, result: io::Result<Vec<u8>>) {
         let mut s = self.manager.state.lock().unwrap();
         let m = self.model;
@@ -486,6 +488,23 @@ mod tests {
 #[cfg(test)]
 mod installation_errors {
     use super::*;
+    #[test]
+    fn profile_damage_and_recovery_are_visible_without_restart() {
+        let home = tempfile::tempdir().unwrap();
+        let m = Manager::open(home.path());
+        let file = CATALOG[0].path(&m.dir);
+        let mut bytes = fs::read(&file).unwrap();
+        let en = Languages::preferred("en");
+        drop(m.acquire([en]).unwrap());
+        bytes[0] ^= 1;
+        fs::write(&file, &bytes).unwrap();
+        assert_eq!(m.status("eng"), Status::Failed("model-invalid"));
+        assert!(m.acquire([en]).is_err());
+        bytes[0] ^= 1;
+        m.begin(&CATALOG[0]).unwrap().complete(Ok(bytes));
+        assert_eq!(m.status("eng"), Status::Installed);
+        assert!(m.acquire([en]).is_ok());
+    }
     #[test]
     fn retired_transfer_cannot_own_an_immediate_retry() {
         let dir = tempfile::tempdir().unwrap();

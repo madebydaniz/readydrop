@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -87,7 +88,19 @@ def start(exe, work, env):
 def verify(root):
     data = json.loads((root / 'runtime.json').read_text(encoding='utf-8'))
     print('Verifying', data['revision'], data['arch'], root)
+    if data['os'] != sys.platform or data['arch'] != platform.machine():
+        raise ValueError('Runtime manifest is for another platform')
+    helpers = {'ocr-runtime/node' + SUFFIX, 'video-runtime/ffmpeg' + SUFFIX,
+               'video-runtime/ffprobe' + SUFFIX}
+    required = helpers | {'ocr-runtime/' + name for name in (
+        'pdfium.cjs', 'pdfium.wasm', 'tesseract-core-simd-lstm.cjs',
+        'tesseract-core-simd-lstm.wasm', 'eng.traineddata', 'deu.traineddata', 'fas.traineddata')}
+    missing = required.difference(data['files'])
+    if missing:
+        raise ValueError(f'Missing runtime entries {sorted(missing)}')
     for name, sha in data['files'].items():
+        if name in helpers and not os.access(root / name, os.X_OK):
+            raise ValueError(f'Cannot execute {name}')
         path = (root / name).resolve()
         check_path = path.is_relative_to(root) and path.is_file()
         if not check_path or hashlib.sha256(path.read_bytes()).hexdigest() != sha:
@@ -103,6 +116,7 @@ def engine(root, work, env, online):
     shutil.copytree(QA / 'fixtures', here / 'fixtures')
     base = here.parent / 'Resources' if MAC else here
     base.mkdir(exist_ok=True)
+    shutil.copyfile(root / 'runtime.json', base / 'runtime.json')
     links = []
     for name in ('ocr-runtime', 'video-runtime'):
         path = base / name

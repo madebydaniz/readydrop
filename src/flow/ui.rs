@@ -237,7 +237,7 @@ impl Model {
     fn model_problem(&self, cx: &App) -> Option<&'static str> {
         let m = cx.try_global::<ocr::models::Manager>()?;
         for s in self.plan.steps.iter().filter(|s| self.plan.needs_models(s)) {
-            if !m.engine {
+            if !m.engine() {
                 return Some(ocr::RUNTIME);
             }
             if m.installed().next().is_none() {

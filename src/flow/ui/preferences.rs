@@ -675,7 +675,7 @@ impl Tools {
                 _ => row()
                     .gap(px(8.))
                     .child(small(file_size(model.download)))
-                    .when(manager.engine && !manager.error, |r| {
+                    .when(manager.engine() && !manager.error, |r| {
                         r.child(
                             secondary(
                                 ("install-model", i),
@@ -697,7 +697,7 @@ impl Tools {
                 available = available.child(form::validation(tr(key)))
             }
         }
-        let engine = if manager.engine {
+        let engine = if manager.engine() {
             "pref-ready"
         } else {
             "ocr-runtime"

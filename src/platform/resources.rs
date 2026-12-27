@@ -22,6 +22,9 @@ pub(crate) fn installed_test() -> bool {
     std::env::current_exe().is_ok_and(|exe| exe.file_stem() == Some("rd-package-check".as_ref()))
 }
 
+mod integrity;
+pub(crate) use integrity::{checked, matches_digest, matches_hash};
+
 pub(crate) fn notices() -> Option<String> {
     let file = root()?.join("THIRD_PARTY_NOTICES.txt");
     if !file.is_file() {

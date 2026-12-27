@@ -128,6 +128,22 @@ pub(super) struct Document {
 }
 
 fn runtime() -> Result<PathBuf> {
+    let dir = resource_dir()?;
+    crate::platform::resources::checked(
+        &dir,
+        &[
+            (binary(), true),
+            ("tesseract-core-simd-lstm.cjs", false),
+            ("tesseract-core-simd-lstm.wasm", false),
+            ("pdfium.cjs", false),
+            ("pdfium.wasm", false),
+        ],
+    )
+    .then_some(dir)
+    .ok_or(RUNTIME)
+}
+
+fn resource_dir() -> Result<PathBuf> {
     crate::platform::resources::root()
         .map(|dir| dir.join("ocr-runtime"))
         .filter(|dir| dir.is_dir())

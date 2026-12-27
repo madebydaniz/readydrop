@@ -168,7 +168,7 @@ impl LanguagesForm {
             return;
         }
         let m = cx.global::<Manager>();
-        if self.pending.is_some() || self.selected.empty() || !m.engine || m.error {
+        if self.pending.is_some() || self.selected.empty() || !m.engine() || m.error {
             return;
         }
         let models = self.missing(m);
@@ -357,7 +357,7 @@ impl Render for LanguagesForm {
         let missing = self.missing(manager);
         let installed = verified(self.selected, manager);
         let total = missing.iter().map(|m| m.download).sum::<u64>();
-        let error = if !manager.engine {
+        let error = if !manager.engine() {
             Some("ocr-runtime")
         } else if manager.error {
             Some("flow-store-error")
@@ -490,7 +490,7 @@ impl Render for LanguagesForm {
                     },
                     true,
                     self.pending.is_none()
-                        && manager.engine
+                        && manager.engine()
                         && !manager.error
                         && !self.selected.empty(),
                 )
@@ -560,6 +560,15 @@ impl LanguagesForm {
         self.cancel(cx);
         next.run();
         assert_eq!(m.status("fra"), Status::Missing);
+        assert!(current(cx).ocr.languages == self.initial);
+
+        let failed = hold(self);
+        failed.fail_storage();
+        assert!(!self.advance(self.generation, w, cx));
+        assert_eq!(self.note, Some("model-storage"));
+        assert!(self.rows[0].is_focused(w));
+        assert_eq!(self.order[0].id, "fra");
+        assert!(self.selected.contains("fra"));
         assert!(current(cx).ocr.languages == self.initial);
     }
 }

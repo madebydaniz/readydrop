@@ -196,16 +196,35 @@ fn resolve(root: &Path, development: bool) -> Result<(PathBuf, PathBuf)> {
 
 impl Runtime {
     pub fn get() -> Result<&'static Self> {
-        static R: OnceLock<Result<Runtime>> = OnceLock::new();
-        R.get_or_init(Self::discover).as_ref().map_err(Clone::clone)
-    }
-    fn discover() -> Result<Self> {
+        static R: OnceLock<Runtime> = OnceLock::new();
         let root = crate::platform::resources::root().ok_or(UNAVAILABLE)?;
         #[cfg(not(test))]
         let development = cfg!(debug_assertions);
         #[cfg(test)]
         let development = !crate::platform::resources::installed_test();
         let (ffmpeg, ffprobe) = resolve(&root, development)?;
+        if !development || root.join("runtime.json").exists() {
+            let names = if cfg!(windows) {
+                [("ffmpeg.exe", true), ("ffprobe.exe", true)]
+            } else {
+                [("ffmpeg", true), ("ffprobe", true)]
+            };
+            if !crate::platform::resources::checked(&root.join("video-runtime"), &names) {
+                return Err(UNAVAILABLE.to_owned());
+            }
+        }
+        if let Some(rt) = R.get() {
+            return Ok(rt);
+        }
+        static PROBE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = PROBE.lock().unwrap();
+        if let Some(rt) = R.get() {
+            return Ok(rt);
+        }
+        let rt = Self::discover(ffmpeg, ffprobe)?;
+        Ok(R.get_or_init(|| rt))
+    }
+    fn discover(ffmpeg: PathBuf, ffprobe: PathBuf) -> Result<Self> {
         #[cfg(test)]
         eprintln!(
             "Video executables: {} | {}",
