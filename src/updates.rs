@@ -17,16 +17,71 @@ use std::{
 pub(crate) struct Release {
     pub build: u32,
     pub notes: String,
-    #[cfg(windows)]
     pub feed: String,
     #[cfg(windows)]
     pub key: String,
+    channel: String,
+    target: String,
+    version: String,
+    lab: bool,
+}
+
+impl Release {
+    fn parse(raw: &str, lab: bool) -> Option<Self> {
+        let r: Self = serde_json::from_str(raw).ok()?;
+        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("macos", "aarch64") => "macos-arm64",
+            ("linux", "x86_64") => "linux-x64",
+            ("windows", "x86_64") => "windows-x64",
+            _ => return None,
+        };
+        if !(1..=65535).contains(&r.build)
+            || r.target != target
+            || r.version != env!("CARGO_PKG_VERSION")
+            || r.lab != lab
+            || !(r.channel == "internal" || !lab && r.channel == "stable")
+        {
+            return None;
+        }
+        let notes = url::Url::parse(&r.notes).ok()?;
+        let feed = url::Url::parse(&r.feed).ok()?;
+        let tail = if cfg!(target_os = "linux") {
+            "apt/"
+        } else {
+            "appcast.xml"
+        };
+        let channel = &r.channel;
+        let base = notes
+            .path()
+            .strip_suffix(&format!("/notes/{channel}/index.html"))?;
+        if notes.origin() != feed.origin()
+            || feed.path() != format!("{base}/updates/{channel}/{target}/{tail}")
+        {
+            return None;
+        }
+        for u in [&notes, &feed] {
+            let local = lab && u.scheme() == "http" && u.host_str() == Some("127.0.0.1");
+            if !(local || u.scheme() == "https")
+                || !u.has_host()
+                || !u.username().is_empty()
+                || u.password().is_some()
+                || u.query().is_some()
+                || u.fragment().is_some()
+            {
+                return None;
+            }
+        }
+        Some(r)
+    }
 }
 
 pub(crate) fn release() -> Option<&'static Release> {
     static INFO: OnceLock<Option<Release>> = OnceLock::new();
     INFO.get_or_init(|| {
-        option_env!("RD_RELEASE_JSON").map(|s| serde_json::from_str(s).expect("package metadata"))
+        Release::parse(
+            option_env!("RD_RELEASE_JSON")?,
+            option_env!("RD_UPDATER_TEST_PROFILE").is_some(),
+        )
     })
     .as_ref()
 }
@@ -207,10 +262,27 @@ fn handle(event: Event, cx: &mut App) {
         }
         #[cfg(target_os = "linux")]
         Event::Candidate(version) => {
+            if c.stage != Stage::Checking {
+                return;
+            }
             c.candidate = version;
             Stage::Available
         }
     };
+    // A check notification cannot release the install reservation or replace
+    // a pending decision. Cancellation and errors still end the transaction.
+    if matches!(c.stage, Stage::Waiting | Stage::Installing)
+        && matches!(
+            stage,
+            Stage::Checking
+                | Stage::Current
+                | Stage::Available
+                | Stage::Downloading
+                | Stage::Waiting
+        )
+    {
+        return;
+    }
     if matches!(stage, Stage::Failed | Stage::Idle | Stage::Current) {
         c.gate.installing = false;
     }
@@ -324,6 +396,97 @@ pub(crate) fn install(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[gpui::test]
+    fn late_check_events_cannot_unlock_an_accepted_install(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            recovery::install(cx, dir.path().join("history.json"));
+            install(cx);
+            handle(Event::State(Stage::Waiting), cx);
+            tick(cx);
+            for late in [
+                Stage::Checking,
+                Stage::Available,
+                Stage::Current,
+                Stage::Waiting,
+            ] {
+                handle(Event::State(late), cx);
+                assert_eq!(cx.global::<Client>().stage, Stage::Installing);
+                assert!(work(cx).is_none());
+            }
+            handle(Event::State(Stage::Failed), cx);
+            assert!(work(cx).is_some());
+        });
+    }
+
+    #[test]
+    fn malformed_build_metadata_disables_updates_without_panicking() {
+        let target = match std::env::consts::OS {
+            "macos" => "macos-arm64",
+            "linux" => "linux-x64",
+            "windows" => "windows-x64",
+            _ => unreachable!(),
+        };
+        let tail = if cfg!(target_os = "linux") {
+            "apt/"
+        } else {
+            "appcast.xml"
+        };
+        let valid = serde_json::json!({"build":203,"version":env!("CARGO_PKG_VERSION"),"target":target,
+            "channel":"internal","lab":false,"key":"fixture","notes":"https://example.org/a/notes/internal/index.html",
+            "feed":format!("https://example.org/a/updates/internal/{target}/{tail}")});
+        let data = valid.to_string();
+        assert_eq!(Release::parse(&data, false).unwrap().build, 203);
+        assert!(Release::parse("{broken", false).is_none());
+        for (field, wrong) in [
+            ("target", "other".into()),
+            ("channel", "stable".into()),
+            ("version", "0".into()),
+            ("build", 0.into()),
+            ("build", 65536.into()),
+            ("lab", true.into()),
+            ("notes", "file:///notes/internal/index.html".into()),
+            ("feed", "https://example.org/other".into()),
+        ] {
+            let mut item = valid.clone();
+            item[field] = wrong;
+            assert!(
+                Release::parse(&item.to_string(), false).is_none(),
+                "{field}"
+            );
+        }
+        let local = data.replace("https://example.org", "http://127.0.0.1:8080");
+        assert!(Release::parse(&local, false).is_none());
+        let local = local.replace("false", "true");
+        assert!(Release::parse(&local, true).is_some());
+        assert!(Release::parse(&local, false).is_none());
+    }
+
+    #[gpui::test]
+    fn disabled_auto_check_and_cancellation_keep_manual_retry(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::settings::profile::install(dir.path(), "en", cx);
+            install(cx);
+            let c = cx.global_mut::<Client>();
+            c.driver = None;
+            c.stage = Stage::Idle;
+            let due = c.next;
+            tick(cx);
+            assert_eq!(cx.global::<Client>().next, due);
+            cx.global_mut::<Profile>().options.check_updates = true;
+            tick(cx);
+            assert!(cx.global::<Client>().next > due);
+            for end in [Stage::Failed, Stage::Idle, Stage::Current] {
+                handle(Event::State(Stage::Checking), cx);
+                assert!(!cx.global::<Client>().stage.can_check());
+                handle(Event::State(end), cx);
+                assert!(cx.global::<Client>().stage.can_check());
+                assert!(work(cx).is_some());
+            }
+        });
+    }
+
     #[test]
     fn completion_and_pending_queue_fence_apply() {
         let mut gate = Gate::default();
