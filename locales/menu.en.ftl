@@ -95,3 +95,5 @@ upd-restart = Installed. Restart ReadyDrop when convenient.
 upd-restart-now = Restart ReadyDrop
 
 tour-replay = Quick Start…
+profile-too-new = This profile needs a newer version of ReadyDrop. Open it with a compatible version.
+profile-damaged = ReadyDrop can’t read the profile. Check the files or restore a compatible backup before retrying.

@@ -132,9 +132,12 @@ impl History {
     // A file can become unreadable between startup preflight and session install.
     // Only recover syntactically damaged data, never a newer or unfamiliar shape.
     pub(crate) fn recover(file: PathBuf) -> io::Result<Self> {
+        if !fs::symlink_metadata(&file)?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let data = fs::read(&file)?;
-        if !fs::symlink_metadata(&file)?.is_file()
-            || serde_json::from_slice::<serde_json::Value>(&data).is_ok()
+        if !serde_json::from_slice::<serde_json::Value>(&data)
+            .is_err_and(|e| e.is_syntax() || e.is_eof())
         {
             return Err(io::ErrorKind::InvalidData.into());
         }

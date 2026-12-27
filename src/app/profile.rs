@@ -323,10 +323,8 @@ pub(super) fn explain(error: &io::Error) {
     use crate::i18n::{set_language, tr};
     set_language("");
     let detail = match error.kind() {
-        ErrorKind::Unsupported => tr("setup-version-note"),
-        ErrorKind::InvalidData => {
-            format!("{}\n{}", tr("setup-unreadable"), tr("setup-version-note"))
-        }
+        ErrorKind::Unsupported => tr("profile-too-new"),
+        ErrorKind::InvalidData | ErrorKind::UnexpectedEof => tr("profile-damaged"),
         _ => tr("setup-state"),
     };
     #[cfg(target_os = "macos")]
