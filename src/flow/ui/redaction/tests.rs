@@ -985,10 +985,13 @@ fn rtl_pdf_requires_the_visible_mask_preview_before_confirmation(cx: &mut gpui::
 }
 
 #[gpui::test]
+#[ignore = "requires RD_OCR_TEST=1 and the OCR runtime"]
 fn mixed_scan_requires_a_whole_page_preview(cx: &mut gpui::TestAppContext) {
-    if std::env::var_os("RD_OCR_TEST").is_none() {
-        return;
-    }
+    assert_eq!(
+        std::env::var("RD_OCR_TEST").as_deref(),
+        Ok("1"),
+        "required OCR test not enabled"
+    );
     let root = tempfile::tempdir().unwrap();
     let pdf = root.path().join("Mixed.pdf");
     std::fs::copy("tests/ocr/mixed-review.pdf", &pdf).unwrap();
@@ -1049,6 +1052,14 @@ fn mixed_scan_requires_a_whole_page_preview(cx: &mut gpui::TestAppContext) {
         w.run_until_parked();
         form::click(w, "red-find");
         log(w, "regex");
+        for (button, selected) in [("bulk-select", true), ("bulk-clear", false)] {
+            form::click(w, button);
+            panel.read_with(w, |p, _| {
+                let doc = p.document().unwrap();
+                assert!(!doc.hits.is_empty() && doc.hits.iter().all(|h| h.selected == selected));
+                assert!(!doc.reviewed && !p.batch.as_ref().unwrap().can_apply());
+            });
+        }
         if n == 0 {
             form::click(w, "red-plain");
             form::click(w, "red-page-next");

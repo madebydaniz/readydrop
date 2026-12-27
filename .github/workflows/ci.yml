@@ -61,6 +61,7 @@ jobs:
         run: node scripts/prepare-ocr.mjs
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - run: python .github/scripts/check_assisted.py
       - name: Verify GFM rendering of adjacent Word runs
         if: runner.os == 'Linux'
         run: cargo test --locked markdown_render_runs_with_gfm -- --ignored
