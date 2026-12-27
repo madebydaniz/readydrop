@@ -3,7 +3,7 @@ use std::path::PathBuf;
 pub(crate) fn open(paths: &[PathBuf]) -> Result<(), String> {
     use gtk::{
         gio,
-        glib::{self, ToVariant},
+        glib::{self, variant::ToVariant},
     };
     const SERVICE: &str = "org.freedesktop.FileManager1";
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
