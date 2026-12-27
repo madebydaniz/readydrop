@@ -1,0 +1,8 @@
+{
+  "appearance.json": {"theme":"Dark","check_updates":true,"language":"fa","sort":"Added","extension":"keep"},
+  "archives.json": {"protection":"Saved", "format":"SevenZip"},
+  "history.json": [{"settings":{"name":"Rechnung فارسی","pinned":true},"title":"Rechnung فارسی","paths":[],"sort":"Added","grid":true,"closed_at":123,"extension":{"retain":true}}],
+  "flows.json": {"defaults":{}, "recipes":{}, "extension":7},
+  "OCR/models-v1/removed.json": ["deu"],
+  "first-run-v1.json": "Languages"
+}

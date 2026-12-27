@@ -1,4 +1,28 @@
 fn main() {
+    println!("cargo::rerun-if-env-changed=RD_BUILD");
+    for path in [".git/HEAD", ".git/packed-refs"] {
+        if std::path::Path::new(path).exists() {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
+    if let Ok(head) = std::fs::read_to_string(".git/HEAD")
+        && let Some(branch) = head.trim().strip_prefix("ref: ")
+    {
+        println!("cargo::rerun-if-changed=.git/{branch}");
+    }
+    let build = std::env::var("RD_BUILD")
+        .ok()
+        .or_else(|| {
+            let out = std::process::Command::new("git")
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .ok()?;
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        })
+        .unwrap_or_else(|| "local".into());
+    println!("cargo::rustc-env=RD_BUILD={build}");
     println!("cargo::rustc-check-cfg=cfg(local_model)");
     println!("cargo::rerun-if-changed=build.rs");
     #[cfg(target_os = "macos")]
@@ -15,7 +39,7 @@ fn main() {
 fn apple_model() {
     use std::{env, path::PathBuf, process::Command};
 
-    println!("cargo::rerun-if-changed=src/naming/Apple.swift");
+    println!("cargo::rerun-if-changed=src/platform/macos/Apple.swift");
     println!("cargo::rerun-if-env-changed=DEVELOPER_DIR");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let swift = Command::new("xcrun")
@@ -42,7 +66,7 @@ fn apple_model() {
             "-module-cache-path",
         ])
         .arg(out.join("swift-cache"))
-        .args(["src/naming/Apple.swift", "-o"])
+        .args(["src/platform/macos/Apple.swift", "-o"])
         .arg(&object)
         .status()
         .unwrap();

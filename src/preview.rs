@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::{
-    MissingTooltip, motion,
+    MissingTooltip, icon, motion,
     shelf::Availability,
     shelf::Item,
     target,
@@ -27,6 +27,16 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
             )
         ))
         .child(item_preview(item, 86.));
+    #[cfg(target_os = "macos")]
+    let card = card.on_click(|event, window, cx| {
+        if event.click_count() == 2
+            && let Some(owner) = window.root::<crate::ShelfWindow>().flatten()
+        {
+            owner.update(cx, |shelf, cx| {
+                shelf.perform(crate::ShelfAction::Reveal, window, cx);
+            });
+        }
+    });
     div().absolute().top(px(50.)).flex().justify_center().child(
         draggable(card, batch).with_animation(("arrive", count), motion(210), |el, t| {
             el.opacity(t).top(px(9. * (1. - t)))
@@ -38,7 +48,7 @@ pub fn item_preview(item: &Item, side: f32) -> AnyElement {
     if !item.available() && !item.directory {
         return icon("M5 2h10l4 4v16H5zM15 2v5h4M12 10v5m0 2v1", side, 0x78787e).into_any_element();
     }
-    preview(&item.path, item.directory, side)
+    preview(&item.path, item.directory, item.content, side)
 }
 
 pub fn blurred(item: &Item, side: f32) -> AnyElement {
@@ -60,23 +70,18 @@ pub fn blurred(item: &Item, side: f32) -> AnyElement {
                     .items_center()
                     .justify_center()
                     .opacity(0.5 * wx * wy)
-                    .child(preview(&item.path, item.directory, side))
+                    .child(preview(&item.path, item.directory, item.content, side))
             })
         }))
         .into_any_element()
 }
 
-pub fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
-    let source = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
-    );
-    svg()
-        .size(px(size))
-        .text_color(rgb(color))
-        .data(source.as_bytes())
-}
-
-pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
+pub(crate) fn preview(
+    path: &Path,
+    directory: bool,
+    content: crate::content::Kind,
+    side: f32,
+) -> AnyElement {
     if directory {
         return svg().size(px(side)).text_color(rgb(0x2989e4))
             .data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M1 7V5a2 2 0 0 1 2-2h6l2 2h10a2 2 0 0 1 2 2zM1 8h22v11a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"/></svg>"#)
@@ -96,7 +101,9 @@ pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
         "CSV" | "XLS" | "XLSX" => 0x209966,
         _ => 0x377ce5,
     };
-    let label = if ext.is_empty() || ext.len() > 5 {
+    let label = if content == crate::content::Kind::Link {
+        "URL".to_owned()
+    } else if ext.is_empty() || ext.len() > 5 {
         crate::i18n::tr("file")
     } else {
         ext
@@ -142,6 +149,10 @@ pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
     };
     if image {
         return div()
+            // Each paste has a unique path. Keep decoded pixels only while its preview is visible.
+            .when(content == crate::content::Kind::Image, |el| {
+                el.image_cache(gpui::retain_all(std::sync::Arc::<Path>::from(path)))
+            })
             .size(px(side))
             .rounded(px(7.))
             .shadow_sm()
@@ -158,4 +169,40 @@ pub fn preview(path: &Path, directory: bool, side: f32) -> AnyElement {
             .into_any_element();
     }
     document()
+}
+
+#[cfg(all(test, debug_assertions))]
+#[gpui::test]
+fn shelf_thumbnail_does_not_pin_the_image_in_the_app_cache(cx: &mut gpui::TestAppContext) {
+    use crate::content::{Kind, Offer, Store};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path());
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(32, 32)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let paths = store
+        .import(vec![Offer {
+            image: Some(png.into_inner()),
+            ..Default::default()
+        }])
+        .unwrap();
+    cx.update(|cx| cx.set_global(store));
+    let (owner, w) = cx.add_window_view(crate::ShelfWindow::new);
+    owner.update(w, |view, cx| {
+        view.shelf.add(&paths);
+        view.shelf.apply_scan(view.shelf.scan()());
+        cx.notify();
+    });
+    w.run_until_parked();
+    owner.read_with(w, |view, _| {
+        assert_eq!(view.shelf.items[0].content, Kind::Image);
+        assert!(view.shelf.items[0].available());
+    });
+    w.update(|window, _| window.remove_window());
+    drop(owner);
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!gpui::ImageSource::from(paths[0].clone()).is_asset_cached(cx)));
+    assert!(paths[0].is_file());
 }

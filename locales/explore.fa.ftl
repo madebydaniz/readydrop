@@ -1,0 +1,78 @@
+tour-explore-collect = فایل‌ها را یک‌جا جمع کن
+tour-explore-collect-hint = عکس‌ها و سندها را از پوشه‌های مختلف روی یک قفسه بکش.
+    فایل‌های اصلی سر جای خودشان می‌مانند.
+tour-explore-paste = مستقیم روی قفسه بچسبان
+tour-explore-paste-hint = عکس، متن یا پیوندی را کپی کن و روی قفسه بچسبان.
+    لازم نیست اول آن را در یک فایل ذخیره کنی.
+tour-explore-review = فایل‌ها را راحت‌تر پیدا کن
+tour-explore-review-hint = برای دیدن عکس‌ها نمای شبکه‌ای را باز کن.
+    برای مقایسهٔ نام و اندازه، به فهرست برگرد.
+tour-explore-drag = فقط انتخابت را بفرست
+tour-explore-drag-hint = فایل‌های دلخواهت را انتخاب کن و با هم به برنامهٔ مقصد بکش.
+    بقیهٔ فایل‌ها روی قفسه می‌مانند.
+tour-explore-dock = قفسه را کنار صفحه بگذار
+tour-explore-dock-hint = از منوی قفسه آن را به لبهٔ صفحه بچسبان.
+    با دستگیره دوباره بازش کن.
+tour-explore-pin = یک قفسه را سنجاق کن
+tour-explore-pin-hint = قفسهٔ پروژه‌ات را سنجاق کن تا بعد از بستن برنامه هم
+    از فهرست قفسه‌های سنجاق‌شده به آن برگردی.
+tour-explore-history = قفسهٔ بسته را برگردان
+tour-explore-history-hint = از تاریخچه، قفسه‌ای را که بستی دوباره باز کن.
+    فایل‌هایی که هنوز در دسترس‌اند برمی‌گردند.
+tour-explore-transfer = کپی کن یا جابه‌جا کن
+tour-explore-transfer-hint = برای نگه داشتن نسخهٔ اصلی، کپی را انتخاب کن.
+    برای تغییر محل فایل، آن را به پوشهٔ جدید منتقل کن.
+tour-explore-quick = از ابزارهای سریع شروع کن
+tour-explore-quick-hint = در قفسهٔ حاوی عکس و سند، ابزار تغییر اندازه را باز کن.
+    فقط عکس‌های سازگار انتخاب می‌شوند.
+tour-explore-resize = ابعاد عکس را تغییر بده
+tour-explore-resize-hint = برای تغییر اندازهٔ گروهی، ضلع بلند را معیار قرار بده.
+    مثلاً ضلع بلند هر عکس را به ۱۲۰۰ پیکسل برسان.
+tour-explore-convert = فرمت عکس را عوض کن
+tour-explore-convert-hint = برای استفاده در وب، عکس‌های PNG را انتخاب کن
+    و نسخه‌های WebP بساز.
+tour-explore-strip = فراداده‌های عکس را حذف کن
+tour-explore-strip-hint = می‌توانی مکان و نام نویسنده را از عکس حذف کنی
+    و تاریخ ثبت عکس را نگه داری.
+tour-explore-merge = چند PDF را یکی کن
+tour-explore-merge-hint = گزارش و پیوست‌های PDF را به ترتیب دلخواه بچین.
+    همه را در یک فایل PDF ذخیره کن.
+tour-explore-combine = عکس و PDF را کنار هم بگذار
+tour-explore-combine-hint = مثلاً عکس رسید را به گزارش PDF اضافه کن.
+    پیش از ساخت فایل، جای رسید را در ترتیب صفحات مشخص کن.
+tour-explore-optimize = حجم PDF را کاهش بده
+tour-explore-optimize-hint = از سندت یک نسخهٔ بهینه بساز.
+    اندازهٔ دو فایل را مقایسه کن و نسخهٔ مناسب را بفرست.
+tour-explore-searchable = در PDF اسکن‌شده جست‌وجو کن
+tour-explore-searchable-hint = یکی از زبان‌های نصب‌شدهٔ OCR را انتخاب کن.
+    در نسخهٔ جدید چند واژه را جست‌وجو کن.
+tour-explore-copytext = متن چند فایل را یک‌جا کپی کن
+tour-explore-copytext-hint = فایل‌های متنی را انتخاب کن و محتوایشان را کپی کن.
+    متن‌ها را یک‌جا و به همان ترتیب بچسبان.
+tour-explore-markdown = سند را به Markdown تبدیل کن
+tour-explore-markdown-hint = یک فایل PDF، DOCX یا XLSX انتخاب کن.
+    متن آن را به‌صورت Markdown ذخیره کن.
+tour-explore-redact = اطلاعات حساس را پیدا کن
+tour-explore-redact-hint = یک نام یا الگو را جست‌وجو کن و هر صفحه را بررسی کن.
+    تشخیص خودکار ممکن است بخشی از متن را جا بیندازد.
+tour-explore-manual = بخش‌های جاافتاده را بپوشان
+tour-explore-manual-hint = دور اطلاعاتی که پیدا نشده کادر بکش.
+    پیش‌نمایش هر صفحه را پیش از تأیید بررسی کن.
+tour-explore-vconvert = فرمت ویدیو را عوض کن
+tour-explore-vconvert-hint = برای تبدیل ویدیو به FFmpeg نیاز داری.
+    یکی از فرمت‌های در دسترس را انتخاب کن.
+tour-explore-mute = صدای ویدیو را حذف کن
+tour-explore-mute-hint = «حذف صدا» را انتخاب کن.
+    یک نسخهٔ بی‌صدا برای اشتراک بساز.
+tour-explore-gif = از ویدیو GIF بساز
+tour-explore-gif-hint = یک ویدیوی کوتاه انتخاب کن و نرخ فریم را تنظیم کن.
+    خروجی GIF صدا ندارد.
+tour-explore-watch = پردازش ویدیو را خودکار کن
+tour-explore-watch-hint = پوشه و پیش‌تنظیم ویدیو را انتخاب کن.
+    ویدیوهای جدید و سازگار در صف پردازش قرار می‌گیرند.
+tour-explore-compare = قبل و بعد را مقایسه کن
+tour-explore-compare-hint = در نتایج ویدیو، «قبل و بعد» را باز کن.
+    تصویر و حجم دو نسخه را مقایسه کن.
+tour-explore-retry = فقط موارد ناموفق را تکرار کن
+tour-explore-retry-hint = مشکل فایل‌های ناموفق را برطرف کن و دوباره تلاش کن.
+    خروجی‌های موفق دوباره ساخته نمی‌شوند.

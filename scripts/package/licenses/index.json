@@ -1,0 +1,383 @@
+{
+  "sha256": {
+    "accesskit-LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+    "accesskit-LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+    "accesskit-LICENSE.chromium": "845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308",
+    "anes-rs-LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "fluent-langneg-rs-LICENSE-APACHE": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+    "fluent-langneg-rs-LICENSE-MIT": "016fcc02048817d628b04b140c54db290fd9d29a5e8a55b77871194e810716ac",
+    "harfrust-LICENSE": "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2",
+    "lyon-LICENSE-APACHE": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+    "lyon-LICENSE-MIT": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+    "objc2-LICENSE-APACHE.txt": "0c9a5f6fe28e27015e12506ffe58c9e007cead169af9670ec15c1df0d14e4f2a",
+    "objc2-LICENSE-MIT.txt": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070",
+    "objc2-LICENSE-ZLIB.txt": "fced3e7fedc235fa83ed0108b0df74d86b435d06436356f46917a903cbadd80a",
+    "objc2-LICENSE.md": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+    "objc2-LICENSE.txt": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5",
+    "pathfinder-LICENSE-MIT": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720",
+    "pathfinder-geometry-NOTICE": "1a4986a653dae3cc10ac1e0a9e12680899404c78c2109187b70ef3b8bbac2199",
+    "plotters-LICENSE": "cab8ff38785be68c4c914b6a01f871711b7c983e98c8f5c5f7057e31c46fe05c",
+    "profiling-LICENSE-APACHE": "10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551",
+    "profiling-LICENSE-MIT": "c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333",
+    "rspirv-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "rust-alloc-no-stdlib-LICENSE": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae",
+    "rust_debug-LICENSE": "7e98bed7f100747aaae7d82ab94fbe6b76fd6b84b09a3aaa413bff8196d0fbb1",
+    "taffy-LICENSE": "f97daf1a0124413dccf399a4e6626b4b74acd05282f80b6d64ac82225650b77a",
+    "xim-rs-LICENSE": "efa1224931b98468f5005f77285457f8d2eab0a77a15941aa10abbab1ae9a74e",
+    "zune-image-LICENSE-ZLIB": "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352",
+    "zune-image-LICENSE.md": "e870d7fd7819a9f0453c62798cb52ae95d148a8c91dc2de1d983f997143c72de"
+  },
+  "sources": [
+    {
+      "crates": [
+        "accesskit-0.24.1"
+      ],
+      "source": "https://raw.githubusercontent.com/AccessKit/accesskit/a55d3e1a18bb9ef0e4bccc9083fb13c3e0ad8969/",
+      "files": {
+        "LICENSE-APACHE": "accesskit-LICENSE-APACHE",
+        "LICENSE-MIT": "accesskit-LICENSE-MIT",
+        "LICENSE.chromium": "accesskit-LICENSE.chromium"
+      }
+    },
+    {
+      "crates": [
+        "accesskit_atspi_common-0.19.1",
+        "accesskit_consumer-0.38.0",
+        "accesskit_macos-0.26.3",
+        "accesskit_unix-0.22.1",
+        "accesskit_windows-0.34.0"
+      ],
+      "source": "https://raw.githubusercontent.com/AccessKit/accesskit/c88605b96d04431f9c3c792464a0f2f253480e94/",
+      "files": {
+        "LICENSE-APACHE": "accesskit-LICENSE-APACHE",
+        "LICENSE-MIT": "accesskit-LICENSE-MIT",
+        "LICENSE.chromium": "accesskit-LICENSE.chromium"
+      }
+    },
+    {
+      "crates": [
+        "alloc-stdlib-0.2.4"
+      ],
+      "source": "https://raw.githubusercontent.com/dropbox/rust-alloc-no-stdlib/ae42d22078b98549e987d2f03d12df7b984fde47/",
+      "files": {
+        "LICENSE": "rust-alloc-no-stdlib-LICENSE"
+      }
+    },
+    {
+      "crates": [
+        "anes-0.1.6"
+      ],
+      "source": "https://raw.githubusercontent.com/zrzka/anes-rs/378ac7461ecac29fde9e10df7b08359d1315a9ad/",
+      "files": {
+        "LICENSE-APACHE": "anes-rs-LICENSE-APACHE",
+        "LICENSE-MIT": "accesskit-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "block2-0.5.1",
+        "objc-sys-0.3.5"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/4fc083f1c6d6784577e38b0ee8dbd344481e2fd2/",
+      "files": {
+        "LICENSE.txt": "objc2-LICENSE.txt"
+      }
+    },
+    {
+      "crates": [
+        "block2-0.6.2"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/b4167b582b2f75f9a1be75495c41b765344fd03c/",
+      "files": {
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
+      },
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
+    },
+    {
+      "crates": [
+        "dispatch2-0.3.1"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/8852b424193ca41602281b3d7540d7c8ed51e49a/",
+      "files": {
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt",
+        "reference/LICENSE-APACHE.txt": "objc2-LICENSE-APACHE.txt",
+        "reference/LICENSE-ZLIB.txt": "objc2-LICENSE-ZLIB.txt"
+      },
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "Zlib OR Apache-2.0 OR MIT"
+    },
+    {
+      "crates": [
+        "fluent-langneg-0.13.1"
+      ],
+      "source": "https://raw.githubusercontent.com/projectfluent/fluent-langneg-rs/7fdc590466ea63ca2367ac10fb1b881fe561f1a8/",
+      "files": {
+        "LICENSE-APACHE": "fluent-langneg-rs-LICENSE-APACHE",
+        "LICENSE-MIT": "fluent-langneg-rs-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "harfrust-0.5.2"
+      ],
+      "source": "https://raw.githubusercontent.com/harfbuzz/harfrust/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca/",
+      "files": {
+        "LICENSE": "harfrust-LICENSE"
+      }
+    },
+    {
+      "crates": [
+        "intl_pluralrules-7.0.2"
+      ],
+      "source": "https://raw.githubusercontent.com/zbraniecki/pluralrules/d0715d5b7cca72e228d6e6c4de154bd30dfdd06a/",
+      "files": {
+        "intl_pluralrules/LICENSE-APACHE": "accesskit-LICENSE-APACHE",
+        "intl_pluralrules/LICENSE-MIT": "accesskit-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "lyon_geom-1.0.20"
+      ],
+      "source": "https://raw.githubusercontent.com/nical/lyon/db98d26a1a90076a7a894262dcb51117eef643c8/",
+      "files": {
+        "LICENSE-APACHE": "lyon-LICENSE-APACHE",
+        "LICENSE-MIT": "lyon-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "lyon_path-1.0.19"
+      ],
+      "source": "https://raw.githubusercontent.com/nical/lyon/56219c95c658d4f39de7b190d98e57d5773ba241/",
+      "files": {
+        "LICENSE-APACHE": "lyon-LICENSE-APACHE",
+        "LICENSE-MIT": "lyon-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "objc2-0.5.3"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/5237cbf081d04ef75a1f6a207b4018e7c1ae7438/",
+      "files": {
+        "LICENSE.txt": "objc2-LICENSE.txt"
+      }
+    },
+    {
+      "crates": [
+        "objc2-0.6.5"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/",
+      "files": {
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
+      },
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
+    },
+    {
+      "crates": [
+        "objc2-app-kit-0.2.2",
+        "objc2-core-data-0.2.2",
+        "objc2-core-image-0.2.2",
+        "objc2-foundation-0.2.2",
+        "objc2-metal-0.2.2",
+        "objc2-quartz-core-0.2.2"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/e282618be4c3a3b9542957e0c8540e9588472ce8/",
+      "files": {
+        "LICENSE.txt": "objc2-LICENSE.txt"
+      }
+    },
+    {
+      "crates": [
+        "objc2-foundation-0.3.2"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/",
+      "files": {
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
+      },
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
+    },
+    {
+      "crates": [
+        "objc2-app-kit-0.3.2",
+        "objc2-cloud-kit-0.3.2",
+        "objc2-core-data-0.3.2",
+        "objc2-core-foundation-0.3.2",
+        "objc2-core-graphics-0.3.2",
+        "objc2-core-image-0.3.2",
+        "objc2-core-text-0.3.2",
+        "objc2-core-video-0.3.2",
+        "objc2-io-surface-0.3.2",
+        "objc2-metal-0.3.2",
+        "objc2-quartz-core-0.3.2",
+        "objc2-security-0.3.2",
+        "objc2-uniform-type-identifiers-0.3.2",
+        "objc2-user-notifications-0.3.2"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/",
+      "files": {
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt",
+        "reference/LICENSE-APACHE.txt": "objc2-LICENSE-APACHE.txt",
+        "reference/LICENSE-ZLIB.txt": "objc2-LICENSE-ZLIB.txt"
+      },
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "Zlib OR Apache-2.0 OR MIT"
+    },
+    {
+      "crates": [
+        "objc2-encode-4.1.0"
+      ],
+      "source": "https://raw.githubusercontent.com/madsmtm/objc2/8d214f5477365ffcbcbb7de058c86ed9a518efb7/",
+      "files": {
+        "LICENSE.md": "objc2-LICENSE.md",
+        "reference/LICENSE-MIT.txt": "objc2-LICENSE-MIT.txt"
+      },
+      "notice_only": true,
+      "reference_source": "https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/",
+      "declaration": "MIT"
+    },
+    {
+      "crates": [
+        "pathfinder_simd-0.5.7"
+      ],
+      "source": "https://raw.githubusercontent.com/servo/pathfinder/c1baff34ca00e0fa77d9f5ca015dbbdc0b5268c0/",
+      "files": {
+        "LICENSE-APACHE": "anes-rs-LICENSE-APACHE",
+        "LICENSE-MIT": "pathfinder-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "perf-event-open-sys2-5.0.6"
+      ],
+      "source": "https://raw.githubusercontent.com/Phantomical/perf-event/6e5e01cfec051b6ed683376bbd27be2198c4fca0/",
+      "files": {
+        "LICENSE-APACHE": "anes-rs-LICENSE-APACHE",
+        "LICENSE-MIT": "accesskit-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "perf-event2-0.7.4"
+      ],
+      "source": "https://raw.githubusercontent.com/Phantomical/perf-event/aa2a46d2929f6b063dfb6be71881977dd79dc83f/",
+      "files": {
+        "LICENSE-APACHE": "anes-rs-LICENSE-APACHE",
+        "LICENSE-MIT": "accesskit-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "plotters-0.3.7",
+        "plotters-backend-0.3.7",
+        "plotters-svg-0.3.7"
+      ],
+      "source": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/",
+      "files": {
+        "LICENSE": "plotters-LICENSE"
+      }
+    },
+    {
+      "crates": [
+        "profiling-1.0.18",
+        "profiling-procmacros-1.0.18"
+      ],
+      "source": "https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/",
+      "files": {
+        "LICENSE-APACHE": "profiling-LICENSE-APACHE",
+        "LICENSE-MIT": "profiling-LICENSE-MIT"
+      }
+    },
+    {
+      "crates": [
+        "spirv-0.4.0+sdk-1.4.341.0"
+      ],
+      "source": "https://raw.githubusercontent.com/gfx-rs/rspirv/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4/",
+      "files": {
+        "LICENSE": "rspirv-LICENSE"
+      }
+    },
+    {
+      "crates": [
+        "svg_fmt-0.4.5"
+      ],
+      "source": "https://raw.githubusercontent.com/nical/rust_debug/93f414cd572b5c2781df93dbdc068ed13443d05a/",
+      "files": {
+        "LICENSE": "rust_debug-LICENSE"
+      }
+    },
+    {
+      "crates": [
+        "taffy-0.16.1"
+      ],
+      "source": "https://raw.githubusercontent.com/DioxusLabs/taffy/d0ab9cf7344d702d2d24774d31e5237bde989c14/",
+      "files": {
+        "LICENSE": "taffy-LICENSE"
+      }
+    },
+    {
+      "crates": [
+        "zed-xim-ctext-0.3.0",
+        "zed-xim-parser-0.3.0"
+      ],
+      "source": "https://raw.githubusercontent.com/Riey/xim-rs/79288e8e39c58620da46eb2be632b304e81b05bb/",
+      "files": {
+        "LICENSE": "xim-rs-LICENSE"
+      }
+    },
+    {
+      "crates": [
+        "zune-inflate-0.2.54"
+      ],
+      "source": "https://raw.githubusercontent.com/etemesi254/zune-image/69502ce83fdfecdd0beefd677e2abb3781b29d98/",
+      "files": {
+        "LICENSE-ZLIB": "zune-image-LICENSE-ZLIB",
+        "LICENSE.md": "zune-image-LICENSE.md"
+      }
+    },
+    {
+      "crates": [
+        "seahash-4.1.0"
+      ],
+      "revision": "94b632aeac099031c373599313d5b5f0acbbaec0",
+      "declaration": "MIT",
+      "source": "https://gitlab.redox-os.org/redox-os/seahash/-/raw/3088c5c912b70b586d27bf553fbe964e025a2c89/",
+      "files": {
+        "LICENSE": "accesskit-LICENSE-MIT"
+      },
+      "review": "upstream added MIT text after release, attribution review pending"
+    },
+    {
+      "crates": [
+        "pathfinder_geometry-0.5.1"
+      ],
+      "revision": "a5e98fac00f433fe2ff4b2135383d82491b8bfc5",
+      "declaration": "MIT/Apache-2.0",
+      "source": "https://raw.githubusercontent.com/servo/pathfinder/1cd5966d3d7c3d395b6886d1ed63eb7b306f9be3/",
+      "files": {
+        "LICENSE-APACHE": "anes-rs-LICENSE-APACHE",
+        "LICENSE-MIT": "pathfinder-LICENSE-MIT",
+        "NOTICE": "pathfinder-geometry-NOTICE"
+      },
+      "headers": [
+        "geometry/src/lib.rs",
+        "geometry/src/angle.rs"
+      ],
+      "review": "matching geometry source tree, recorded revision unavailable"
+    }
+  ]
+}
