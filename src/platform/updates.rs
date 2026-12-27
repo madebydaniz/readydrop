@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod query;
 use crate::updates::{Event, Release, Stage};
 use std::sync::mpsc::Sender;
 #[cfg(target_os = "linux")]

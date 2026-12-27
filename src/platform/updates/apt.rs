@@ -1,4 +1,6 @@
+use super::query::query;
 use super::*;
+const QUERY_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 use std::process::{Command, Stdio};
 pub(crate) const MANUAL: &str = "sudo apt update && sudo apt install --only-upgrade readydrop";
 pub(crate) struct Driver(Sender<Event>);
@@ -13,14 +15,21 @@ fn pk(args: &[&str]) -> bool {
         .is_ok_and(|s| s.success())
 }
 fn packagekit() -> bool {
-    std::path::Path::new("/usr/bin/pkcon").is_file() && pk(&["backend-details"])
+    std::path::Path::new("/usr/bin/pkcon").is_file()
+        && query(
+            Command::new("/usr/bin/pkcon").arg("backend-details"),
+            QUERY_LIMIT,
+        )
+        .is_ok_and(|o| o.status.success())
 }
 fn candidate() -> Option<String> {
-    let out = Command::new("/usr/bin/apt-cache")
-        .env("LC_ALL", "C")
-        .args(["policy", "readydrop:amd64"])
-        .output()
-        .ok()?;
+    let out = query(
+        Command::new("/usr/bin/apt-cache")
+            .env("LC_ALL", "C")
+            .args(["policy", "readydrop:amd64"]),
+        QUERY_LIMIT,
+    )
+    .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -41,10 +50,12 @@ fn policy(text: &str) -> Option<String> {
     if installed == "(none)" || next == "(none)" {
         return None;
     }
-    let status = Command::new("/usr/bin/dpkg")
-        .args(["--compare-versions", next, "gt", installed])
-        .status()
-        .ok()?;
+    let status = query(
+        Command::new("/usr/bin/dpkg").args(["--compare-versions", next, "gt", installed]),
+        QUERY_LIMIT,
+    )
+    .ok()?
+    .status;
     comparison(next, status.code())
 }
 fn comparison(next: &str, code: Option<i32>) -> Option<String> {
@@ -106,10 +117,15 @@ fn transfer(tx: Sender<Event>, version: String, download: bool, request: usize) 
                 Stage::Failed
             }
         } else if pk(&["--noninteractive", "update", "readydrop"])
-            && Command::new("/usr/bin/dpkg-query")
-                .args(["--show", "--showformat=${Version}", "readydrop"])
-                .output()
-                .is_ok_and(|o| o.status.success() && o.stdout == version.as_bytes())
+            && query(
+                Command::new("/usr/bin/dpkg-query").args([
+                    "--show",
+                    "--showformat=${Version}",
+                    "readydrop",
+                ]),
+                QUERY_LIMIT,
+            )
+            .is_ok_and(|o| o.status.success() && o.stdout == version.as_bytes())
         {
             Stage::Restart
         } else {
