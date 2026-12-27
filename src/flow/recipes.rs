@@ -214,23 +214,30 @@ impl Library {
             .collect()
     }
 }
+fn decode(bytes: &[u8]) -> Option<Library> {
+    serde_json::from_slice::<Library>(bytes).ok().filter(|v| {
+        v.video.valid()
+            && v.recipes.values().all(|r| {
+                let ids: HashMap<_, _> = r.0.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+                !r.0.is_empty()
+                    && r.0.len() <= MAX_STEPS
+                    && ids.len() == r.0.len()
+                    && r.0.iter().all(|t| t.rules.len() <= 512)
+            })
+    })
+}
+
+pub(crate) fn valid_store(bytes: &[u8]) -> bool {
+    decode(bytes).is_some()
+}
+
 impl Store {
     pub fn results(&self) -> PathBuf {
         self.file.with_file_name("Results")
     }
     pub fn open(file: PathBuf) -> Self {
         let content = match fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice::<Library>(&bytes).ok().filter(|v| {
-                v.video.valid()
-                    && v.recipes.values().all(|r| {
-                        let ids: HashMap<_, _> =
-                            r.0.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
-                        !r.0.is_empty()
-                            && r.0.len() <= MAX_STEPS
-                            && ids.len() == r.0.len()
-                            && r.0.iter().all(|t| t.rules.len() <= 512)
-                    })
-            }),
+            Ok(bytes) => decode(&bytes),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Library::default()),
             Err(_) => None,
         };

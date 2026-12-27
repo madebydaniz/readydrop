@@ -135,7 +135,7 @@ fn short_id(seed: &str) -> String {
         .collect()
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (id.len() == 10 && id.bytes().all(|b| ID_ALPHABET.contains(&b)))
         || (id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()))
         || (id.len() == 36 && Uuid::parse_str(id).is_ok_and(|v| !v.is_nil()))

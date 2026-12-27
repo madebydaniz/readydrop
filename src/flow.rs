@@ -7,7 +7,7 @@ mod recipes;
 pub(crate) mod redact;
 pub(crate) mod ui;
 pub(crate) mod video;
-pub(crate) use recipes::Defaults;
+pub(crate) use recipes::{Defaults, valid_store};
 mod pdf;
 use plan::*;
 use sha2::{Digest, Sha256};

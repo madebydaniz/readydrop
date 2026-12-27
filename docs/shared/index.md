@@ -26,6 +26,7 @@ Open **General → App data → Manage** to inspect space used by history, manag
 
 | Profile entry | What to keep |
 | --- | --- |
+| `profile-schema.json` | Configuration compatibility. See [migration and recovery](../development/profile.md). |
 | `installation-id` | Stable local identity |
 | `appearance.json` | Theme, update preferences and platform-specific display settings |
 | `history.json` | Shelf identities, references, pins and recovery state |

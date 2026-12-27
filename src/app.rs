@@ -5,6 +5,7 @@ mod clipboard;
 pub(crate) mod commands;
 #[cfg(target_os = "macos")]
 pub(crate) use clipboard::paste;
+mod profile;
 pub(crate) mod recovery;
 #[cfg(target_os = "macos")]
 use crate::macos;
@@ -148,6 +149,11 @@ pub(crate) fn install_profile(dir: &Path, locale: &str, cx: &mut App) {
 
 pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
     fs::create_dir_all(dir)?;
+    match fs::symlink_metadata(dir.join("readydrop.lock")) {
+        Ok(meta) if meta.is_file() => (),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    }
     // Keep the file in place. Only the OS lock, released on exit, signals a running app.
     let file = File::options()
         .create(true)
@@ -272,12 +278,14 @@ pub fn run() -> io::Result<()> {
             .ok_or_else(|| io::Error::other("no local data directory"))?
             .join("ReadyDrop")
     };
-    // The persistent instance lock also records prior use, even after Skip.
-    let fresh = fresh_profile(&dir);
-    let Some(_lock) = lock_instance(&dir)? else {
-        return Ok(());
+    let (_lock, fresh, marker_failed) = match profile::acquire(&dir) {
+        Ok(Some(owned)) => owned,
+        Ok(None) => return Ok(()),
+        Err(error) => {
+            profile::explain(&error);
+            return Err(error);
+        }
     };
-    let marker_failed = latch_first_run(&dir, fresh, &_lock).is_err();
     i18n::init();
     let platform = gpui_platform::current_platform(false);
     #[cfg(target_os = "macos")]
