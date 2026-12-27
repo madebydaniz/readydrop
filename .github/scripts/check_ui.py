@@ -7,7 +7,7 @@ import sys
 
 src = Path(__file__).resolve().parents[2] / "src"
 components = src / "ui/components"
-features = {"archive", "flow", "settings", "shelf", "transfer"}
+features = {"archive", "flow", "onboarding", "settings", "shelf", "transfer"}
 
 # Check specific control factories, not arbitrary GPUI layout or feature state.
 factories = re.compile(

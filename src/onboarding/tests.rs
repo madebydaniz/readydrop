@@ -71,7 +71,7 @@ fn first_run_keeps_the_illustration_boundary_across_steps(cx: &mut TestAppContex
             let mut found = false;
             for id in [
                 "setup-all",
-                "setup-shelf",
+                "setup-later",
                 "tour-list",
                 "setup-skip",
                 "tour-demo-play",
@@ -140,7 +140,248 @@ fn first_run_search_selects_last_model_and_preserves_filters_on_toggle(cx: &mut 
     w.run_until_parked();
     assert!(w.debug_bounds("setup-eng").is_some());
     assert!(w.debug_bounds("setup-download").is_some());
-    click(w, "setup-shelf");
-    assert_eq!(FirstRun::resume(dir), Some(FirstRun::Skipped));
+    click(w, "setup-back");
+    assert!(matches!(
+        FirstRun::resume(dir),
+        Some(FirstRun::InProgress(_))
+    ));
+    click(w, "setup-skip");
+    assert!(w.debug_bounds("setup-download").is_some());
     assert!(!dir.join("OCR/models-v1/kor.traineddata").exists());
+}
+
+#[gpui::test]
+fn first_run_skip_all_remembers_each_origin_until_explicit_done(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    let panel = owner.read_with(w, |v, _| v.onboarding().unwrap());
+    for screen in ["setup-app-system", "pref-system", "setup-start"] {
+        assert!(w.debug_bounds(screen).is_some());
+        click(w, "setup-all");
+        assert!(w.debug_bounds("setup-done").is_some());
+        assert!(w.debug_bounds("setup-all").is_none());
+        assert!(w.debug_bounds("setup-shelf").is_none());
+        w.executor()
+            .advance_clock(std::time::Duration::from_secs(30));
+        w.run_until_parked();
+        let marker = FirstRun::resume(dir);
+        assert!(matches!(marker,Some(FirstRun::InProgress(ref p)) if p.step()==Route::Completion));
+        w.update(|_, cx| {
+            assert_eq!(
+                marker,
+                Some(FirstRun::InProgress(Progress::start(Entry::Resume, cx)))
+            )
+        });
+        click(w, "setup-back");
+        assert!(w.debug_bounds(screen).is_some());
+        if screen != "setup-start" {
+            click(w, "setup-next");
+        }
+    }
+    click(w, "setup-back");
+    assert!(w.debug_bounds("pref-dark").is_some());
+    click(w, "setup-back");
+    assert!(w.debug_bounds("setup-app-system").is_some());
+    click(w, "setup-all");
+    click(w, "setup-done");
+    panel.update_in(w, |v, w, cx| v.done(w, cx));
+    assert_eq!(FirstRun::resume(dir), Some(FirstRun::Completed));
+    w.update(|win, cx| {
+        assert_eq!(cx.windows().len(), 1);
+        assert!(owner.read(cx).onboarding().is_none() && owner.read(cx).focus.is_focused(win))
+    });
+}
+
+#[gpui::test]
+fn first_run_skip_every_lesson_or_finish_without_samples(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
+    let flows = fs::read(dir.join("flows.json")).unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for position in [0, 3, 6, 7, 35] {
+        owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+        w.run_until_parked();
+        for action in [
+            "setup-next",
+            "setup-next",
+            "setup-start",
+            "tour-prev",
+            "setup-start",
+        ] {
+            click(w, action);
+        }
+        let full = position == 35;
+        if full {
+            click(w, "tour-list");
+            click(w, "tour-full");
+        }
+        let panel = owner.read_with(w, |v, _| v.onboarding().unwrap());
+        let index = position.min(panel.read_with(w, |p, _| p.book.len() - 1));
+        for _ in 0..index {
+            click(w, "tour-next");
+        }
+        let advance = if position >= 7 {
+            "setup-next"
+        } else {
+            "setup-skip"
+        };
+        click(w, advance);
+        assert!(w.debug_bounds("setup-shelf").is_none());
+        assert!(w.debug_bounds("setup-later").is_some());
+        click(w, "setup-back");
+        panel.read_with(w, |v, _| {
+            assert_eq!(
+                (v.progress.step(), v.book.short, v.book.pos),
+                (Route::Touring, !full, index)
+            )
+        });
+        click(w, advance);
+        click(w, "setup-later");
+        let available = clipboard::access().is_some();
+        if available {
+            click(w, "setup-back");
+            assert!(w.debug_bounds("setup-languages").is_some());
+            click(w, "setup-later");
+            click(w, "setup-next");
+        }
+        click(w, "setup-back");
+        panel.read_with(w, |v, _| {
+            assert_eq!(
+                v.progress.step(),
+                if available {
+                    Route::Permissions
+                } else {
+                    Route::Languages
+                }
+            )
+        });
+        click(w, "setup-later");
+        click(w, "setup-done");
+        assert_eq!(fs::read(dir.join("flows.json")).unwrap(), flows);
+        owner.read_with(w, |v, _| {
+            assert!(v.onboarding().is_none() && v.shelf.items.is_empty())
+        });
+    }
+}
+
+#[gpui::test]
+fn first_run_catalog_restores_and_expired_ocr_cannot_advance(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    cx.update(|cx| crate::settings::profile::install(temp.path(), "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    for key in [
+        "setup-next",
+        "setup-next",
+        "setup-start",
+        "tour-list",
+        "tour-topic-3",
+        "setup-skip",
+        "setup-fra",
+    ] {
+        click(w, key);
+    }
+    let panel = owner.read_with(w, |v, _| v.onboarding().unwrap());
+    let old = panel.read_with(w, |p, _| p.form.clone().unwrap());
+    click(w, "setup-back");
+    panel.read_with(w, |p, _| assert_eq!(p.book.view, View::Catalog(3)));
+    click(w, "setup-skip");
+    let before = FirstRun::resume(temp.path());
+    panel.update_in(w, |v, w, cx| {
+        v.leave_ocr(old.entity_id(), Languages::default(), false, w, cx)
+    });
+    assert_eq!(before, FirstRun::resume(temp.path()));
+    assert!(w.debug_bounds("setup-download").is_some());
+    owner.update_in(w, |v, w, cx| v.interrupt_onboarding(w, cx));
+    assert_eq!(before, FirstRun::resume(temp.path()));
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Resume, w, cx));
+    w.run_until_parked();
+    assert!(w.debug_bounds("setup-download").is_some());
+    click(w, "setup-back");
+    assert!(w.debug_bounds("tour-return").is_some());
+    assert!(!temp.path().join("OCR/models-v1/fra.traineddata").exists());
+}
+
+#[gpui::test]
+fn first_run_standalone_setup_and_skip_all_never_install(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        crate::settings::profile::install(temp.path(), "en", cx);
+        FirstRun::Skipped.record(cx);
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for entry in [Entry::Setup, Entry::Quick] {
+        owner.update_in(w, |v, w, cx| v.open_tour(entry, w, cx));
+        w.run_until_parked();
+        if entry == Entry::Setup {
+            assert!(w.debug_bounds("setup-shelf").is_some());
+            click(w, "setup-fra");
+        }
+        w.simulate_keystrokes("escape");
+        w.run_until_parked();
+        assert_eq!(FirstRun::resume(temp.path()), Some(FirstRun::Skipped));
+        assert!(!temp.path().join("OCR/models-v1/fra.traineddata").exists());
+        owner.read_with(w, |v, _| assert!(v.onboarding().is_none()));
+    }
+}
+
+#[gpui::test]
+fn first_run_write_failure_keeps_completion_open_for_retry(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    cx.update(|cx| crate::settings::profile::install(temp.path(), "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    let target = temp.path().join("first-run-v1.json");
+    fs::create_dir(&target).unwrap();
+    click(w, "setup-all");
+    click(w, "setup-done");
+    assert!(w.debug_bounds("setup-done").is_some());
+    assert!(target.is_dir());
+    fs::remove_dir(target).unwrap();
+    click(w, "setup-done");
+    assert_eq!(FirstRun::resume(temp.path()), Some(FirstRun::Completed));
+}
+
+#[gpui::test]
+fn replay_yields_to_external_paths_and_clipboard(cx: &mut TestAppContext) {
+    use gpui::ExternalPaths;
+    let temp = tempfile::tempdir().unwrap();
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    for (i, dropped) in [true, false].into_iter().enumerate() {
+        let path = temp.path().join(format!("personal-{i}"));
+        fs::write(&path, "private").unwrap();
+        w.update(|win, cx| owner.update(cx, |v, cx| v.open_tour(Entry::Quick, win, cx)));
+        w.run_until_parked();
+        click(w, "tour-list");
+        let paths = ExternalPaths(vec![path.clone()].into());
+        if dropped {
+            w.update(|win, cx| {
+                owner.update(cx, |v, cx| {
+                    v.receive(gpui::Task::ready(Ok(Some(paths))), true, win, cx)
+                })
+            });
+        } else {
+            w.update(|_, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem {
+                    entries: vec![gpui::ClipboardEntry::ExternalPaths(paths)],
+                })
+            });
+            w.simulate_keystrokes("ctrl-v ctrl-v");
+        }
+        w.run_until_parked();
+        w.update(|win, cx| {
+            let v = owner.read(cx);
+            assert!(v.action_panel.is_none());
+            assert!(v.focus.is_focused(win));
+            assert_eq!(v.shelf.items.len(), i + 1);
+            assert!(v.shelf.items.iter().any(|item| item.path == path));
+        });
+    }
 }
