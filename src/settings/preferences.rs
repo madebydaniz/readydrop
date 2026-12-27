@@ -663,7 +663,7 @@ impl Preferences {
                     .when(page != self.page,|s| s.hover(|s| s.bg(rgba(colors.hover))))
                     .child(row().flex_none().size(px(20.)).rounded(px(5.)).bg(rgb(color))
                        .justify_center().child(icon(path,16.,0xffffff)))
-                    .child(div().flex_1().when(rtl(), |s| s.text_right()).child(tr(page.title())))
+                    .child(div().flex_1().min_w_0().whitespace_normal().when(rtl(), |s| s.text_right()).child(tr(page.title())))
                     .on_click(cx.listener(move |this,_,_,cx| {
                         this.navigate(page,cx);
                     }))
