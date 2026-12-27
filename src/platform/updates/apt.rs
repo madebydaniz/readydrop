@@ -41,18 +41,18 @@ fn policy(text: &str) -> Option<String> {
     if installed == "(none)" || next == "(none)" {
         return None;
     }
-    Some(
-        if Command::new("/usr/bin/dpkg")
-            .args(["--compare-versions", next, "gt", installed])
-            .status()
-            .ok()?
-            .success()
-        {
-            next.into()
-        } else {
-            String::new()
-        },
-    )
+    let status = Command::new("/usr/bin/dpkg")
+        .args(["--compare-versions", next, "gt", installed])
+        .status()
+        .ok()?;
+    comparison(next, status.code())
+}
+fn comparison(next: &str, code: Option<i32>) -> Option<String> {
+    match code {
+        Some(0) => Some(next.into()),
+        Some(1) => Some(String::new()),
+        _ => None,
+    }
 }
 impl Driver {
     pub(crate) fn new(release: Option<&Release>, tx: Sender<Event>) -> Option<Self> {
@@ -122,6 +122,15 @@ fn transfer(tx: Sender<Event>, version: String, download: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_or_interrupted_comparison_cannot_mean_current() {
+        let next = "0.1.0-203";
+        assert_eq!(comparison(next, Some(0)).as_deref(), Some(next));
+        assert_eq!(comparison(next, Some(1)).as_deref(), Some(""));
+        assert_eq!(comparison(next, Some(2)), None);
+        assert_eq!(comparison(next, None), None);
+    }
 
     #[test]
     fn local_deb_needs_a_repository_and_restart_survives_another_check() {
