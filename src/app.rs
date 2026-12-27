@@ -181,7 +181,7 @@ fn first_entry(dir: &Path, fresh: bool) -> Option<onboarding::Entry> {
     }
     match FirstRun::resume(dir)? {
         FirstRun::Welcome => Some(Entry::Welcome),
-        FirstRun::Languages => Some(Entry::Resume),
+        FirstRun::Languages | FirstRun::InProgress(_) => Some(Entry::Resume),
         FirstRun::Skipped | FirstRun::Completed => None,
     }
 }

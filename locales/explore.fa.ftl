@@ -76,7 +76,3 @@ tour-explore-compare-hint = در نتایج ویدیو، «قبل و بعد» ر
 tour-explore-retry = فقط موارد ناموفق را تکرار کن
 tour-explore-retry-hint = مشکل فایل‌های ناموفق را برطرف کن و دوباره تلاش کن.
     خروجی‌های موفق دوباره ساخته نمی‌شوند.
-tour-explore-archive = ساخت بایگانی ZIP
-tour-explore-archive-hint = چند فایل و پوشه را در یک فایل ZIP بگذار و به‌راحتی به اشتراک بگذار.
-tour-explore-protect = محافظت از بایگانی با رمز عبور
-tour-explore-protect-hint = برای محافظت از فایل‌های خصوصی، هنگام ساخت بایگانی ZIP یا 7z رمز عبور بگذار.

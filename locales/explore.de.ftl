@@ -76,7 +76,3 @@ tour-explore-compare-hint = Öffne „Vorher / Nachher“ im Videoergebnis.
 tour-explore-retry = Fehlversuche wiederholen
 tour-explore-retry-hint = Behebe das Problem und versuche es erneut.
     Fertige Dateien bleiben in den Ergebnissen.
-tour-explore-archive = ZIP-Archiv erstellen
-tour-explore-archive-hint = Fasse mehrere Dateien und Ordner in einem ZIP-Archiv zusammen und teile sie ganz einfach.
-tour-explore-protect = Archiv mit Passwort schützen
-tour-explore-protect-hint = Schütze vertrauliche Dateien, indem du beim Erstellen eines ZIP- oder 7z-Archivs ein Passwort festlegst.

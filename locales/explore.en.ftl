@@ -76,7 +76,3 @@ tour-explore-compare-hint = Open Before / after in the video results.
 tour-explore-retry = Retry failed files
 tour-explore-retry-hint = Fix the problem, then choose Retry.
     Finished files stay in the results.
-tour-explore-archive = Create a ZIP archive
-tour-explore-archive-hint = Combine files and folders in a single ZIP archive for easy sharing.
-tour-explore-protect = Protect an archive with a password
-tour-explore-protect-hint = Set a password when creating a ZIP or 7z archive to protect sensitive files.

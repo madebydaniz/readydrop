@@ -56,32 +56,29 @@ impl Onboarding {
     ) -> gpui::Div {
         let all = layout
             .setup_link("setup-all")
-            .on_click(cx.listener(|v, _, w, cx| v.exit(w, cx)));
-        if matches!(self.route, Route::Welcome) {
+            .on_click(cx.listener(|v, _, w, cx| v.next(Route::Completion, w, cx)));
+        let back = layout
+            .setup_action("setup-back", false, true)
+            .on_click(cx.listener(|v, _, w, cx| v.back(w, cx)));
+        if self.progress.step() == Route::Welcome {
             let skip = layout
-                .setup_action("setup-skip", false, true)
-                .on_click(cx.listener(|v, _, w, cx| v.configure(w, cx)));
+                .skip_tour()
+                .on_click(cx.listener(|v, _, w, cx| v.next(Route::Languages, w, cx)));
             let start = layout
                 .setup_action("setup-start", true, true)
-                .on_click(cx.listener(|v, _, w, cx| {
-                    v.route = Route::Touring;
-                    w.focus(&v.focus, cx);
-                    cx.notify();
-                }));
-            return layout.welcome(colors, all, skip, start);
+                .on_click(cx.listener(|v, _, w, cx| v.next(Route::Touring, w, cx)));
+            return layout.welcome(colors, all, back, skip, start);
         }
+        let language = self.progress.step() == Route::Language;
+        let target = if language {
+            Route::Theme
+        } else {
+            Route::Welcome
+        };
         let next = layout
             .setup_action("setup-next", true, true)
-            .on_click(cx.listener(|v, _, w, cx| {
-                v.route = if matches!(v.route, Route::Language) {
-                    Route::Theme
-                } else {
-                    Route::Welcome
-                };
-                w.focus(&v.focus, cx);
-                cx.notify();
-            }));
-        if matches!(self.route, Route::Language) {
+            .on_click(cx.listener(move |v, _, w, cx| v.next(target, w, cx)));
+        if language {
             let active = preferences::app_language(cx).0;
             let rows = LANGUAGES.iter().enumerate().map(|(i, &(tag, label))| {
                 layout
@@ -95,14 +92,6 @@ impl Onboarding {
                 next,
             );
         }
-        let back = layout
-            .setup_action("setup-back", false, true)
-            .on_click(cx.listener(|v, _, w, cx| {
-                v.route = Route::Language;
-                v.language_scroll.scroll_to_item(Self::language_index(cx));
-                w.focus(&v.list_focus, cx);
-                cx.notify();
-            }));
         let selected = cx
             .try_global::<Profile>()
             .map(|p| p.options.theme)

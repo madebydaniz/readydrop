@@ -161,6 +161,25 @@ impl Browse {
         }
     }
 
+    pub fn restore(&mut self, saved: &super::Progress) {
+        self.short = saved.short;
+        let found = self.full.iter().position(|(_, l)| l.id == saved.lesson);
+        self.pos = found
+            .and_then(|index| {
+                if self.short {
+                    self.quick.iter().position(|i| *i == index)
+                } else {
+                    Some(index)
+                }
+            })
+            .unwrap_or_default();
+        if let Some(topic) = saved.topic
+            && self.chapters.contains(&topic)
+        {
+            self.view = View::Catalog(topic);
+        }
+    }
+
     pub fn len(&self) -> usize {
         if self.short {
             self.quick.len()

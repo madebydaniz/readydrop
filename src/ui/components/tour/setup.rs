@@ -26,7 +26,8 @@ impl Layout<'_> {
 
     pub fn setup_action(self, id: &'static str, primary: bool, enabled: bool) -> Button {
         let width = match id {
-            "setup-start" | "setup-skip" | "setup-next" | "setup-back" => self.pick(162., 132.),
+            "setup-start" | "setup-next" | "setup-done" => self.pick(162., 132.),
+            "setup-back" => self.pick(144., 98.),
             "setup-later" => self.pick(195., 155.),
             "setup-cancel" => self.pick(175., 135.),
             _ => self.pick(246., 203.),
@@ -51,14 +52,16 @@ impl Layout<'_> {
     }
 
     pub fn setup_footer(self, leading: Button, trailing: Button) -> Div {
+        self.footer_row().child(leading).child(trailing)
+    }
+
+    fn footer_row(self) -> Div {
         form::line()
             .flex_none()
             .w_full()
             .justify_between()
             .px(px(self.pick(24., 12.)))
             .pb(px(self.pick(26., 10.)))
-            .child(leading)
-            .child(trailing)
     }
 
     fn heading(self, colors: Palette, id: &'static str) -> impl IntoElement + use<> {
@@ -80,7 +83,26 @@ impl Layout<'_> {
             .child(title)
     }
 
-    pub fn welcome(self, colors: Palette, all: Control, skip: Button, start: Button) -> Div {
+    pub fn skip_tour(self) -> Control {
+        let text = self.labels.text("setup-skip");
+        Control::link(
+            control("setup-skip")
+                .debug_selector(|| "setup-skip".into())
+                .aria_label(text.clone())
+                .text_size(px(self.pick(13.5, 11.6)))
+                .cursor_pointer()
+                .child(text),
+        )
+    }
+
+    pub fn welcome(
+        self,
+        colors: Palette,
+        all: Control,
+        back: Button,
+        skip: Control,
+        start: Button,
+    ) -> Div {
         let k = self.scene / 271.;
         let mut hero = div().relative().w(px(600. * k)).h(px(self.scene));
         for (art, x, y, width) in [
@@ -132,7 +154,77 @@ impl Layout<'_> {
             .size_full()
             .child(self.hero(colors, hero).child(self.top_link(all)))
             .child(body)
-            .child(self.setup_footer(skip, start))
+            .child(self.footer_row().child(back).child(skip).child(start))
+    }
+
+    pub fn permissions(
+        self,
+        colors: Palette,
+        demo: gpui::Entity<Demo>,
+        skip: Control,
+        access: Option<crate::platform::clipboard::Access>,
+        footer: Div,
+    ) -> Div {
+        let body = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .flex_1()
+            .id("access-body")
+            .overflow_y_scroll()
+            .pt(px(self.pick(22., 4.)))
+            .px(px(self.pick(30., 12.)))
+            .child(self.heading(colors, "setup-access"))
+            .when(!self.short, |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .text_center()
+                        .text_color(rgb(colors.secondary))
+                        .text_size(px(self.pick(14., 12.)))
+                        .mt(px(self.pick(6., 2.)))
+                        .line_height(px(self.pick(19., 15.)))
+                        .child(self.labels.text("setup-access-note")),
+                )
+            })
+            .when_some(access, |s, access| {
+                s.child(
+                    super::super::preferences::group(colors.dark)
+                        .mt(px(self.pick(16., 4.)))
+                        .mb_0()
+                        .flex_none()
+                        .child(super::super::preferences::clipboard_access(access)),
+                )
+            });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.hero(colors, demo).child(self.top_link(skip)))
+            .child(body)
+            .child(footer)
+    }
+
+    pub fn ready(self, colors: Palette, demo: gpui::Entity<Demo>, error: bool, footer: Div) -> Div {
+        let note = self.labels.text(if error {
+            "pref-save-failed"
+        } else {
+            "setup-ready-note"
+        });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.hero(colors, demo))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .id("ready-body")
+                    .overflow_y_scroll()
+                    .child(self.message(colors, "setup-ready", note, error)),
+            )
+            .child(footer)
     }
 
     pub fn languages_header(self, colors: Palette, open: Control) -> Div {
@@ -286,4 +378,49 @@ impl Layout<'_> {
             .line_height(px(self.pick(17., 14.)))
             .child(text)
     }
+}
+
+pub(super) fn shield(k: f32, ms: u64) -> Div {
+    let face = |size: f32, color| {
+        gpui::svg().absolute().left(px((300.-size/2.)*k)).top(px((134.-size/2.)*k)).size(px(size*k)).text_color(rgb(color)).data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><path d="M100 4L184 34V87Q184 159 100 196Q16 159 16 87V34Z"/></svg>"#)
+    };
+    let u = scene::progress(ms, 240, 760);
+    div()
+        .size_full()
+        .child(face(209., 0xe9f7ff))
+        .child(face(195., 0x125bc6))
+        .child(
+            div()
+                .absolute()
+                .left(px(246. * k))
+                .top(px(76. * k))
+                .w(px(108. * k * u))
+                .overflow_hidden()
+                .child(crate::icon("M4 12l5 5L20 6", 108. * k, theme::ON_PRIMARY)),
+        )
+}
+
+pub(super) fn celebrate(k: f32, ms: u64) -> Div {
+    let mut scene = div().size_full();
+    for (x, y, size, color) in [
+        (-145., -47., 36., 0xffe185),
+        (139., -64., 28., 0xffffff),
+        (-121., 68., 19., 0xffffff),
+        (169., 15., 17., 0x98fff0),
+    ] {
+        let u = scene::progress(ms, 260, 970);
+        let place = |width: f32, height: f32| {
+            div()
+                .absolute()
+                .rounded_full()
+                .left(px((300. + x * (0.78 + 0.22 * u) - width / 2.) * k))
+                .top(px((135. + y * (0.78 + 0.22 * u) - height / 2.) * k))
+                .w(px(width * k))
+                .h(px(height * k))
+                .bg(rgb(color))
+                .opacity(u)
+        };
+        scene = scene.child(place(size, 5.)).child(place(5., size));
+    }
+    scene
 }

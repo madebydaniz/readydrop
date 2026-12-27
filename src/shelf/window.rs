@@ -442,7 +442,7 @@ impl ShelfWindow {
 
     pub(crate) fn interrupt_onboarding(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = self.onboarding() {
-            panel.update(cx, |v, cx| v.dismiss(cx));
+            panel.update(cx, |v, _| v.dismiss());
             self.restore_shelf(w, cx);
         }
     }

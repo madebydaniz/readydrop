@@ -41,27 +41,13 @@ pub(crate) fn setting(
 }
 
 pub(crate) fn clipboard_access(access: crate::platform::clipboard::Access) -> Div {
-    let status = tr(access.status);
-    let actions = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(4.))
-        .child(
-            small(status.clone())
-                .id("clipboard-access")
-                .role(gpui::Role::Status)
-                .aria_label(status),
-        )
-        .child(
-            super::button::secondary("clipboard-settings", "setup-system")
-                .on_click(move |_, _, cx| cx.open_url(access.settings_url)),
-        );
+    let action = super::button::secondary("clipboard-settings", "setup-system")
+        .on_click(move |_, _, cx| cx.open_url(access.settings_url));
     setting(
         crate::ShelfAction::Paste.icon_path(),
         "clipboard-shelf",
-        Some("setup-access-note"),
-        actions,
+        Some(access.status),
+        action,
     )
 }
 

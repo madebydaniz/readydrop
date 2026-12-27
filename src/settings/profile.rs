@@ -29,10 +29,11 @@ pub(crate) struct Profile {
 }
 impl gpui::Global for Profile {}
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) enum FirstRun {
     Welcome,
     Languages,
+    InProgress(crate::onboarding::Progress),
     Completed,
     Skipped,
 }
@@ -52,12 +53,14 @@ impl FirstRun {
         Ok(())
     }
 
-    pub fn record(self, cx: &mut App) {
+    pub fn record(self, cx: &mut App) -> bool {
         if let Some(profile) = cx.try_global::<Profile>()
             && self.persist(&profile.dir).is_err()
         {
             cx.global_mut::<Profile>().error = true;
+            return false;
         }
+        true
     }
 }
 

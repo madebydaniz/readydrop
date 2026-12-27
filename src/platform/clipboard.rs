@@ -14,7 +14,10 @@ pub(crate) fn access() -> Option<Access> {
     #[cfg(target_os = "macos")]
     if objc2::available!(macos = 15.4) {
         use objc2_app_kit::{NSPasteboard, NSPasteboardAccessBehavior as Behavior};
-        let status = match NSPasteboard::generalPasteboard().accessBehavior() {
+        // AppKit can return nil outside an interactive login session.
+        let board: Option<objc2::rc::Retained<NSPasteboard>> =
+            unsafe { objc2::msg_send![objc2::class!(NSPasteboard), generalPasteboard] };
+        let status = match board?.accessBehavior() {
             Behavior::Default => "setup-access-new",
             Behavior::Ask => "setup-access-ask",
             Behavior::AlwaysAllow => "setup-access-yes",

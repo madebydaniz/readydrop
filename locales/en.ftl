@@ -204,6 +204,13 @@ setup-access-ask = Ask each time
 setup-access-yes = Allowed
 setup-access-no = Denied
 setup-system = System Settings…
+setup-ready = You’re all set!
+setup-ready-note = Enjoy ReadyDrop!
+    If it helps you, tell a friend.
+tour-explore-archive = Create a ZIP archive
+tour-explore-archive-hint = Combine files and folders in a single ZIP archive for easy sharing.
+tour-explore-protect = Protect an archive with a password
+tour-explore-protect-hint = Set a password when creating a ZIP or 7z archive to protect sensitive files.
 setup-done = Done
 tour-explore-ui-all = All features
 tour-explore-ui-again = Replay animation

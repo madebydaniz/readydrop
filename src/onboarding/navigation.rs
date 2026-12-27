@@ -13,17 +13,13 @@ use gpui::{Context, Div, Window, div, prelude::*};
 
 impl Onboarding {
     pub(crate) fn reopen(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
+        if self.initial || self.closed || self.form.is_some() {
+            return;
+        }
         if entry == Entry::Setup {
-            self.configure(w, cx);
+            self.progress = super::Progress::start(entry, cx);
+            self.enter(w, cx);
             return;
-        }
-        if matches!(self.route, Route::Languages { .. }) {
-            return;
-        }
-        if matches!(self.route, Route::Welcome | Route::Language | Route::Theme) {
-            self.route = Route::Touring;
-            w.focus(&self.focus, cx);
-            cx.notify();
         }
         if entry == Entry::Quick {
             self.navigate(Nav::Quick, w, cx);
@@ -31,21 +27,29 @@ impl Onboarding {
     }
 
     pub(super) fn navigate(&mut self, nav: Nav, w: &mut Window, cx: &mut Context<Self>) {
-        if self.route.initial() && self.book.view == View::Guide {
+        if self.initial && self.book.view == View::Guide {
             if nav == Nav::Step(true) && self.book.pos + 1 == self.book.len() {
-                self.configure(w, cx);
+                self.next(Route::Languages, w, cx);
                 return;
             }
-            if nav == Nav::Step(false) && self.book.short && self.book.pos == 0 {
-                self.demo = None;
-                self.route = Route::Welcome;
-                w.focus(&self.focus, cx);
-                cx.notify();
+            if nav == Nav::Step(false) && self.book.pos == 0 {
+                self.back(w, cx);
                 return;
             }
         }
         if !self.book.navigate(nav) {
             return;
+        }
+        if self.initial {
+            self.progress.short = self.book.short;
+            if let Some((_, lesson)) = self.book.current() {
+                self.progress.lesson = lesson.id.into();
+            }
+            self.progress.topic = match self.book.view {
+                View::Catalog(i) => Some(i),
+                View::Guide => None,
+            };
+            self.remember(cx);
         }
         self.demo = None;
         self.play = nav != Nav::Back;
@@ -101,10 +105,10 @@ impl Onboarding {
         layout: Layout<'_>,
         cx: &Context<Self>,
     ) -> Option<crate::ui::components::button::Control> {
-        self.route.initial().then(|| {
+        self.initial.then(|| {
             layout
                 .setup_link("setup-skip")
-                .on_click(cx.listener(|v, _, w, cx| v.finish_tour(w, cx)))
+                .on_click(cx.listener(|v, _, w, cx| v.next(Route::Languages, w, cx)))
         })
     }
 
@@ -202,7 +206,7 @@ impl Onboarding {
                 "tour-explore-ui-full"
             })
         );
-        let leading = if n > 1 || (short && self.route.initial()) {
+        let leading = if n > 1 || self.initial {
             Some(Previous)
         } else if !short {
             Some(Quick)
@@ -211,7 +215,7 @@ impl Onboarding {
         };
         let trailing = if n != total {
             Next
-        } else if self.route.initial() {
+        } else if self.initial {
             Continue
         } else {
             Done

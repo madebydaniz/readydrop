@@ -15,6 +15,7 @@ pub(crate) type LanguagesForm = TextForm<Choice, Search>;
 
 pub(crate) struct Choice {
     owner: gpui::WeakEntity<Onboarding>,
+    first_run: bool,
     labels: Labels,
     filter: Editor,
     rows: Vec<gpui::FocusHandle>,
@@ -65,7 +66,12 @@ fn size_label(n: u64) -> String {
 }
 
 impl LanguagesForm {
-    pub fn open(owner: gpui::WeakEntity<Onboarding>, cx: &mut Context<Self>) -> Self {
+    pub fn open(
+        owner: gpui::WeakEntity<Onboarding>,
+        first_run: bool,
+        draft: Option<Languages>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let initial = current(cx).ocr.languages;
         let manager = cx.global::<Manager>();
         let mut selected = initial;
@@ -74,6 +80,7 @@ impl LanguagesForm {
                 selected.toggle(id);
             }
         }
+        let selected = draft.unwrap_or(selected);
         let mut order: Vec<_> = CATALOG.iter().collect();
         order.sort_by_key(|m| {
             (
@@ -84,6 +91,7 @@ impl LanguagesForm {
         Self::new(
             Choice {
                 owner,
+                first_run,
                 initial,
                 selected,
                 order,
@@ -100,15 +108,25 @@ impl LanguagesForm {
         )
     }
 
-    fn finish(&mut self, saved: bool, w: &mut Window, cx: &mut Context<Self>) {
+    fn finish(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.pending = None;
-        let _ = self.owner.update(
-            cx,
-            |v, cx| if saved { v.saved(w, cx) } else { v.exit(w, cx) },
-        );
+        self.generation += 1;
+        let id = cx.entity_id();
+        let _ = self
+            .owner
+            .update(cx, |v, cx| v.leave_ocr(id, self.selected, back, w, cx));
+    }
+
+    fn attached(&self, cx: &Context<Self>) -> bool {
+        self.owner
+            .upgrade()
+            .is_some_and(|owner| owner.read(cx).owns_setup(cx.entity_id()))
     }
 
     fn save(&mut self, languages: Languages, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.attached(cx) {
+            return;
+        }
         let mut next = current(cx);
         let before = next.ocr.languages;
         let result = if before != self.initial {
@@ -126,7 +144,10 @@ impl LanguagesForm {
                 })
         };
         match result {
-            Ok(()) => self.finish(true, w, cx),
+            Ok(()) => {
+                self.selected = languages;
+                self.finish(false, w, cx);
+            }
             Err(key) => {
                 self.note = Some(key);
                 cx.notify();
@@ -143,6 +164,9 @@ impl LanguagesForm {
     }
 
     fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.attached(cx) {
+            return;
+        }
         let m = cx.global::<Manager>();
         if self.pending.is_some() || self.selected.empty() || !m.engine || m.error {
             return;
@@ -178,15 +202,11 @@ impl LanguagesForm {
     }
 
     fn advance(&mut self, generation: u64, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self
-            .owner
-            .upgrade()
-            .is_some_and(|owner| owner.read(cx).owns_setup(cx.entity_id()))
-        {
-            self.pending = None;
+        if self.generation != generation {
             return false;
         }
-        if self.generation != generation {
+        if !self.attached(cx) {
+            self.pending = None;
             return false;
         }
         let Some(queue) = self.pending.as_mut() else {
@@ -238,6 +258,7 @@ impl LanguagesForm {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
         self.pending = None;
         self.note = Some("setup-cancelled");
         cx.notify();
@@ -269,7 +290,7 @@ impl Fields<Search> for LanguagesForm {
             self.filter = Editor::default();
             self.on_edit(cx);
         } else {
-            self.finish(false, w, cx);
+            self.finish(true, w, cx);
         }
         cx.stop_propagation();
     }
@@ -290,7 +311,11 @@ impl Render for LanguagesForm {
         let manager = cx.global::<Manager>();
         let query = self.filter.to_string().trim().to_lowercase();
         let open = layout
-            .setup_link("setup-shelf")
+            .setup_link(if self.first_run {
+                "setup-later"
+            } else {
+                "setup-shelf"
+            })
             .on_click(cx.listener(|v, _, w, cx| v.finish(false, w, cx)));
         let mut root = div()
             .flex()
@@ -339,7 +364,11 @@ impl Render for LanguagesForm {
         let mut note = if let Some(key) = error {
             let text = tr(key);
             if total > 0 {
-                format!("{text} · {}", size_label(total))
+                if compact && crate::i18n::rtl() {
+                    format!("{text}\n{}", size_label(total))
+                } else {
+                    format!("{text} · {}", size_label(total))
+                }
             } else {
                 text
             }
@@ -410,6 +439,10 @@ impl Render for LanguagesForm {
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if v.pending.is_none() {
                                 v.selected.toggle(id);
+                                let entity = cx.entity_id();
+                                let _ = v.owner.update(cx, |owner, cx| {
+                                    owner.selection(entity, v.selected, cx)
+                                });
                                 v.note = None;
                                 cx.notify();
                             }
@@ -451,9 +484,17 @@ impl Render for LanguagesForm {
                 )
                 .on_click(cx.listener(|v, _, w, cx| v.apply(w, cx)))
         };
-        let skip = layout
-            .setup_action("setup-later", false, true)
-            .on_click(cx.listener(|v, _, w, cx| v.finish(false, w, cx)));
+        let back = layout
+            .setup_action(
+                if self.first_run {
+                    "setup-back"
+                } else {
+                    "setup-later"
+                },
+                false,
+                true,
+            )
+            .on_click(cx.listener(|v, _, w, cx| v.finish(true, w, cx)));
         root.child(body)
             .child(
                 form::line()
@@ -469,6 +510,6 @@ impl Render for LanguagesForm {
                     )
                     .children(available),
             )
-            .child(layout.setup_footer(skip, save))
+            .child(layout.setup_footer(back, save))
     }
 }
