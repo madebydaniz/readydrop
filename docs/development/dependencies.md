@@ -45,3 +45,7 @@ There is no exception for this vulnerability.
 affected proc-macro-error 1.0.4. Updating GTK 3 bindings to 0.19 and
 Windows drag to 2.2 together removed both gtk3-macros and glib-macros
 paths to that crate. No GTK 4 migration was needed.
+
+The refreshed registry also marked GTK's field-offset 0.3.6 as yanked.
+The existing 0.3 requirement now resolves to 0.3.8. The advisory gate
+rejects yanked packages independently of maintenance notices.
