@@ -1045,3 +1045,16 @@ fn native_paths_survive_retry_snapshot_and_write(cx: &mut gpui::TestAppContext) 
         .is_err()
     );
 }
+
+#[test]
+fn unreadable_store_survives_startup_and_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.json");
+    fs::write(&path, b"{truncated").unwrap();
+    assert!(
+        Defaults::load(path.clone())
+            .save(Options::default())
+            .is_err()
+    );
+    assert_eq!(fs::read(path).unwrap(), b"{truncated");
+}

@@ -134,10 +134,8 @@ impl History {
             Err(err) => return Err(err),
         };
         let mut migrate = false;
-        let rows = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).unwrap_or_else(|_| {
-            migrate = true;
-            Vec::new()
-        });
+        let rows = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes)?;
+        let mut unreadable = !rows.is_empty();
         for row in rows {
             migrate |= row.get("folders").is_none() || row.get("id").is_none();
             let Ok(mut entry) = serde_json::from_value::<SavedShelf>(row) else {
@@ -150,6 +148,7 @@ impl History {
                 migrate = true;
                 continue;
             }
+            unreadable = false;
             if entry.id.is_nil() || history.entries.iter().any(|old| old.id == entry.id) {
                 entry.id = Uuid::new_v4();
                 migrate = true;
@@ -172,6 +171,9 @@ impl History {
             } else {
                 history.entries.push(Arc::new(entry));
             }
+        }
+        if unreadable {
+            return Err(io::ErrorKind::InvalidData.into());
         }
         history
             .entries
@@ -314,4 +316,13 @@ mod tests {
         assert_eq!(stale.save().unwrap(), SaveOutcome::Superseded);
         assert!(History::load(db).unwrap().entries.is_empty());
     }
+}
+
+#[test]
+fn unreadable_store_survives_startup_and_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.json");
+    fs::write(&path, b"{truncated").unwrap();
+    assert!(History::load(path.clone()).is_err());
+    assert_eq!(fs::read(path).unwrap(), b"{truncated");
 }

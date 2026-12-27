@@ -331,6 +331,9 @@ impl Defaults {
         }
     }
     fn save(&mut self, options: Options) -> io::Result<()> {
+        if self.error.is_some() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let mut temp = tempfile::NamedTempFile::new_in(
             self.path.parent().ok_or(io::ErrorKind::InvalidInput)?,
         )?;
