@@ -152,7 +152,9 @@ check_apply!(strip_new, Strip, New);
 
 #[gpui::test]
 fn manager_requires_save_in_and_preserves_input(cx: &mut TestAppContext) {
+    use crate::shelf::window::RevealRequests;
     let dir = profile(cx);
+    cx.set_global(RevealRequests::default());
     let folder = dir.path().join("export");
     fs::create_dir(&folder).unwrap();
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
@@ -192,10 +194,14 @@ fn manager_requires_save_in_and_preserves_input(cx: &mut TestAppContext) {
     });
     w.run_until_parked();
     form::click(w, "quick-apply");
-    panel.read_with(w, |p, _| {
+    panel.read_with(w, |p, cx| {
         assert!(p.screen == Screen::Done && p.report.errors.is_empty());
         let file = &p.report.files[0];
         assert_eq!(file.path.parent(), Some(folder.as_path()));
+        assert_eq!(
+            cx.global::<RevealRequests>().0,
+            std::slice::from_ref(&file.path)
+        );
         assert_eq!(file.after, file.before.min(file.attempted.unwrap()));
         assert_eq!(
             file.stamp.checked(&file.path).unwrap().len() as u64,

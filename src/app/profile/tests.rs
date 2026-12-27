@@ -228,9 +228,19 @@ fn stored(file: &Path) -> serde_json::Value {
     serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
 }
 
+fn startup_profile() -> TempDir {
+    let dir = legacy();
+    // Installing a profile sets the process-wide locale on Windows and Linux.
+    let path = dir.path().join("appearance.json");
+    let mut appearance = stored(&path);
+    appearance["language"] = crate::i18n::locale().into();
+    fs::write(path, serde_json::to_vec(&appearance).unwrap()).unwrap();
+    dir
+}
+
 #[gpui::test]
 fn startup_edits_preserve_profile_extensions(cx: &mut gpui::TestAppContext) {
-    let d = legacy();
+    let d = startup_profile();
     let dir = d.path();
     let path = dir.join(HISTORY);
     let initial = fs::read(&path).unwrap();
@@ -250,6 +260,7 @@ fn startup_edits_preserve_profile_extensions(cx: &mut gpui::TestAppContext) {
         let lib = stored(&dir.join("flows.json"));
         let shelves = stored(&path);
         assert_eq!(a["theme"], "Light");
+        assert_eq!(a["language"], crate::i18n::locale());
         assert!(lib["recipes"]["Test"].is_array());
         assert_eq!(shelves[0]["title"], "Updated");
         assert_eq!(
@@ -399,7 +410,7 @@ fn startup_live_pin_supersedes_closed_bookmark_in_both_orders() {
 
 #[gpui::test]
 fn startup_external_changes_fence_all_three_writers(cx: &mut gpui::TestAppContext) {
-    let d = legacy();
+    let d = startup_profile();
     let dir = d.path();
     let (_owner, _, _) = acquire(dir).unwrap().unwrap();
     cx.update(|cx| {
