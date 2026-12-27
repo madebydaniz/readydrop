@@ -6,6 +6,9 @@ for scenario in files text; do
 SCENARIO="$scenario" xvfb-run -a bash -eu <<'TEST'
 dir=$(mktemp -d)
 export XDG_RUNTIME_DIR="$dir" XDG_DATA_HOME="$dir" LC_ALL=C.UTF-8
+# Start directly on the Shelf in this disposable profile.
+mkdir "$dir/ReadyDrop"
+printf '"Completed"\n' > "$dir/ReadyDrop/first-run-v1.json"
 echo "X11 scenario $SCENARIO"
 if [[ $SCENARIO == files ]]; then
     mkdir "$dir/Folder"
