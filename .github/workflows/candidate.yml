@@ -1,7 +1,5 @@
 name: Internal candidate
 on:
-  pull_request:
-    branches: [feat/shelf-archives, develop]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +7,7 @@ permissions:
 
 jobs:
   helpers:
-    if: vars.RD_CANDIDATE_RECIPIENT != '' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' && vars.RD_CANDIDATE_RECIPIENT != ''
     runs-on: ${{ matrix.target == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
@@ -86,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
