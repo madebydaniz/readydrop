@@ -626,16 +626,31 @@ impl Panel {
         self.decide(false, cx)
     }
 
+    pub(super) fn inspect_first(&self) -> bool {
+        self.document().is_some_and(Review::needs_inspection)
+            && (!self.after
+                || self.compact_list
+                || self
+                    .image
+                    .as_ref()
+                    .is_some_and(|img| img.position.zoom != 0))
+    }
+
+    fn inspect_page(&mut self, cx: &mut Context<Self>) {
+        self.compact_list = false;
+        if let Some(image) = &mut self.image {
+            image.position.zoom = 0;
+        }
+        self.show_after(true, cx);
+        cx.notify();
+    }
+
     fn decide(&mut self, unchanged: bool, cx: &mut Context<Self>) {
         if self.page != Page::Review || self.applying || self.mutation_pending() {
             return;
         }
-        if self.document().is_some_and(Review::needs_inspection)
-            && (!self.after || self.compact_list)
-        {
-            self.compact_list = false;
-            self.show_after(true, cx);
-            cx.notify();
+        if self.inspect_first() {
+            self.inspect_page(cx);
             return;
         }
         let visible = self.after
@@ -858,8 +873,7 @@ impl Panel {
             })
         }
         let checking = self.mutation_pending();
-        let inspect =
-            doc.is_some_and(Review::needs_inspection) && (!self.after || self.compact_list);
+        let inspect = self.inspect_first();
         let leave = !inspect && doc.is_some_and(|r| r.needs_inspection() && r.selected() == 0);
         let check = !checking
             && !conflict
@@ -914,9 +928,7 @@ impl Panel {
                 return;
             }
             if inspect {
-                v.compact_list = false;
-                v.show_after(true, cx);
-                cx.notify();
+                v.inspect_page(cx);
             } else if leave {
                 v.decide(true, cx);
             } else {

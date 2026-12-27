@@ -983,3 +983,163 @@ fn rtl_pdf_requires_the_visible_mask_preview_before_confirmation(cx: &mut gpui::
     form::click(w, "red-confirm-page");
     assert!(panel.read_with(w, |v, _| v.batch.as_ref().unwrap().can_apply()));
 }
+
+#[gpui::test]
+fn mixed_scan_requires_a_whole_page_preview(cx: &mut gpui::TestAppContext) {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let pdf = root.path().join("Mixed.pdf");
+    std::fs::copy("tests/ocr/mixed-review.pdf", &pdf).unwrap();
+    cx.update(|cx| install(cx, root.path().join("flows.json")));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.update(|w, cx| {
+        owner.update(cx, |v, cx| {
+            let mut options = Options::default();
+            options.ocr.languages = [true; 3].into();
+            v.media.set(Extract, Some(options));
+            v.shelf.add(std::slice::from_ref(&pdf));
+            v.perform(crate::ShelfAction::Redact, w, cx)
+        })
+    });
+    w.run_until_parked();
+    let panel = w.update(|_, cx| owner.read(cx).panel::<Panel>());
+    form::click(w, "red-scan");
+    let host = panel.read_with(w, |p, _| p.host.unwrap());
+    let w = &mut gpui::VisualTestContext::from_window(*host, cx);
+    w.run_until_parked();
+    let log = |w: &mut gpui::VisualTestContext, stage: &str| {
+        panel.read_with(w, |p,_| {
+            let doc = p.document().unwrap();
+            let hits = doc.hits.iter().map(|h| serde_json::json!({
+                "value": doc.text.get(h.range.clone()), "selected": h.selected,
+                "partial": doc.partial_word(h), "category": h.category, "boxes": h.boxes
+            })).collect::<Vec<_>>();
+            if matches!(stage,"analysis"|"plain"|"regex") {
+                assert!(doc.needs_inspection() && !doc.reviewed && !p.batch.as_ref().unwrap().can_apply());
+                assert!(doc.hits.iter().filter(|h|doc.partial_word(h)).all(|h| !h.selected));
+            }
+            eprintln!("SNAP {}", serde_json::json!({
+                "size": doc.picture.as_ref().unwrap().size, "query_after": p.query.to_string(),
+                "can_confirm": !doc.reviewed && !doc.conflict() && !p.mutation_pending() && !p.inspect_first(),
+                "page": 6+p.locations[0].page, "stage": stage, "text": doc.text, "hits": hits,
+                "conflict": doc.conflict(), "inspect": doc.needs_inspection(), "after": p.after,
+                "reviewed": doc.reviewed, "can_apply": p.batch.as_ref().unwrap().can_apply()
+            }));
+        })
+    };
+    let select_all = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    for n in 0..2 {
+        log(w, "analysis");
+        form::click(w, "red-add-page");
+        w.simulate_keystrokes(select_all);
+        w.simulate_input("۱۲۳");
+        w.run_until_parked();
+        form::click(w, "red-find");
+        log(w, "plain");
+        form::click(w, "red-regex");
+        form::click(w, "red-regex-pattern");
+        w.simulate_keystrokes(select_all);
+        w.simulate_input("۱[۲۳]۳");
+        w.run_until_parked();
+        form::click(w, "red-find");
+        log(w, "regex");
+        if n == 0 {
+            form::click(w, "red-plain");
+            form::click(w, "red-page-next");
+        }
+    }
+    form::click(w, "@400%");
+    form::click(w, "red-after");
+    log(w, "zoom");
+
+    form::click(w, "red-batch");
+    w.simulate_keystrokes("enter");
+    w.run_until_parked();
+    form::click(w, "red-inspect-first");
+    log(w, "fit");
+    panel.read_with(w, |v, _| {
+        assert!(!v.document().unwrap().reviewed);
+        assert_eq!(v.image.as_ref().unwrap().position.zoom, 0);
+        assert!(!v.batch.as_ref().unwrap().can_apply());
+    });
+    form::click(w, "red-leave-page");
+    panel.read_with(w, |p, _| {
+        assert!(
+            p.batch.as_ref().unwrap().files[0].pages[1]
+                .as_ref()
+                .unwrap()
+                .reviewed
+        )
+    });
+    let mark = |w: &mut gpui::VisualTestContext, left: f32, right: f32| {
+        let b = w.debug_bounds("region-editor").unwrap();
+        let at = |x: f32, y: f32| b.origin + gpui::point(b.size.width * x, b.size.height * y);
+        w.simulate_mouse_down(at(left, 0.12), gpui::MouseButton::Left, Default::default());
+        w.simulate_mouse_move(
+            at(right, 0.225),
+            gpui::MouseButton::Left,
+            Default::default(),
+        );
+        w.simulate_mouse_up(
+            at(right, 0.225),
+            gpui::MouseButton::Left,
+            Default::default(),
+        );
+        w.run_until_parked();
+    };
+    form::click(w, "red-original");
+    mark(w, 0.665, 0.753);
+    mark(w, 0.844, 0.934);
+    form::click(w, "red-inspect-first");
+    log(w, "manual");
+    form::click(w, "red-page-next");
+    form::click(w, "red-original");
+    form::click(w, "check-match-0");
+    log(w, "conflict");
+    panel.read_with(w, |p, _| {
+        let d = p.document().unwrap();
+        assert!(!d.reviewed && d.conflict());
+        assert!(d.partial_word(&d.hits[1]) && !d.hits[1].selected);
+    });
+    form::click(w, "red-batch");
+    form::click(w, "check-match-1");
+    mark(w, 0.7, 0.791);
+    form::click(w, "red-inspect-first");
+    log(w, "assisted");
+    form::click(w, "red-confirm-page");
+    log(w, "return");
+    if w.debug_bounds("red-inspect-first").is_some() {
+        form::click(w, "red-inspect-first");
+    }
+    form::click(w, "red-confirm-page");
+    form::click(w, "red-page-next");
+    form::click(w, "red-original");
+    form::click(w, "check-match-0");
+    log(w, "edited");
+    form::click(w, "red-batch");
+    panel.read_with(w, |p, _| assert!(!p.batch.as_ref().unwrap().can_apply()));
+    form::click(w, "check-match-0");
+    form::click(w, "red-inspect-first");
+    form::click(w, "red-confirm-page");
+    log(w, "approved");
+    panel.read_with(w, |p, _| assert!(p.batch.as_ref().unwrap().can_apply()));
+    form::click(w, "red-batch");
+    panel.read_with(w, |p, _| {
+        let f = &p.batch.as_ref().unwrap().files[0];
+        let out = &f.output.as_ref().unwrap().0;
+        assert_eq!(pdf::raster::count(&std::fs::read(out).unwrap()), Ok(2));
+        assert_eq!(
+            std::fs::read(&pdf).unwrap(),
+            include_bytes!("../../../../tests/ocr/mixed-review.pdf")
+        );
+        if let Some(dir) = std::env::var_os("RD_REVIEW") {
+            std::fs::copy(out, std::path::PathBuf::from(dir).join("assisted.pdf")).unwrap();
+        }
+    });
+}
