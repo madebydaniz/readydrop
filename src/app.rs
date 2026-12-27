@@ -151,6 +151,7 @@ pub(crate) fn lock_instance(dir: &Path) -> io::Result<Option<File>> {
     // Keep the file in place. Only the OS lock, released on exit, signals a running app.
     let file = File::options()
         .create(true)
+        .read(true)
         .write(true)
         .truncate(false)
         .open(dir.join("readydrop.lock"))?;
@@ -166,6 +167,36 @@ fn fresh_profile(dir: &Path) -> bool {
         Ok(mut entries) => entries.next().is_none(),
         Err(e) => e.kind() == io::ErrorKind::NotFound,
     }
+}
+
+// A pre-existing empty lock is a legacy profile, not a first-run intent.
+fn latch_first_run(dir: &Path, fresh: bool, mut lock: &File) -> io::Result<()> {
+    use std::io::{Read, Write};
+    const PENDING: &[u8] = b"readydrop-first-run-v1";
+    if FirstRun::read(dir)?.is_some() {
+        return Ok(());
+    }
+    if !fresh {
+        let mut marker = [0; PENDING.len()];
+        if lock.metadata()?.len() != PENDING.len() as u64
+            || lock.read_exact(&mut marker).is_err()
+            || marker != PENDING
+        {
+            return Ok(());
+        }
+    }
+    // Keep an explicit retry signal if atomic marker creation fails.
+    if let Err(e) = FirstRun::Welcome.persist(dir) {
+        if fresh {
+            lock.write_all(PENDING)?;
+            lock.sync_all()?;
+        }
+        return Err(e);
+    }
+    if !fresh {
+        lock.set_len(0)?;
+    }
+    Ok(())
 }
 
 fn open_onboarding(cx: &mut App, entry: onboarding::Entry) {
@@ -222,6 +253,7 @@ pub fn run() -> io::Result<()> {
     let Some(_lock) = lock_instance(&dir)? else {
         return Ok(());
     };
+    let marker_failed = latch_first_run(&dir, fresh, &_lock).is_err();
     i18n::init();
     let platform = gpui_platform::current_platform(false);
     #[cfg(target_os = "macos")]
@@ -257,13 +289,22 @@ pub fn run() -> io::Result<()> {
             && cx.windows().is_empty()
             && let Some(entry) = first_entry(&dir, fresh)
         {
-            if fresh {
-                FirstRun::Welcome.record(cx);
-            }
             open_onboarding(cx, entry);
         } else if !_recovered {
             #[cfg(not(target_os = "macos"))]
             open_shelf(cx);
+        }
+        if marker_failed {
+            #[cfg(target_os = "macos")]
+            crate::macos::activation::alert(cx, "pref-save-failed", i18n::tr("setup-state"));
+            #[cfg(not(target_os = "macos"))]
+            cx.defer(|cx| {
+                if let Some(h) = cx.windows().first() {
+                    let _ = h.update(cx, |_, w, cx| {
+                        crate::warn(w, cx, "pref-save-failed", &i18n::tr("setup-state"))
+                    });
+                }
+            });
         }
         #[cfg(not(target_os = "macos"))]
         cx.activate(true);
@@ -305,4 +346,63 @@ fn first_run_is_versioned_and_never_promotes_a_legacy_lock(cx: &mut gpui::TestAp
         }
         assert!(!dir.join("appearance.json").exists());
     });
+}
+
+#[gpui::test]
+fn marker_save_requires_a_profile(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| assert!(!FirstRun::Completed.record(cx)));
+}
+
+#[gpui::test]
+fn marker_does_not_replace_corrupt_or_unreadable_state(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("first-run-v1.json");
+    fs::write(&path, b"{bad").unwrap();
+    cx.update(|cx| {
+        crate::settings::profile::install(dir.path(), "en", cx);
+        assert!(!FirstRun::Completed.record(cx));
+        assert_eq!(fs::read(&path).unwrap(), b"{bad");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(!FirstRun::Welcome.record(cx));
+        assert!(path.is_dir());
+    });
+}
+
+#[gpui::test]
+fn marker_terminal_state_wins_over_late_writes(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        crate::settings::profile::install(dir.path(), "en", cx);
+        assert!(FirstRun::Completed.record(cx));
+        assert!(!FirstRun::Languages.record(cx));
+        assert_eq!(FirstRun::resume(dir.path()), Some(FirstRun::Completed));
+    });
+}
+
+#[test]
+fn intent_survives_first_file_open_and_does_not_promote_legacy_profiles() {
+    for fresh in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let lock = lock_instance(path).unwrap().unwrap();
+        latch_first_run(path, fresh, &lock).unwrap();
+        drop(lock);
+        let lock = lock_instance(path).unwrap().unwrap();
+        latch_first_run(path, false, &lock).unwrap();
+        assert_eq!(
+            first_entry(path, false),
+            fresh.then_some(onboarding::Entry::Welcome)
+        );
+    }
+}
+
+#[test]
+fn intent_does_not_overwrite_unreadable_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let lock = lock_instance(path).unwrap().unwrap();
+    fs::create_dir(path.join("first-run-v1.json")).unwrap();
+    assert!(latch_first_run(path, true, &lock).is_err());
+    assert!(path.join("first-run-v1.json").is_dir());
 }

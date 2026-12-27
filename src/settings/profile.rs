@@ -42,10 +42,31 @@ impl FirstRun {
     const FILE: &'static str = "first-run-v1.json";
 
     pub fn resume(dir: &Path) -> Option<Self> {
-        serde_json::from_slice(&fs::read(dir.join(Self::FILE)).ok()?).ok()
+        Self::read(dir).ok().flatten()
     }
 
-    fn persist(self, dir: &Path) -> io::Result<()> {
+    pub(crate) fn read(dir: &Path) -> io::Result<Option<Self>> {
+        let path = dir.join(Self::FILE);
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Ok(m) if m.is_file() => {}
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+        let state: Self = serde_json::from_slice(&fs::read(path)?)?;
+        if matches!(&state, Self::InProgress(p) if !p.valid()) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Some(state))
+    }
+
+    pub(crate) fn persist(self, dir: &Path) -> io::Result<()> {
+        if let Some(old @ (Self::Skipped | Self::Completed)) = Self::read(dir)? {
+            return if self == old {
+                Ok(())
+            } else {
+                Err(io::ErrorKind::AlreadyExists.into())
+            };
+        }
         let mut tmp = NamedTempFile::new_in(dir)?;
         serde_json::to_writer(&mut tmp, &self)?;
         tmp.as_file().sync_all()?;
@@ -54,13 +75,8 @@ impl FirstRun {
     }
 
     pub fn record(self, cx: &mut App) -> bool {
-        if let Some(profile) = cx.try_global::<Profile>()
-            && self.persist(&profile.dir).is_err()
-        {
-            cx.global_mut::<Profile>().error = true;
-            return false;
-        }
-        true
+        cx.try_global::<Profile>()
+            .is_some_and(|p| self.persist(&p.dir).is_ok())
     }
 }
 

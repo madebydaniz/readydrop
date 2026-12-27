@@ -53,6 +53,11 @@ pub(crate) struct Progress {
     selected: Option<Languages>,
 }
 impl Progress {
+    pub(crate) fn valid(&self) -> bool {
+        self.path.first() == Some(&Route::Language)
+            && self.path.windows(2).all(|s| s[0].allows(s[1]))
+    }
+
     fn start(entry: Entry, cx: &gpui::App) -> Self {
         use Route::*;
         let mut path = vec![match entry {
@@ -67,10 +72,7 @@ impl Progress {
         {
             match marker {
                 FirstRun::Languages => path.extend([Theme, Welcome, Languages]),
-                FirstRun::InProgress(mut saved)
-                    if saved.path.first() == Some(&Language)
-                        && saved.path.windows(2).all(|s| s[0].allows(s[1])) =>
-                {
+                FirstRun::InProgress(mut saved) => {
                     if saved.path.contains(&Permissions) && clipboard::access().is_none() {
                         let was_here = saved.step() == Permissions;
                         saved.path.retain(|step| *step != Permissions);
@@ -154,9 +156,13 @@ impl Onboarding {
         panel
     }
 
-    fn remember(&mut self, cx: &mut Context<Self>) {
+    fn remember(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.initial && !self.closed {
-            self.write_failed = !FirstRun::InProgress(self.progress.clone()).record(cx);
+            let failed = !FirstRun::InProgress(self.progress.clone()).record(cx);
+            if failed && !self.write_failed && self.progress.step() != Route::Completion {
+                crate::warn(w, cx, "pref-save-failed", &crate::i18n::tr("setup-state"));
+            }
+            self.write_failed = failed;
         }
     }
 
@@ -190,14 +196,17 @@ impl Onboarding {
             step = Route::Completion;
         }
         self.progress.path.push(step);
-        self.remember(cx);
+        self.remember(w, cx);
         self.enter(w, cx);
     }
 
     fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.closed && self.progress.path.len() > 1 {
             self.progress.path.pop();
-            self.remember(cx);
+            if self.progress.step() == Route::Permissions && clipboard::access().is_none() {
+                self.progress.path.pop();
+            }
+            self.remember(w, cx);
             self.enter(w, cx);
         }
     }
@@ -214,11 +223,12 @@ impl Onboarding {
         &mut self,
         id: gpui::EntityId,
         selected: Languages,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.owns_setup(id) {
             self.progress.selected = Some(selected);
-            self.remember(cx);
+            self.remember(w, cx);
         }
     }
 

@@ -13,7 +13,17 @@ use gpui::{Context, Div, Window, div, prelude::*};
 
 impl Onboarding {
     pub(crate) fn reopen(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
-        if self.initial || self.closed || self.form.is_some() {
+        if self.closed {
+            return;
+        }
+        if self.initial || self.form.is_some() {
+            if let Some(form) = &self.form
+                && entry == Entry::Setup
+            {
+                w.focus(&form.read(cx).focus.clone(), cx);
+            } else if !(entry == Entry::Quick && self.progress.step() == Route::Touring) {
+                crate::warn(w, cx, "setup-title", &tr("setup-conflict"));
+            }
             return;
         }
         if entry == Entry::Setup {
@@ -49,7 +59,7 @@ impl Onboarding {
                 View::Catalog(i) => Some(i),
                 View::Guide => None,
             };
-            self.remember(cx);
+            self.remember(w, cx);
         }
         self.demo = None;
         self.play = nav != Nav::Back;

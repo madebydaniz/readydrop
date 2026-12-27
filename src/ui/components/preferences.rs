@@ -47,7 +47,13 @@ pub(crate) fn clipboard_access(access: crate::platform::clipboard::Access) -> Di
         crate::ShelfAction::Paste.icon_path(),
         "clipboard-shelf",
         Some(access.status),
-        action,
+        row()
+            .gap(px(4.))
+            .child(
+                super::button::info_button("setup-guide")
+                    .on_click(|_, w, cx| crate::warn(w, cx, "setup-access", &tr("setup-guide"))),
+            )
+            .child(action),
     )
 }
 

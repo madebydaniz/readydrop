@@ -128,7 +128,7 @@ impl RenderOnce for Control {
 }
 
 pub(crate) fn info_button(key: &'static str) -> Control {
-    let element = target(key)
+    let element = control(key)
         .debug_selector(|| key.to_owned())
         .aria_label(tr(key))
         .size(px(22.))
