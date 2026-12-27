@@ -289,7 +289,14 @@ fn first_run_catalog_restores_and_expired_ocr_cannot_advance(cx: &mut TestAppCon
     }
     let panel = owner.read_with(w, |v, _| v.onboarding().unwrap());
     let old = panel.read_with(w, |p, _| p.form.clone().unwrap());
+    click(w, "model-search");
+    w.simulate_input("한국어");
+    w.run_until_parked();
+    assert!(w.debug_bounds("setup-fra").is_none());
     old.update_in(w, |f, w, cx| f.check_immediate_retry(w, cx));
+    w.run_until_parked();
+    assert!(w.debug_bounds("setup-fra").is_some());
+    assert!(w.debug_bounds("setup-retry").is_some());
     click(w, "setup-back");
     panel.read_with(w, |p, _| assert_eq!(p.book.view, View::Catalog(3)));
     click(w, "setup-skip");
@@ -384,5 +391,44 @@ fn replay_yields_to_external_paths_and_clipboard(cx: &mut TestAppContext) {
             assert_eq!(v.shelf.items.len(), i + 1);
             assert!(v.shelf.items.iter().any(|item| item.path == path));
         });
+    }
+}
+
+#[gpui::test]
+fn first_run_write_recovers_and_conflicting_replay_keeps_the_form(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    cx.update(|cx| crate::settings::profile::install(temp.path(), "en", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    let panel = owner.read_with(w, |v, _| v.onboarding().unwrap());
+    let marker = temp.path().join("first-run-v1.json");
+    fs::create_dir(&marker).unwrap();
+    click(w, "setup-next");
+    assert!(panel.read_with(w, |p, _| p.write_failed));
+    w.simulate_prompt_answer(&crate::i18n::tr("ok"));
+    fs::remove_dir(&marker).unwrap();
+    click(w, "setup-next");
+    assert!(!panel.read_with(w, |p, _| p.write_failed));
+    assert!(matches!(
+        FirstRun::resume(temp.path()),
+        Some(FirstRun::InProgress(_))
+    ));
+    click(w, "setup-skip");
+    click(w, "setup-fra");
+    let id = panel.read_with(w, |p, _| p.form.as_ref().unwrap().entity_id());
+    let saved = fs::read(&marker).unwrap();
+    for entry in [Entry::Setup, Entry::Quick] {
+        panel.update_in(w, |p, w, cx| p.reopen(entry, w, cx));
+        w.run_until_parked();
+        if entry == Entry::Quick {
+            w.simulate_prompt_answer(&crate::i18n::tr("ok"));
+        }
+        assert!(w.debug_bounds("setup-download").is_some());
+        assert_eq!(
+            id,
+            panel.read_with(w, |p, _| p.form.as_ref().unwrap().entity_id())
+        );
+        assert_eq!(fs::read(&marker).unwrap(), saved);
     }
 }

@@ -406,3 +406,17 @@ fn intent_does_not_overwrite_unreadable_state() {
     assert!(latch_first_run(path, true, &lock).is_err());
     assert!(path.join("first-run-v1.json").is_dir());
 }
+
+#[test]
+fn failed_initial_marker_retries_after_lock_owner_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let lock = lock_instance(path).unwrap().unwrap();
+    // Simulate an inaccessible marker directory after acquiring ownership.
+    assert!(latch_first_run(&path.join("missing"), true, &lock).is_err());
+    drop(lock);
+    let lock = lock_instance(path).unwrap().unwrap();
+    latch_first_run(path, false, &lock).unwrap();
+    assert_eq!(FirstRun::resume(path), Some(FirstRun::Welcome));
+    assert_eq!(lock.metadata().unwrap().len(), 0);
+}
