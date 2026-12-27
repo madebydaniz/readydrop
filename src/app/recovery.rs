@@ -67,9 +67,17 @@ pub fn install(cx: &mut App, file: PathBuf) {
     if let Some(dir) = file.parent() {
         cx.set_global(crate::content::Store::new(dir));
     }
-    let history = History::load(file).unwrap_or_else(|err| {
+    let history = History::load(file.clone()).unwrap_or_else(|err| {
+        let damaged = matches!(
+            err.kind(),
+            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+        );
         report(cx, err);
-        History::default()
+        if damaged {
+            History::recover(file).unwrap_or_default()
+        } else {
+            History::default()
+        }
     });
     let partials: Vec<_> = history
         .open

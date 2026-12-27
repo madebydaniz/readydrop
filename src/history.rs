@@ -96,7 +96,13 @@ pub struct History {
     pub(crate) entries: Vec<Arc<SavedShelf>>,
     pub(crate) open: std::collections::BTreeMap<Uuid, Arc<SavedShelf>>,
     revision: u64,
-    latest_attempt: Arc<Mutex<u64>>,
+    writes: Arc<Mutex<Writes>>,
+}
+
+#[derive(Default)]
+struct Writes {
+    latest: u64,
+    damaged: Option<Vec<u8>>,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SaveOutcome {
@@ -121,6 +127,38 @@ impl History {
         shelf.open = true;
         self.open.insert(shelf.id, Arc::new(shelf));
         self.next_snapshot()
+    }
+
+    // A file can become unreadable between startup preflight and session install.
+    // Only recover syntactically damaged data, never a newer or unfamiliar shape.
+    pub(crate) fn recover(file: PathBuf) -> io::Result<Self> {
+        let data = fs::read(&file)?;
+        if !fs::symlink_metadata(&file)?.is_file()
+            || serde_json::from_slice::<serde_json::Value>(&data).is_ok()
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self {
+            file: Some(file),
+            writes: Arc::new(Mutex::new(Writes {
+                latest: 0,
+                damaged: Some(data),
+            })),
+            ..Self::default()
+        })
+    }
+
+    fn backup(file: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
+        let backup = file.with_file_name(format!("history-{}.backup.json", Uuid::new_v4()));
+        let mut temp =
+            tempfile::NamedTempFile::new_in(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        temp.write_all(bytes)?;
+        temp.as_file_mut().sync_all()?;
+        temp.persist_noclobber(&backup)?;
+        if fs::read(backup)? != bytes || fs::read(file)? != bytes {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
     }
 
     pub(crate) fn load(file: PathBuf) -> io::Result<Self> {
@@ -182,12 +220,7 @@ impl History {
         history.trim_recent();
         migrate |= count != history.entries.len();
         if migrate {
-            let backup = file.with_file_name(format!("history-{}.backup.json", Uuid::new_v4()));
-            let mut temp =
-                tempfile::NamedTempFile::new_in(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-            temp.write_all(&bytes)?;
-            temp.as_file_mut().sync_all()?;
-            temp.persist_noclobber(backup)?;
+            Self::backup(&file, &bytes)?;
             history.save()?;
         }
         Ok(history)
@@ -210,20 +243,30 @@ impl History {
             }
         }
         // Even a failed Clear fences older snapshots. The same revision can retry.
-        let mut latest = self
-            .latest_attempt
+        let mut writes = self
+            .writes
             .lock()
             .map_err(|_| io::Error::other("history lock"))?;
-        if *latest > self.revision {
+        if writes.latest > self.revision {
             return Ok(SaveOutcome::Superseded);
         }
-        *latest = self.revision;
+        writes.latest = self.revision;
         let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(dir)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir)?;
         temp.write_all(&serde_json::to_vec(&rows)?)?;
         temp.as_file_mut().sync_all()?;
+        if let Some(bytes) = &writes.damaged {
+            if rows.is_empty()
+                || !fs::symlink_metadata(path)?.is_file()
+                || fs::read(path)? != *bytes
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Self::backup(path, bytes)?;
+        }
         temp.persist(path)?;
+        writes.damaged = None;
         Ok(SaveOutcome::Committed)
     }
 
@@ -325,4 +368,23 @@ fn unreadable_store_survives_startup_and_save() {
     fs::write(&path, b"{truncated").unwrap();
     assert!(History::load(path.clone()).is_err());
     assert_eq!(fs::read(path).unwrap(), b"{truncated");
+}
+
+#[test]
+fn damaged_session_never_saves_empty_or_over_a_repaired_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.json");
+    fs::write(&path, b"[{").unwrap();
+    let mut store = History::recover(path.clone()).unwrap();
+    assert!(store.save().is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"[{");
+    let shelf = serde_json::json!({
+        "title":"new", "paths":[dir.path().join("new")], "settings":{},
+        "sort":"Added", "grid":false, "closed_at":10
+    });
+    store.remember(serde_json::from_value(shelf).unwrap());
+    fs::write(&path, b"[]").unwrap();
+    assert!(store.save().is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"[]");
+    assert!(History::recover(path).is_err());
 }
