@@ -183,7 +183,7 @@ flow-store-error = بارگذاری یا ذخیرهٔ گردش‌کار ممکن
 model-pending = در انتظار پایان عملیات
 model-invalid = مدل نامعتبر یا ناقص است. دوباره دریافت کنید.
 model-storage = ذخیرهٔ بستهٔ زبان ممکن نیست.
-model-network = دریافت ناموفق بود. اتصال را بررسی کنید.
+model-network = دانلود نشد. اتصال را بررسی کن.
 
 tour-explore-ui-next = بعدی
 tour-explore-ui-quick = مرور سریع
