@@ -11,7 +11,7 @@ use gpui::{
     img, prelude::*, px, rgb, rgba, size,
 };
 use std::sync::Arc;
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, debug_assertions, target_os = "macos"))]
 use std::time::Duration;
 
 use super::about::{self, About};

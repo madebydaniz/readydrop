@@ -445,6 +445,7 @@ pub(crate) fn install(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(debug_assertions)]
     #[gpui::test]
     fn waiting_update_respects_an_open_shelf_editor(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();

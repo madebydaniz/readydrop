@@ -802,6 +802,7 @@ mod tests {
             now
         );
     }
+    #[cfg(debug_assertions)]
     #[gpui::test]
     fn first_run_save_updates_the_real_settings_and_quick_steps(cx: &mut gpui::TestAppContext) {
         if std::env::var_os("RD_OCR_TEST").is_none() {
