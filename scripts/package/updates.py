@@ -24,6 +24,8 @@ def options(parser):
     parser.add_argument('--public-key', type=Path)
     parser.add_argument('--test-profile', type=Path, help='isolated local updater lab only')
     parser.add_argument('--test-build', type=int)
+    parser.add_argument('--qa-baseline', action='store_true',
+                        help='reconstruct an internal predecessor without changing the release ledger')
     parser.add_argument('--sdk', type=Path, help='offline copy of pinned upstream archive')
 
 
@@ -40,11 +42,15 @@ def configure(args, version, target):
     if args.test_build is not None and not lab:
         raise SystemExit('Build overrides require an isolated lab')
     build = config['build'] if args.test_build is None else args.test_build
+    if args.qa_baseline:
+        if args.channel != 'internal' or lab or args.test_build is not None or args.site != 'https://qa.invalid':
+            raise SystemExit('Reconstruction requires an isolated QA endpoint')
+        build -= 1
     if not config['previous_build'] < build <= config['build'] <= 65535:
         raise SystemExit('Advance the release ledger before packaging')
     channel = args.channel
     site = (args.site or config['site']).rstrip('/')
-    downloads = (args.downloads or (site if lab else config['downloads'])).rstrip('/')
+    downloads = (args.downloads or (site if lab or site == 'https://qa.invalid' else config['downloads'])).rstrip('/')
     for base in (site, downloads):
         url = urlsplit(base)
         local = lab and url.scheme == 'http' and url.hostname == '127.0.0.1'

@@ -44,7 +44,7 @@ def isolated(home):
     return env
 
 
-def start(exe, work, env):
+def start(exe, work, env, existing):
     # Only for a fresh disposable runner. A real Windows Known Folder ignores HOME.
     if WIN:
         if os.getenv('CI_RUNNER_TYPE') != 'github-hosted':
@@ -53,8 +53,11 @@ def start(exe, work, env):
     else:
         folder = Path(env['XDG_DATA_HOME'])
     profile = folder / 'ReadyDrop'
-    check(not profile.exists(), 'Empty launch profile')
-    previous = None
+    if existing:
+        previous = (profile / 'installation-id').read_text().strip()
+    else:
+        check(not profile.exists(), 'Empty launch profile')
+        previous = None
     for _ in range(2):
         app = sp.Popen([exe], cwd=work, env=env)
         try:
@@ -162,6 +165,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('resources', type=Path)
     parser.add_argument('--launch', action='store_true')
+    parser.add_argument('--existing', action='store_true')
     parser.add_argument('--online-language', action='store_true')
     args = parser.parse_args()
     root = args.resources.resolve()
@@ -172,5 +176,5 @@ if __name__ == '__main__':
         if args.launch:
             if MAC:
                 raise SystemExit('Use Finder/LaunchServices for the macOS launch test')
-            start(root / ('readydrop' + SUFFIX), work, env)
+            start(root / ('readydrop' + SUFFIX), work, env, args.existing)
         engine(root, work, env, args.online_language)
