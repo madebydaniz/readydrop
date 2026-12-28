@@ -26,11 +26,32 @@ pub(super) struct Writer {
     list: usize,
 }
 
-fn rtl(s: &str) -> bool {
-    unicode_bidi::BidiInfo::new(s, None)
-        .paragraphs
-        .first()
-        .is_some_and(|p| p.level.is_rtl())
+// OCR may put a Latin label or a stray direction mark before a Persian
+// sentence. Give each word one vote so a long product name cannot dominate.
+fn rtl(text: &str) -> bool {
+    use unicode_bidi::{BidiClass::*, bidi_class};
+
+    let mut balance = 0;
+    let mut first = None;
+    let mut isolate = 0u32;
+    for word in text.split_whitespace() {
+        let mut vote = None;
+        for ch in word.chars() {
+            match bidi_class(ch) {
+                LRI | RLI | FSI => isolate += 1,
+                PDI => isolate = isolate.saturating_sub(1),
+                class @ (R | AL | L) if isolate == 0 && ch.is_alphabetic() => {
+                    vote.get_or_insert(class != L);
+                }
+                _ => {}
+            }
+        }
+        if let Some(right) = vote {
+            first.get_or_insert(right);
+            balance += if right { 1 } else { -1 };
+        }
+    }
+    balance > 0 || (balance == 0 && first.unwrap_or(false))
 }
 
 impl Writer {
@@ -152,36 +173,55 @@ impl Writer {
             self.push("<w:bidi/>")?;
         }
         self.push("</w:pPr>")?;
-        for (i, r) in runs.iter().enumerate() {
-            self.push("<w:r><w:rPr>")?;
-            if r.bold {
-                self.push("<w:b/><w:bCs/>")?;
+        let base = if bidi {
+            unicode_bidi::Level::rtl()
+        } else {
+            unicode_bidi::Level::ltr()
+        };
+        let info = unicode_bidi::BidiInfo::new(&text, Some(base));
+        // Levels are indexed by byte. Keep logical order and the original
+        // formatting boundaries, including the space before each later word.
+        let mut start = 0;
+        for (i, run) in runs.iter().enumerate() {
+            let end = start + usize::from(i != 0) + run.word.len();
+            while start < end {
+                let right = info.levels[start].is_rtl();
+                let next = text[start..end]
+                    .char_indices()
+                    .find(|(j, _)| info.levels[start + j].is_rtl() != right)
+                    .map_or(end, |(j, _)| start + j);
+                self.text_run(run, &text[start..next], right)?;
+                start = next;
             }
-            if r.italic {
-                self.push("<w:i/><w:iCs/>")?;
-            }
-            if (6.0..=72.).contains(&r.size) {
-                let size = (r.size * 2.).round() as u32;
-                self.push(&format!(
-                    r#"<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>"#
-                ))?;
-            }
-            if rtl(&r.word) {
-                self.push("<w:rtl/>")?;
-            }
-            self.push(r#"</w:rPr><w:t xml:space="preserve">"#)?;
-            if i != 0 {
-                self.push(" ")?;
-            }
-            self.push(
-                &r.word
-                    .replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;"),
-            )?;
-            self.push("</w:t></w:r>")?;
         }
         self.push("</w:p>")
+    }
+
+    fn text_run(&mut self, r: &Run, text: &str, right: bool) -> Result<()> {
+        self.push("<w:r><w:rPr>")?;
+        if r.bold {
+            self.push("<w:b/><w:bCs/>")?;
+        }
+        if r.italic {
+            self.push("<w:i/><w:iCs/>")?;
+        }
+        if (6.0..=72.).contains(&r.size) {
+            let size = (r.size * 2.).round() as u32;
+            self.push(&format!(
+                r#"<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>"#
+            ))?;
+        }
+        if right {
+            self.push("<w:rtl/>")?;
+        }
+        self.push(r#"</w:rPr><w:t xml:space="preserve">"#)?;
+        self.push(
+            &text
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+        )?;
+        self.push("</w:t></w:r>")
     }
 
     pub fn table(&mut self, rows: &[Row]) -> Result<()> {
@@ -228,5 +268,76 @@ impl Writer {
         let body = std::mem::take(&mut self.body);
         self.file("word/document.xml", body.as_bytes())?;
         Ok(self.zip.finish().map_err(|_| INVALID)?.into_inner())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell(s: &str) -> Cell {
+        Cell {
+            x: 0.,
+            runs: vec![Run {
+                word: s.into(),
+                size: 18.,
+                bold: true,
+                italic: true,
+            }],
+        }
+    }
+
+    #[test]
+    fn word_paragraph_direction_uses_context_without_reordering_text() {
+        for (text, expected) in [
+            ("\u{200e}xy\u{200f} یک نمونه فارسی است.", true),
+            ("PortableStudio برای ویرایش عکس", true),
+            ("۱۲۳۴۵۶ سند خرید", true),
+            ("Invoice A-۳۱-۷ on 2026/12/14 برای دفتر", false),
+            ("سند RD-۴۱-۵۹", true),
+            ("گزارش For review next Monday", false),
+            ("Öl, schöne Grüße aus Köln — سلام", false),
+            ("2026/۱۲/۳۱ 123", false),
+        ] {
+            let mut w = Writer::new();
+            w.paragraph(&cell(text)).unwrap();
+            assert_eq!(w.body.contains("<w:bidi/>"), expected, "{text}");
+            assert!(w.body.contains("Heading1"));
+            assert!(!w.body.contains("<w:jc "));
+        }
+    }
+
+    #[test]
+    fn word_mixed_table_runs_retain_styles_and_logical_order() {
+        let text = "گزارش فارسی App-21 برای Wien ۱۴۰۵/۰۱/۱۲";
+        let mut w = Writer::new();
+        w.table(&[Row {
+            mid: 0.,
+            h: 12.,
+            cells: vec![cell(text), cell("Page")],
+        }])
+        .unwrap();
+        let xml = format!("{}</w:body></w:document>", w.body);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let mut seen = String::new();
+        for r in doc.descendants().filter(|n| n.has_tag_name((W, "r"))) {
+            let has = |name: &str| r.descendants().any(|n| n.has_tag_name((W, name)));
+            let value = r
+                .descendants()
+                .find(|n| n.is_text())
+                .unwrap()
+                .text()
+                .unwrap();
+            assert!(has("b") && has("bCs") && has("i") && has("iCs") && has("szCs"));
+            if value.contains("گزارش") || value.contains("برای") {
+                assert!(has("rtl"));
+            }
+            if value.contains("App") || value.contains("Wien") || value.contains("۱۴۰۵") {
+                assert!(!has("rtl"));
+            }
+            seen.push_str(value);
+        }
+        assert_eq!(seen, format!("{text}Page"));
+        assert_eq!(xml.matches("<w:bidi/>").count(), 1);
     }
 }
