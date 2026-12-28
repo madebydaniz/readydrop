@@ -1,47 +1,39 @@
-# Ubuntu Linux
+# Ubuntu installation and updates
 
-[ReadyDrop](../../README.md) · [Guides](../README.md) · [All platforms](../README.md#platform-guides) · [Update settings and backup](../shared/index.md)
+[ReadyDrop documentation](../README.md) · [Update settings and backup](../shared/index.md)
 
-These instructions cover internal builds. No public installer or live update channel is available.
+Use Ubuntu 24.04 with a normal desktop user on amd64 or arm64. Use the architecture returned by `dpkg --print-architecture`. The app bundles the matching Node, PDFium and OCR workers, the three seed models, FFmpeg and ffprobe. APT resolves desktop libraries and drivers. Install additional language models from Settings. For integration with the desktop, keep the graphics driver, file chooser portal and Secret Service available.
 
-## First install
+Internal candidates are encrypted. There is no public repository. Verify the approved workflow run, source revision, target, archive and package checksums against the independent approval record before using any candidate. Use a disposable desktop for tests. Keep the matching Video-Sources.zip with the installer.
 
-Use Ubuntu 24.04 on amd64 with a working graphical session. Install the trusted local DEB from its download directory. When the repository becomes available, prefer installing from that authenticated source.
+## Direct DEB
+
+After verifying the downloaded file, run the following in a directory containing just one candidate for your architecture.
 
 ```sh
-sudo apt install ./ReadyDrop-*-linux-x64.deb
+sudo apt-get install ./ReadyDrop-*-linux-*.deb
 ```
 
-Open ReadyDrop from the desktop application launcher as a normal user. The package owns `/opt/readydrop` and the launcher. Apache, Node and FFmpeg services are unnecessary. X11 and Wayland behavior may differ. The compositor controls placement on Wayland.
+Open ReadyDrop in the desktop launcher. A direct installation does not enroll a repository. To upgrade manually, verify the next DEB and run the same command with the newer file. To opt in to updates, run the authenticated installer below with the same channel and an equal or newer build. Never register the internal and stable repositories together.
 
-## Enable the repository once
+## Authenticated bootstrap
 
-The repository has not been published. Obtain the correct channel URL from the distributor and independently verify the full public-key fingerprint before installing the key. Use a single channel. The URL ends with `/updates/internal/linux-x64/apt/` for internal builds or `/updates/stable/linux-x64/apt/` for stable builds.
+The QA operator supplies the SHA-256 of the installer script and repository keyring over the authenticated approval channel, independently of the files. A read-only QA snapshot at /lab supports offline package retrieval. OS dependencies may still need the Ubuntu repositories. Replace SCRIPT and KEY before running.
 
 ```sh
-# Set RD_APT_URL to the approved HTTPS repository URL before running.
-curl -fSL "${RD_APT_URL:?}/readydrop.gpg" -o readydrop.gpg
-gpg --show-keys --with-fingerprint readydrop.gpg
+( set -eu; cd /lab; printf '%s  install.sh\n' SCRIPT | sha256sum -c -; bash ./install.sh internal file:///lab KEY )
 ```
 
-Stop on a mismatch. After verification, use a repository-specific keyring as described in [apt-secure](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html).
+For a dry run insert `--dry-run` before the channel. The installer checks the OS, host architecture, public keyring, signed Release date and expiry, channel, index and package checksums, identity and version before requesting privileges. It refuses to switch channels or install an earlier version. Re-running on the same release can enroll the source without reinstalling. The user explicitly opts in by running the command. Do not pipe a downloaded installer to sudo.
+
+Future production template only. Set BASE to the approved HTTPS origin with the installation script at install.sh and architecture-specific indexes under updates/stable. Obtain SCRIPT and KEY through a separate authenticated channel.
 
 ```sh
-sudo install -d -m 755 /etc/apt/keyrings
-sudo install -m 644 readydrop.gpg /etc/apt/keyrings/readydrop.gpg
-printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/readydrop.gpg] %s ./\n' "${RD_APT_URL:?}" | sudo tee /etc/apt/sources.list.d/readydrop.list
-sudo apt update
-apt-cache policy readydrop
+( set -eu; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; curl --proto '=https' -fS --retry 3 "${BASE:?}/install.sh" -o install.sh; printf '%s  install.sh\n' "${SCRIPT:?}" | sha256sum -c -; bash ./install.sh stable "$BASE" "${KEY:?}" )
 ```
 
 ## Updates and removal
 
-With PackageKit available, a manual check refreshes package information. Automatic checks inspect the current package cache. Use **Download**, then **Install** and the system authorization prompt. Restart after installation. ReadyDrop does not ask for your password or overwrite package-owned files itself.
+With PackageKit running, use Check for Updates, Download and Install. Approve the system prompt and restart. Without PackageKit, use `sudo apt-get update && sudo apt-get install --only-upgrade readydrop`. If a transfer stops, repeat the verified command. If dpkg reports interrupted configuration, review its diagnostic and run `sudo dpkg --configure -a` before retrying.
 
-If PackageKit, its backend or the graphical authorization agent is unavailable, quit after jobs finish and run the fallback in Terminal. If no version is offered, verify the enabled source and its signature first.
-
-```sh
-sudo apt update && sudo apt install --only-upgrade readydrop
-```
-
-Remove the package with `sudo apt remove readydrop`. Remove the dedicated source list and keyring if no longer needed. Your profile remains under `$XDG_DATA_HOME/ReadyDrop` or `~/.local/share/ReadyDrop`.
+Use `sudo apt-get remove readydrop` to remove application files. The user profile remains. To leave a channel, remove its dedicated readydrop.sources, readydrop preferences and readydrop-CHANNEL.gpg files from /etc/apt/sources.list.d, /etc/apt/preferences.d and /etc/apt/keyrings after checking their ownership. Refresh APT. Remove a private offline snapshot only after unenrolling.

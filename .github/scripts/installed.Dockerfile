@@ -1,7 +1,10 @@
 FROM ubuntu:24.04
 COPY delivery/*.deb /tmp/candidate.deb
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    /tmp/candidate.deb python3 xvfb xauth xdotool mesa-vulkan-drivers fonts-dejavu-core dbus-x11 \
+    /tmp/candidate.deb python3 xvfb xauth xdotool mesa-vulkan-drivers fonts-dejavu-core dbus-x11 desktop-file-utils \
+    && desktop-file-validate /usr/share/applications/com.madebydaniz.readydrop.desktop \
+    && dpkg-query -S /opt/readydrop/readydrop \
+    && test -r /usr/share/icons/hicolor/1024x1024/apps/readydrop.png \
     && useradd --create-home qa
 COPY qa /tmp/ReadyDropQA
 USER qa
