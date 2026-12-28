@@ -57,9 +57,20 @@ start() {
 start
 sha256sum "$profile/installation-id" >/tmp/profile.sha256
 apt-cache policy readydrop | grep ' Packages'
+mkdir -p /run/dbus
+dbus-uuidgen --ensure
+dbus-daemon --system --fork
+pkcon backend-details
+check_client() {
+  runuser -u qa -- env HOME=/home/qa RD_EXPECT_APT="$1" /tmp/ReadyDropQA/rd-package-check \
+    --ignored --exact platform::updates::apt::tests::installed_apt_check | tee /tmp/client.log
+  grep '1 passed' /tmp/client.log
+}
+check_client "$(dpkg-deb -f "$repo"/readydrop_*.deb Version)"
 "${cli[@]}"
 new=$(dpkg-query -W -f='${Version}' readydrop)
 dpkg --compare-versions "$new" gt "$old"
+check_client ""
 "${cli[@]}"
 start
 sha256sum -c /tmp/profile.sha256
@@ -69,6 +80,10 @@ dpkg --remove readydrop
 test ! -e /opt/readydrop/readydrop
 sha256sum -c /tmp/profile.sha256
 apt-get -y --no-install-recommends install readydrop
+dpkg --purge readydrop
+dpkg --install /old.deb
+apt-get -y --only-upgrade install readydrop
+test "$(dpkg-query -W -f='${Version}' readydrop)" = "$new"
 sha256sum -c /tmp/profile.sha256
 dpkg --purge readydrop
 sha256sum -c /tmp/profile.sha256

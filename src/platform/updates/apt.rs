@@ -141,6 +141,20 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires a disposable Ubuntu installation and an enrolled QA repository"]
+    fn installed_apt_check() {
+        let expected = std::env::var("RD_EXPECT_APT").unwrap();
+        assert_eq!(candidate().as_deref(), Some(expected.as_str()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert_eq!(Driver(tx).check(true), Stage::Checking);
+        match rx.recv_timeout(QUERY_LIMIT * 3).unwrap() {
+            Event::Candidate(v) if !expected.is_empty() => assert_eq!(v, expected),
+            Event::State(Stage::Current) if expected.is_empty() => {}
+            _ => panic!("PackageKit update check disagrees with expected APT state"),
+        }
+    }
+
+    #[test]
     fn failed_or_interrupted_comparison_cannot_mean_current() {
         let next = "0.1.0-203";
         assert_eq!(comparison(next, Some(0)).as_deref(), Some(next));

@@ -31,8 +31,14 @@ python3 -B scripts/package/apt_repo.py "$root/downgrade" "$fingerprint" "$baseli
 cmp "$candidate" "$repo"/readydrop_*.deb
 cp scripts/install/install.sh "$lab/"
 shasum -a 256 "$lab"/install.sh "$repo"/readydrop.gpg
+# The minimal installation has already run offline. Add the optional update service separately.
+docker build -t installed-upgrade - <<'DOCKER'
+FROM installed
+USER root
+RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends packagekit-tools packagekit
+DOCKER
 docker run --rm -u root --network none -v "$lab:/lab:ro" -v "$root/downgrade:/prior:ro" -v "$PWD/$baseline:/old.deb:ro" \
-  -v "$PWD/.github/scripts/test-install.sh:/test-install.sh:ro" installed bash /test-install.sh
+  -v "$PWD/.github/scripts/test-install.sh:/test-install.sh:ro" installed-upgrade bash /test-install.sh
 # Prove damage to the detached metadata is rejected without damaging the tested repo.
 cp "$repo/Release" "$root/Release"
 printf '\nBroken: 1\n' >> "$root/Release"
