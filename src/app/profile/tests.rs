@@ -12,6 +12,11 @@ fn legacy() -> TempDir {
         fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
     }
     fs::write(dir.path().join("installation-id"), "01JABC4567\n").unwrap();
+    fs::write(
+        dir.path().join("OCR/models-v1/fra.traineddata"),
+        b"downloaded",
+    )
+    .unwrap();
     fs::create_dir(dir.path().join("Content")).unwrap();
     fs::write(dir.path().join("Content/آزمایش Ä.txt"), "keep").unwrap();
     dir
@@ -72,6 +77,10 @@ fn adoption_keeps_identity_unknown_fields_and_progress() {
         assert_eq!(
             fs::read(dir.join("OCR/models-v1/removed.json")).unwrap(),
             br#"["deu"]"#
+        );
+        assert_eq!(
+            fs::read(dir.join("OCR/models-v1/fra.traineddata")).unwrap(),
+            b"downloaded"
         );
         for (name, data) in before.iter().filter(|(n, _)| n.as_str() != HISTORY) {
             assert_eq!(fs::read(dir.join(name)).unwrap(), *data);
