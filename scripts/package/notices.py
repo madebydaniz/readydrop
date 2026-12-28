@@ -241,7 +241,7 @@ def write(root, exe, helpers, dest, revision, version, build, release):
         for name in ('sources.json', 'video.sh', 'sources.py'):
             z.writestr(name, (HERE / name).read_bytes())
         z.writestr('BUILD.txt', 'Extract to a space-free directory. Run python3 sources.py work\n'
-                   'then bash video.sh work on macOS arm64 or Ubuntu x64. For Windows run\n'
+                   'then bash video.sh work on macOS arm64 or Ubuntu x64/arm64. For Windows run\n'
                    'bash video.sh work windows on Ubuntu with the POSIX MinGW-w64 compiler.\n'
                    'Requires a C/C++ toolchain, pkg-config, make, CMake, tar and NASM on x64.\n'
                    'sources.py applies the CMake compatibility edits to x265.\n')
