@@ -8,6 +8,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+from targets import LINUX, native, check_elf
 from notices import HERE, WIN, output
 
 MAC = sys.platform == 'darwin'
@@ -103,6 +104,12 @@ def windows(work, root, dest, name, version, build, release):
 
 
 def linux(layout, dest, name, version, build, release):
+    target = native()
+    if release['target'] != target:
+        raise ValueError('Package layout does not match the host')
+    arch = LINUX[target][0]
+    if output('dpkg', '--print-architecture') != arch:
+        raise ValueError('dpkg architecture mismatch')
     share = layout / 'usr/share'
     desktop = share / 'applications' / (IDENTITY + '.desktop')
     icon = share / 'icons/hicolor/1024x1024/apps/readydrop.png'
@@ -111,18 +118,24 @@ def linux(layout, dest, name, version, build, release):
     desktop.parent.mkdir(parents=True)
     desktop.write_text('[Desktop Entry]\nType=Application\nName=ReadyDrop\nIcon=readydrop\n'
                        'Exec=/opt/readydrop/readydrop\nTerminal=false\nCategories=Utility;\n')
+    check_elf(layout, target, {'opt/readydrop/readydrop', 'opt/readydrop/ocr-runtime/node'})
+    size = sum((p.stat().st_size + 1023) // 1024 if p.is_file() else 1 for p in layout.rglob('*'))
     control = layout / 'DEBIAN/control'
     control.parent.mkdir()
     control.write_text(f"""Package: readydrop
 Version: {version}-{build}
-Architecture: amd64
+Architecture: {arch}
+Installed-Size: {size}
+Section: utils
+Priority: optional
 X-ReadyDrop-Channel: {release["channel"]}
 X-ReadyDrop-Target: {release["target"]}
 X-ReadyDrop-Minimum: {release["minimum"]}
 Maintainer: madebydaniz <noreply@github.com>
 Depends: libc6 (>= 2.39), libstdc++6, libgcc-s1, libgtk-3-0t64, libdbus-1-3, libfontconfig1, libfreetype6, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxcb-xkb1, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libvulkan1, libsecret-1-0, ca-certificates, xdg-utils
-Recommends: mesa-vulkan-drivers, fonts-dejavu-core
+Recommends: mesa-vulkan-drivers, fonts-dejavu-core, xdg-desktop-portal, xdg-desktop-portal-gtk, packagekit-tools
 Description: ReadyDrop desktop shelf and offline processing tools
+ Collect and transform images, documents, archives and video locally.
 """)
     deb = dest / (name + '.deb')
     run('dpkg-deb', '--root-owner-group', '-Zxz', '-z4', '--build', layout, deb)

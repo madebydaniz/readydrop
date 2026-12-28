@@ -31,6 +31,7 @@ impl Release {
         let r: Self = serde_json::from_str(raw).ok()?;
         let target = match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => "macos-arm64",
+            ("linux", "aarch64") => "linux-arm64",
             ("linux", "x86_64") => "linux-x64",
             ("windows", "x86_64") => "windows-x64",
             _ => return None,
@@ -661,6 +662,7 @@ mod tests {
     fn malformed_build_metadata_disables_updates_without_panicking() {
         let target = match std::env::consts::OS {
             "macos" => "macos-arm64",
+            "linux" if cfg!(target_arch = "aarch64") => "linux-arm64",
             "linux" => "linux-x64",
             "windows" => "windows-x64",
             _ => unreachable!(),

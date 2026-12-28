@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: python3 .github/scripts/test_advisories.py
@@ -37,16 +37,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-24.04]
+        os: [macos-latest, windows-latest, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Check shared UI boundaries
         if: runner.os == 'Linux'
         run: python3 .github/scripts/check_ui.py
+      - run: python -B -m unittest discover -s scripts/package
       - run: cargo fmt --all --check
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -104,10 +105,10 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: xvfb-run -a bash tests/redaction-x11.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && runner.os == 'Linux'
         with:
-          name: markdown-window
+          name: markdown-window-${{ runner.arch }}
           path: |
             ${{ runner.temp }}/markdown*.png
             ${{ runner.temp }}/redaction.png

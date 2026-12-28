@@ -12,7 +12,7 @@ version="$(python3 -c 'import json;print(json.load(open("scripts/package/release
 python3 -B scripts/package/build.py target/helpers "$root/base" --test-build "$version" \
   --test-profile "$root/ReadyDropLab" --site http://127.0.0.1:39581
 python3 -B scripts/package/apt_repo.py "$root/pages" "$fingerprint" target/candidate/delivery/*.deb
-repo="$root/pages/updates/internal/linux-x64/apt"
+repo="$root/pages/updates/internal/$(dpkg-deb -f target/candidate/delivery/*.deb X-ReadyDrop-Target)/apt"
 cp "$root"/base/delivery/*.deb "$root/old.deb"
 docker run --rm -u root --network none -v "$repo:/repo:ro" -v "$root/old.deb:/old.deb:ro" installed bash -ec '
   dpkg --install /old.deb
@@ -22,7 +22,7 @@ docker run --rm -u root --network none -v "$repo:/repo:ro" -v "$root/old.deb:/ol
     apt-get -o Dir::Etc::sourcelist=/tmp/lab.list -o Dir::Etc::sourceparts=- "$@"
   }
   lab_apt update
-  apt-cache -o Dir::Etc::sourcelist=/tmp/lab.list -o Dir::Etc::sourceparts=- policy readydrop:amd64 | grep -F " Packages"
+  apt-cache -o Dir::Etc::sourcelist=/tmp/lab.list -o Dir::Etc::sourceparts=- policy readydrop | grep -F " Packages"
   lab_apt -y --only-upgrade install readydrop
   new=$(dpkg-query -W readydrop | cut -f2)
   dpkg --compare-versions "$new" gt "$old"
