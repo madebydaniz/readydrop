@@ -7,10 +7,13 @@ Use a full, clean checkout of the intended revision. Build tools require Python 
 Use Xcode with the macOS SDK, CMake, make and pkg-config. The deployment floor in the bundle is macOS 14. Test the lowest version separately.
 
 ```sh
+python3 -m pip install --require-hashes -r scripts/package/dmg/requirements.txt
 python3 scripts/package/sources.py /tmp/rd
 bash scripts/package/video.sh /tmp/rd
 python3 -B scripts/package/build.py /tmp/rd target/candidate --qa
 ```
+
+The two pinned Python helpers write Finder metadata during the macOS build only. Both supplied wallpapers have 1× and 2× representations. Finder uses one background per volume. The default is Light. The build reopens the compressed image to verify the view and signed bundle before any image signing.
 
 Open the DMG and drag ReadyDrop.app to Applications, or use a writable per-user Applications folder. Quit before replacing the bundle. Remove only the app to uninstall. The default signature is local ad hoc. On an authorized signing host set RD_DEVELOPER_ID to the Developer ID Application identity and RD_NOTARY_PROFILE to a previously configured notarytool keychain profile. The script signs the nested executables, app and image, submits the DMG, staples it and validates the ticket. Public trust requires separate verification. Never disable Gatekeeper.
 
