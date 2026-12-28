@@ -2,7 +2,7 @@
 
 [ReadyDrop](../../README.md) · [Guides](../README.md)
 
-Reviewed 2026-12-27. The desktop maintainer owns this list. Recheck on
+Reviewed 2026-12-28. The desktop maintainer owns this list. Recheck on
 2027-01-20 UTC or sooner on any advisory or relevant upstream release.
 Run `cargo deny --locked fetch` and `python3 .github/scripts/check_advisories.py`.
 The raw scan remains visible. The PR gate only tolerates the four exact
@@ -30,16 +30,19 @@ zbus ^5.19, and AT-SPI proxies and common types require 5.x.
 Preserve X11, Wayland and accessibility. An additional direct dependency
 cannot migrate these consumers.
 
-## Requires action before promotion to main
+## Linux D-Bus fix
 
 [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
-affects Linux D-Bus availability. The 6.6.0 path through oo7, ashpd 0.14
-and notify-rust now resolves to 6.9.0. **5.19.0 remains affected.**
-Cargo rejected 6.9.0 for the 5.x consumers above. The desktop maintainer
-must recheck [upstream](https://github.com/z-galaxy/zbus/issues/2264) for
-a supported backport or compatible parent upgrades before promotion to main.
-Re-run the scan and test AT-SPI and portal success and cancellation on Linux.
-The [development merge](https://github.com/madebydaniz/readydrop/commit/3ae5bb4a8087d353186b420f00549265c4084667) recorded a one-time risk decision after the [advisories failure](https://github.com/madebydaniz/readydrop/actions/runs/52170839695). The following [develop build](https://github.com/madebydaniz/readydrop/actions/runs/52182338634) skipped that job. Recheck by 2027-01-20 UTC and verify a supported fix before promotion. There is no distribution approval or ongoing advisory exception.
+concerns D-Bus availability. [RustSec](https://github.com/RustSec/advisory-db/pull/3841)
+recognizes both the 5.x backport (`^5.19.1`) and `>=6.9.0`.
+The [lockfile update](https://github.com/madebydaniz/readydrop/pull/14)
+keeps both supported paths without a security exception.
+
+- AccessKit Unix, ashpd 0.13 and AT-SPI use zbus 5.19.1.
+- oo7, ashpd 0.14 and notify-rust use zbus 6.9.0.
+- The lockfile also lists 4.4.0 through optional secret-service dependencies.
+  It is inactive in the checked Linux, Windows and macOS trees. Linux
+  keyring uses dbus-secret-service. Recheck active edges after feature changes.
 
 ## Removed
 

@@ -126,7 +126,7 @@ Die Verarbeitung erfolgt lokal. Zusätzliche Sprachpakete und die Suche nach Upd
 
 Über das Reglersymbol in der erweiterten Ablage kannst du sie anheften und wieder lösen. Angeheftete und letzte Ablagen öffnest du unter macOS über die Menüleiste, unter Windows und Linux über das Menü der kompakten Ablage. Die hier beschriebene native Menüleiste, die Aktivierung durch Schütteln oder eine Sondertaste und die globalen Tastenkürzel gibt es unter macOS.
 
-Zwischenablage und Ziehen funktionieren je nach Desktop unterschiedlich. Wayland kann die Fensterposition einschränken. Automatisierte Builds belegen keine erfolgreiche Installation. Die [Linux-Sicherheitsmeldung zu D-Bus](../development/dependencies.md) ist weiterhin offen.
+Zwischenablage und Ziehen funktionieren je nach Desktop unterschiedlich. Wayland kann die Fensterposition einschränken. Automatisierte Builds belegen keine erfolgreiche Installation. Die [Abhängigkeitsprüfung](../development/dependencies.md) beschreibt die D-Bus-Korrektur für Linux und vier offene Wartungshinweise.
 
 ## Download und Installation
 

@@ -126,7 +126,7 @@ Processing runs locally. Optional OCR packs and update checks need a connection.
 
 Use the sliders on an expanded shelf to pin or unpin it. Restore pinned and recent shelves from the menu bar on macOS or the compact shelf menu on Windows and Linux. The native menu bar, shake and modifier gestures, and global shortcuts described here are specific to macOS.
 
-Clipboard and drag support differ across desktops. Wayland can restrict placement. Automated builds do not verify installed products. The [Linux D-Bus advisory](docs/development/dependencies.md) remains open.
+Clipboard and drag support differ across desktops. Wayland can restrict placement. Automated builds do not verify installed products. The [dependency review](docs/development/dependencies.md) covers the Linux D-Bus fix and four open maintenance notices.
 
 ## Download and installation
 
