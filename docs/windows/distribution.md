@@ -1,6 +1,6 @@
 # Windows distribution assessment
 
-[Windows guide](index.md) · [Publisher procedures](../development/index.md)
+[ReadyDrop](../../README.md) · [Guides](../README.md) · [Windows guide](index.md) · [Publisher procedures](../development/index.md)
 
 ## Microsoft Store
 

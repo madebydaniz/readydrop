@@ -1,8 +1,12 @@
 # Smart Redaction
 
+[ReadyDrop](../../README.md) · [Guides](../README.md)
+
 Use **All Actions → Smart Redaction** to review text-based Word documents (`.docx`), static Excel workbooks (`.xlsx`), PDFs, static JPEG, PNG or WebP images and UTF-8 plain text (`.txt`) or Markdown files (`.md`, `.markdown`). Select specific items first to limit the batch. With no explicit selection the action uses eligible shelf items. After **Deselect all**, choose at least one item to continue.
 
-![Review on macOS with one occurrence highlighted in Markdown and seven suggestions beside the source](images/smart-redaction.png)
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/redaction-markdown.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/redaction-markdown.webp"><img src="../screenshots/en/light/redaction-markdown.webp" width="1180" alt="Markdown source and its matching findings in Smart Redaction"></picture></p>
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/redact.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/redact.webp"><img src="../screenshots/en/light/redact.webp" width="516" alt="On-device scanning with categories and a choice of plain text or regex"></picture></p>
 
 ## Review a copy
 
@@ -14,6 +18,16 @@ Use **All Actions → Smart Redaction** to review text-based Word documents (`.d
 6. Reopen each saved copy and inspect it before sharing. A successful export confirms file creation. Recognition can miss content or select the wrong words, including when there are no matches. Check filenames and linked files too.
 
 A copy uses the original stem followed by ` - Redacted` and a collision-safe suffix if needed. Current Shelf replaces the matching shelf reference. The original stays on disk. After a cancelled scan, review completed pages and files and use **Scan remaining files** to continue. **Rescan this file** applies only to the affected input. Cancellation retains already published copies. Retry skips those copies and uses the original settings snapshot. A changed input requires a new scan and review. For a replaced file with a different identity, add the replacement again.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/manual.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/manual.webp"><img src="../screenshots/en/light/manual.webp" width="1180" alt="A manual rectangle alongside two suggested email addresses on the original PDF"></picture></p>
+
+### Check the mask boundaries
+
+Zoom in before confirming. A match for part of a number can cover a whole recognized word. Inspect both ends of the number. If accepted and rejected regions overlap, make their decisions consistent or clear them and draw the required mask. Check whether a manual mask also hides text you intended to leave visible.
+
+On a page without masks, inspect the entire page before choosing **Leave page unchanged**. That page remains visible in the exported PDF. **Skip image** produces no copy of an unmasked standalone image.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/review.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/review.webp"><img src="../screenshots/en/light/review.webp" width="1180" alt="Redacted preview of the same travel brief with the two suggested email addresses masked"></picture></p>
 
 ## Search the original
 
@@ -49,7 +63,7 @@ Use a simple `.xlsx` workbook containing static cells. Each cell is a separate s
 
 **Document text** shows paragraphs, headings, lists, table cells (including nested tables), headers, footers, footnotes and endnotes. Hidden text is included. Each label identifies the part and paragraph, with table, row and cell numbers where applicable. A header or footer shared by several sections is shown once. Editing it changes all its uses.
 
-![ReadyDrop on macOS highlighting all visible findings in the original document before a row is chosen](images/smart-redaction-docx.png)
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/redaction-docx.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/redaction-docx.webp"><img src="../screenshots/en/light/redaction-docx.webp" width="1180" alt="Text from a Word document with individual matches and their locations"></picture></p>
 
 - **Add matches** searches the entire current document, including its headers and notes. Text can span different runs within a paragraph. A match cannot cross a paragraph, cell, story, tab or line break. For a single occurrence, drag across text in **Original** and choose **Mark selection**.
 - In Plain text mode a new match clears the input, reveals the finding and reopens the file for review. A duplicate clears the input and preserves your previous decision. If no match is found, the phrase stays available to edit.
@@ -72,7 +86,7 @@ Limits per document include 32 MiB for the ZIP, 48 MiB expanded, 12 MiB per part
 
 Choose a PDF directly from the shelf. Use the **File** arrows in the header to change inputs. The **Page** arrows above the preview move within the active PDF. You can start checking the first page while later pages are scanning. If the preview arrives first, wait for the findings pane before editing. A waiting page has no review result yet. Moving between pages keeps the zoom, scroll position, selection and confirmation for each page.
 
-![Smart Redaction on macOS with page and file navigation and one accepted email](images/smart-redaction-pdf.png)
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/redaction-pages.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/redaction-pages.webp"><img src="../screenshots/en/light/redaction-pages.webp" width="1180" alt="Review of the first page of a three-page PDF with file and page navigation"></picture></p>
 
 ReadyDrop uses text with reliable word positions on text pages. Scans, mixed image and text pages and unreliable character maps use local OCR of the visible page. Install the relevant languages before scanning. Check handwriting, vertical text, mixed scripts and text near page boundaries manually. A page with no suggestions can still contain private information.
 

@@ -1,6 +1,6 @@
 # Updates and app data
 
-[Choose your installer](../index.md) · [Convert documents to Markdown](markdown.md) · [Smart Redaction](smart-redaction.md)
+[ReadyDrop](../../README.md) · [Guides](../README.md) · [Platform guides](../README.md#platform-guides) · [Convert documents to Markdown](markdown.md) · [Smart Redaction](smart-redaction.md)
 
 ## First upgrade
 
