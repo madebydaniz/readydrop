@@ -56,6 +56,7 @@ async function recognize(data, w, h, view) {
   if (+width && !compare && !regions && output !== 'layer') return finish('ocr', text);
   let lines = layout(api, text);
   const quality = compare ? {confidence: api.MeanTextConf(), coverage: coverage(lines, data, w)} : undefined;
+  if (editable) lines = wordAlternatives(lines, api, core, data, w, read);
   if (compare && langs !== 'fas' && lines.some(ambiguous)) {
     api.End();
     if (api.Init('/', 'fas', 1) === 0) {
@@ -63,7 +64,7 @@ async function recognize(data, w, h, view) {
       lines = lines.map((line, i) => strongerLine(line, other[i]));
     }
   }
-  const ordered = lines.map(readingOrder).join('\n');
+  const ordered = lines.map(editable ? wordReadingOrder : readingOrder).join('\n');
   if (documentMode) return documentResult('ocr', lines, ordered, view, w, h);
   finish('ocr', ordered, quality, view ? placed(lines, view, w, h) : undefined);
 }

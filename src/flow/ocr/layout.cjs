@@ -74,13 +74,20 @@ function ambiguous({line, words}) {
 
 // Accept only an intact, independently recognized line at the same coordinates.
 function strongerLine(first, other) {
-  if (!other || !ambiguous(first) || first.words.length !== other.words.length) return first;
-  const matches = first.words.every((b, i) => {
+  return ambiguous(first) ? matchedLine(first, other, (b, alt) => uncertainLatin(b)
+    && /^[\p{Script=Arabic}\u200c]+$/u.test(alt.word) && !/\p{N}/u.test(alt.word)
+    && alt.confidence >= 70 && alt.confidence >= b.confidence + 10) : first;
+}
+
+function matchedLine(first, other, improves) {
+  if (!other || first.words.length !== other.words.length) return first;
+  let changed = false;
+  for (const [i, b] of first.words.entries()) {
     const alt = other.words[i];
-    if (b.x !== alt.x || b.y !== alt.y || b.w !== alt.w || b.h !== alt.h) return false;
-    return b.word === alt.word || (uncertainLatin(b)
-      && /^[\p{Script=Arabic}\u200c]+$/u.test(alt.word) && !/\p{N}/u.test(alt.word)
-      && alt.confidence >= 70 && alt.confidence >= b.confidence + 10);
-  });
-  return matches && other.words.some((b, i) => b.word !== first.words[i].word) ? other : first;
+    if (b.x !== alt.x || b.y !== alt.y || b.w !== alt.w || b.h !== alt.h) return first;
+    if (b.word === alt.word) continue;
+    if (!improves(b, alt)) return first;
+    changed = true;
+  }
+  return changed ? other : first;
 }

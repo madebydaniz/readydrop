@@ -208,3 +208,48 @@ fn editable_word_document_corpus() {
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     assert_eq!(r.files.len(), samples.len());
 }
+
+#[test]
+fn editable_word_scan_preserves_accents_and_persian_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut job = setup(
+        dir.path(),
+        &["ocr/rtl-scan.pdf", "ocr/searchable/languages.pdf"],
+    );
+    job.plan.steps[0].options.ocr.languages = [true, true, true].into();
+    let r = job.run(&Progress::default(), &[]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(r.files.len(), 2);
+    let mut paragraphs = Vec::new();
+    for file in r.files {
+        let xml = content(&file.path);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        for p in doc.descendants().filter(|n| n.has_tag_name("p")) {
+            let text = p
+                .descendants()
+                .filter(|n| n.is_text())
+                .filter_map(|n| n.text())
+                .collect::<String>();
+            paragraphs.push((text, p.descendants().any(|n| n.has_tag_name("bidi"))));
+        }
+    }
+    assert!(
+        paragraphs
+            .iter()
+            .any(|(s, rtl)| s.contains("Schöne Grüße aus Wien") && !rtl),
+        "{paragraphs:?}"
+    );
+    assert!(
+        paragraphs
+            .iter()
+            .any(|(s, rtl)| s.contains("این یک متن آزمایشی") && *rtl)
+    );
+    assert!(paragraphs.iter().any(|(s, _)| s.contains("ReadyDrop 2026")));
+    // The scan's number is on the left. Its value is OCR, not a reference correction.
+    assert!(
+        paragraphs.iter().any(|(s, rtl)| {
+            *rtl && s.trim_start().starts_with("سلام دنیا ") && s.ends_with(char::is_numeric)
+        }),
+        "{paragraphs:?}"
+    );
+}

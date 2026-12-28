@@ -14,6 +14,30 @@ const MAX_TEXT: usize = 8 << 20;
 pub(crate) mod models;
 use models::Languages;
 
+fn page_script(output_mode: &str) -> String {
+    // Only include the selected output adapter. Windows limits the entire command line.
+    let adapter = match output_mode {
+        "docx" => include_str!("ocr/word.cjs"),
+        mode if mode.starts_with("redact-") => include_str!("ocr/redact.cjs"),
+        _ => "",
+    };
+    [
+        include_str!("ocr/layout.cjs"),
+        include_str!("ocr/geometry.cjs"),
+        include_str!("ocr/rtl.cjs"),
+        include_str!("ocr/markdown.cjs"),
+        adapter,
+        include_str!("ocr/page.cjs"),
+    ]
+    // Keep statement boundaries. Worker literals must stay on one line.
+    .into_iter()
+    .flat_map(str::lines)
+    .map(str::trim_start)
+    .filter(|line| !line.starts_with("//"))
+    .collect::<Vec<_>>()
+    .join("\n")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(super) struct Settings {
     pub languages: Languages,
@@ -414,12 +438,6 @@ impl Document {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000);
         }
-        // Only include the selected output adapter. Windows limits the entire command line.
-        let adapter = match output_mode {
-            "docx" => include_str!("ocr/word.cjs"),
-            mode if mode.starts_with("redact-") => include_str!("ocr/redact.cjs"),
-            _ => "",
-        };
         let mut child = cmd
             .current_dir(&self.root)
             .env_remove("NODE_OPTIONS")
@@ -432,15 +450,7 @@ impl Document {
                 "--max-old-space-size=160",
                 "--wasm-max-mem-pages=6144",
                 "-e",
-                &[
-                    include_str!("ocr/layout.cjs"),
-                    include_str!("ocr/geometry.cjs"),
-                    include_str!("ocr/rtl.cjs"),
-                    include_str!("ocr/markdown.cjs"),
-                    adapter,
-                    include_str!("ocr/page.cjs"),
-                ]
-                .join("\n"),
+                &page_script(output_mode),
                 "--",
                 &self.langs,
                 if force { "1" } else { "0" },

@@ -78,3 +78,98 @@ function writePage(status, rows) {
   size.writeUInt32LE(header.length);
   for (const part of [size,header,...pixels]) fs.writeFileSync(1,part);
 }
+
+// OCR alternatives are whole lines, never edits to a token in place.
+// Only arbitrate a lone, uncertain lowercase word in Persian context.
+function suspect({words}) {
+  if (words.length < 3) return;
+  const foreign = words.filter(b => !arabic.test(b.word));
+  if (foreign.length === 1 && foreign[0].confidence < 70 && /^[a-z]+$/.test(foreign[0].word)) {
+    return foreign[0];
+  }
+}
+
+// A Persian-only pass can mistake real Latin identifiers for Persian.
+// Require an independent, stronger reading with *all* selected languages.
+function enlargedReading(api, core, data, stride, box) {
+  const {x, y, w, h} = box;
+  const width = 2*w+40, height = 2*h+40;
+  if (x < 0 || y < 0 || w < 1 || h < 1 || x+w > stride || (y+h)*stride > data.length
+      || width*height > 512*1024) return;
+  const ptr = core._malloc(width*height);
+  if (!ptr) return;
+  try {
+    const crop = core.HEAPU8.subarray(ptr, ptr+width*height);
+    crop.fill(255);
+    for (let j=0; j<2*h; j++) {
+      const row = (y+(j>>1))*stride+x;
+      for (let i=0; i<2*w; i++) crop[(j+20)*width+i+20] = data[row+(i>>1)];
+    }
+    api.SetPageSegMode(7);
+    api.SetImage(ptr,width,height,1,width);
+    api.SetSourceResolution(600);
+    if (api.Recognize(null) !== 0) return;
+    const lines = layout(api, api.GetUTF8Text().trim());
+    if (lines.length !== 1 || lines[0].words.length !== 1) return;
+    const [line] = lines;
+    const b = line.words[0];
+    if (b.confidence > box.confidence && /^[\p{Script=Arabic}\u200c]+$/u.test(b.word)
+        && arabic.test(b.word) && !/\p{N}/u.test(b.word)) return b.word;
+  } finally {
+    core._free(ptr);
+  }
+}
+
+function wordAlternatives(lines, api, core, data, stride, read) {
+  const codes = langs.split('+');
+  if (codes.length < 2) return lines;
+  const evidence = new Map();
+  const segmentation = api.GetPageSegMode();
+  if (codes.includes('fas')) {
+    let budget = 8;
+    for (const line of lines) {
+      const b = suspect(line);
+      if (!b) continue;
+      if (budget === 0) break;
+      budget--;
+      const reading = enlargedReading(api, core, data, stride, b);
+      if (reading) evidence.set(b, reading);
+    }
+  }
+  const german = ({line, words}) => /[äöüß]/iu.test(line) && words.some(b => /^[a-z]+$/i.test(b.word));
+  const retry = evidence.size ? 'fas' : codes.includes('deu') && lines.some(german) ? 'deu' : null;
+  if (!retry) return lines;
+  api.End();
+  if (api.Init('/', retry, 1) !== 0) return lines;
+  api.SetPageSegMode(segmentation);
+  const other = layout(api, read());
+  return lines.map((line, i) => {
+    if (retry === 'fas') return matchedLine(line, other[i], (b, alt) => evidence.get(b) === alt.word);
+    return german(line) ? matchedLine(line, other[i], accentedWord) : line;
+  });
+}
+
+function accentedWord(b, alt) {
+  return /^[a-z]+$/i.test(b.word) && /^[a-zäöü]+$/i.test(alt.word)
+    && alt.word.normalize('NFD').replace(/\u0308/g, '') === b.word
+    && alt.confidence >= 90 && alt.confidence >= b.confidence + 2;
+}
+
+// A leading numeric token can be the leftmost box in an RTL scan.
+// Only move it past an unbroken, right-to-left sequence on the same line.
+function wordReadingOrder(row) {
+  const {line, words} = row;
+  const number = words[0];
+  if (words.length < 2 || !/^\p{Nd}+$/u.test(number.word)) return readingOrder(row);
+  const rest = words.slice(1);
+  if (!rest.every((b, i) => arabic.test(b.word) && /^[\p{Script=Arabic}\u200c]+$/u.test(b.word)
+        && !/\p{N}/u.test(b.word) && b.x >= number.x+number.w
+        && (!i || b.x+b.w <= rest[i-1].x)
+        && Math.abs(b.y+b.h/2-number.y-number.h/2) < Math.max(b.h,number.h)/2)) {
+    return readingOrder(row);
+  }
+  words.push(words.shift());
+  // The OCR direction marks refer to the old order. Keep the original gaps.
+  let index = 0;
+  return line.replace(/\S+/gu, () => words[index++].word);
+}
