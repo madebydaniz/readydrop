@@ -1,10 +1,10 @@
 # Convert documents to Markdown
 
-[Updates and app data](index.md) · [Choose your installer](../index.md)
+[ReadyDrop](../../README.md) · [Guides](../README.md) · [Updates and app data](index.md) · [Platform guides](../README.md#platform-guides)
 
-Drop a PDF, DOCX or XLSX onto a shelf. Choose **All Actions → Documents → Convert to Markdown**. Select specific items first to limit the conversion. ReadyDrop writes one UTF-8 `.md` file per document and keeps the originals on disk. A name conflict keeps both files.
+Drop a PDF, DOCX or XLSX onto a shelf. Open **All Actions** and choose **Convert to Markdown** under the **Documents** heading. Select specific items first to limit the conversion. ReadyDrop writes one UTF-8 `.md` file per document and keeps the originals on disk. A name conflict keeps both files.
 
-![Convert to Markdown with PDF OCR, Excel sheets and the result destination](images/markdown.png)
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/markdown-mixed.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/markdown-mixed.webp"><img src="../screenshots/en/light/markdown-mixed.webp" width="516" alt="Convert four documents to Markdown with automatic PDF recognition and visible Excel sheets"></picture></p>
 
 1. Review the selection. Only PDF inputs show **PDF OCR** and only Excel workbooks show **Excel sheets**.
 2. Open **More options** to choose recognition languages or individual sheets by name. Keep at least one sheet selected in each workbook.
@@ -12,6 +12,8 @@ Drop a PDF, DOCX or XLSX onto a shelf. Choose **All Actions → Documents → Co
 4. Check each result for warnings. Use **Preview** to read the Markdown source or **Copy Markdown** to paste the text into an editor. The preview does not load external content. You can also drag the selected files from the destination shelf.
 
 If one document fails, the other results remain available. **Retry** keeps the settings used for that run and skips successful outputs. In **Workflows**, you can choose a previous step’s PDF as input, for example after **Images to PDF**.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/markdown.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/markdown.webp"><img src="../screenshots/en/light/markdown.webp" width="516" alt="PDF-only conversion with automatic OCR and output on the same shelf"></picture></p>
 
 ## Defaults
 

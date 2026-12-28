@@ -1,6 +1,8 @@
 # Ubuntu Linux
 
-[All platforms](../index.md) · [Update settings and backup](../shared/index.md)
+[ReadyDrop](../../README.md) · [Guides](../README.md) · [All platforms](../README.md#platform-guides) · [Update settings and backup](../shared/index.md)
+
+These instructions cover internal builds. No public installer or live update channel is available.
 
 ## First install
 

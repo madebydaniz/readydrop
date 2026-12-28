@@ -1,8 +1,10 @@
 # Update publisher guide
 
-[Platform guides](../index.md) · [Windows assessment](../windows/distribution.md)
+[ReadyDrop](../../README.md) · [Guides](../README.md) · [Platform guides](../README.md#platform-guides) · [Windows assessment](../windows/distribution.md)
 
 All commands below stage local files. Publishing, Store enrollment and signing service enrollment are separate decisions. Never run a signing command against a checkout or SDK supplied by an untrusted pull request.
+
+The examples assume an authorized internal signing environment. Set `RD_STAGE` to a new, private staging path outside the checkout. Use separate paths per platform. For Windows, set `RD_KEY_FILE` to the protected key file path. Do not put key contents in the command line.
 
 ## Version and trust
 
@@ -19,7 +21,7 @@ Run the native installer build from a clean reviewed checkout as described in `s
 Use the [Sparkle tools](https://sparkle-project.org/documentation/) from the pinned SDK. On a trusted signing host use `generate_keys --account ACCOUNT` once, then `generate_keys --account ACCOUNT -p` to obtain the public pin. For backup, use `generate_keys --account ACCOUNT -x PATH` on an encrypted volume with restrictive permissions. Test restoration with `-f` in an isolated keychain. Keep the private file outside the checkout.
 
 ```sh
-python3 -B scripts/package/feed.py target/candidate /private/tmp/rd-stage notes.txt --account ReadyDrop-internal-qa
+python3 -B scripts/package/feed.py target/candidate "${RD_STAGE:?}" notes.txt --account ReadyDrop-internal-qa
 ```
 
 The tool checks the pin and embedded manifest, verifies the bundle, archives it with ditto, signs and verifies the ZIP with `sign_update` and signs the appcast. [Sparkle settings](https://sparkle-project.org/documentation/customization/) enable verification before extraction. A lab build checks the same payload signature. For future public distribution, sign nested helpers and the app using `RD_DEVELOPER_ID`. Use an authorized notarytool profile via `RD_NOTARY_PROFILE`, verify the ticket, and separately notarize and validate the app used in the ZIP before signing the final archive. Test a genuine downloaded DMG and update with Gatekeeper enabled on a clean machine.
@@ -29,7 +31,7 @@ The tool checks the pin and embedded manifest, verifies the bundle, archives it 
 Use [WinSparkle](https://github.com/vslavik/winsparkle/tree/v0.9.4) from the pinned ZIP. For a dedicated Windows signing domain, run `winsparkle-tool generate-key -f PATH` once on a protected volume. Use `winsparkle-tool public-key -f PATH` to verify the configured pin. For the shared internal account, use the matching protected key instead. Verify Setup and any optional Authenticode signature before running the publisher.
 
 ```powershell
-python -B scripts/package/feed.py target/candidate D:\stage notes.txt --key-file X:\private\rd.key
+python -B scripts/package/feed.py target/candidate "$env:RD_STAGE" notes.txt --key-file "$env:RD_KEY_FILE"
 ```
 
 This signs and verifies the final EXE with the official tool. The [appcast](https://github.com/vslavik/winsparkle/wiki/Appcast-Feeds) targets Windows x64. Direct updates require a user decision. Never distribute a lab installer, which is built specifically for automated local tests. For future Authenticode configuration see `RD_SIGN_THUMBPRINT` and `RD_TIMESTAMP_URL` in the packaging guide.
@@ -39,7 +41,7 @@ This signs and verifies the final EXE with the official tool. The [appcast](http
 Use an isolated persistent GnuPG home on the signing host. Generate a dedicated passphrase-protected signing key for each channel once. Back up the secret key and revocation material offline. Record and independently distribute the full fingerprint. Verify a restored key by signing and checking a fixture index. Never enroll a global trusted key or send a sudo password to ReadyDrop.
 
 ```sh
-python3 -B scripts/package/apt_repo.py /tmp/rd-stage/pages "$RD_FINGERPRINT" target/candidate/delivery/*.deb
+python3 -B scripts/package/apt_repo.py "${RD_STAGE:?}/pages" "$RD_FINGERPRINT" target/candidate/delivery/*.deb
 ```
 
 Run on a trusted Linux host with dpkg, apt-utils, GnuPG and gpgv. Select a fresh root and the correct channel and signing fingerprint. Keep at most two versions with a combined payload under 400 MB. The flat repository includes `Packages`, `InRelease`, `Release.gpg` and a public key. Inspect the DEB control fields, check `gpgv` and test a real upgrade. Refresh the signed index before its 30-day expiry. Replace the staged tree atomically. Keep a last-known-good copy for rollback. See [client enrollment](../linux/index.md).
