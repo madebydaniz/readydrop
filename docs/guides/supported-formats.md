@@ -11,6 +11,7 @@ Eligibility depends on the action, the actual content, the local runtime and the
 | Image metadata | Supported EXIF, XMP, IPTC and container fields in the three still formats | Selected groups removed in their container | Fields vary by format. No general tag editor. |
 | [PDF creation and assembly](../features/pdf.md) | Still images, PDFs, or an ordered mix | One PDF per assembly | Not an Office conversion. |
 | PDF optimization or search | Writable PDF per input | PDF with recompressed streams or an invisible text layer | Restrictions include encryption and forms. A signed original must be retained. |
+| [PDF to Word](../features/pdf.md#edit-a-pdf-in-word) | Readable PDF, including scans | One editable DOCX per PDF | Local OCR for scans. Check reconstructed layout, digits and reading order. |
 | [Extract Text](../features/ocr.md) | PDF and still images | UTF-8 TXT | Native text or local OCR with installed models. |
 | [Convert to Markdown](../shared/markdown.md) | PDF, DOCX, XLSX | UTF-8 MD | Choose Excel sheets. Saved formula results may be stale. ReadyDrop does not recalculate formulas or reproduce the original layout. |
 | [Smart Redaction](../shared/smart-redaction.md) | JPEG, PNG, WebP | Fresh PNG | Review pixel masks. |
@@ -21,4 +22,4 @@ Eligibility depends on the action, the actual content, the local runtime and the
 | Video tags and audio | Supported MP4/MOV for tags, compatible tracks for mute | Copy with checked tags removed or audio removed | Other tags can survive. Speed changes have extra-track restrictions. GIF has no audio. |
 | [Create Archive](../features/archives.md) | Selected files and folders | ZIP or 7z, optional AES-256 | Only 7z offers encrypted names here. Use a compatible extractor. |
 
-Legacy DOC and XLS, PDF-to-DOCX, general archive extraction and arbitrary video stream editing are outside these documented actions. On macOS, Windows and Linux check local codec availability, credential services and [platform constraints](../README.md#platform-guides) before relying on automation.
+Legacy DOC and XLS, general archive extraction and arbitrary video stream editing are outside these documented actions. On macOS, Windows and Linux check local codec availability, credential services and [platform constraints](../README.md#platform-guides) before relying on automation.

@@ -1,7 +1,8 @@
 // A fresh, offline process for one page. Input and output are private file descriptors.
 const fs = require('node:fs');
 const [langs, force, page, total, width, height, output, models] = process.argv.slice(1);
-const documentMode = output.startsWith('markdown');
+const editable = output === 'docx';
+const documentMode = editable || output.startsWith('markdown');
 const cap = 12_000_000;
 
 class PageError extends Error {
@@ -55,6 +56,7 @@ async function recognize(data, w, h, view) {
   if (+width && !compare && !regions && output !== 'layer') return finish('ocr', text);
   let lines = layout(api, text);
   const quality = compare ? {confidence: api.MeanTextConf(), coverage: coverage(lines, data, w)} : undefined;
+  if (editable) lines = wordAlternatives(lines, api, core, data, w, read);
   if (compare && langs !== 'fas' && lines.some(ambiguous)) {
     api.End();
     if (api.Init('/', 'fas', 1) === 0) {
@@ -62,7 +64,7 @@ async function recognize(data, w, h, view) {
       lines = lines.map((line, i) => strongerLine(line, other[i]));
     }
   }
-  const ordered = lines.map(readingOrder).join('\n');
+  const ordered = lines.map(editable ? wordReadingOrder : readingOrder).join('\n');
   if (documentMode) return documentResult('ocr', lines, ordered, view, w, h);
   finish('ocr', ordered, quality, view ? placed(lines, view, w, h) : undefined);
 }
@@ -102,6 +104,10 @@ async function run() {
     if (!(w > 0 && h > 0 && scale > 0 && w * scale >= 1 && h * scale >= 1))
       throw new PageError(21);
     if (documentMode) {
+      if (editable) {
+        if (arabic.test(text)) text = logicalText(p, native, text);
+        await pictures(p, w, h, scale);
+      }
       const ocr = prepareDocument(p, native, text, Math.floor(w * scale), Math.floor(h * scale));
       if (!ocr) return documentResult('native');
     }

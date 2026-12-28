@@ -836,7 +836,7 @@ mod tests {
         w.update(|_, cx| {
             install(cx, temp.path().join("flows.json"));
             let inherited = effective_defaults(&Defaults::default(), cx);
-            for t in [Extract, Searchable, Markdown] {
+            for t in [Extract, Searchable, Word, Markdown] {
                 assert_eq!(inherited.get(t).ocr.languages, both);
             }
         });

@@ -76,3 +76,5 @@ tour-explore-compare-hint = در نتایج ویدیو، «قبل و بعد» ر
 tour-explore-retry = فقط موارد ناموفق را تکرار کن
 tour-explore-retry-hint = مشکل فایل‌های ناموفق را برطرف کن و دوباره تلاش کن.
     خروجی‌های موفق دوباره ساخته نمی‌شوند.
+tour-explore-word = تبدیل PDF به متن قابل ویرایش
+tour-explore-word-hint = تبدیل PDF به Word را انتخاب کن و متن و چیدمان را بررسی کن.

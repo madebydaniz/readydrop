@@ -334,6 +334,14 @@ pub const OPTIMIZE: Scene = Scene::Layers(&[
     pic(|_| art!("explore/size"), 472., 157., 58., 58.).pop(1090),
 ]);
 
+pub const WORD: Scene = Scene::Layers(&[
+    pic(|_| art!("explore/pdf"), 179., 130., 129., 156.).move_by([-36., 0.], 1., 150, 750, false),
+    pic(|_| art!("explore/arrow"), 300., 132., 62., 62.).pop(440),
+    pic(|_| art!("explore/docx-ccw12"), 424., 132., 161., 182.).pop(860),
+    tag("PDF", 179., 228., 96.),
+    tag("DOCX", 424., 228., 96.),
+]);
+
 pub const SEARCHABLE: Scene = Scene::Layers(&[
     pic(|_| art!("explore/pdf-ccw9"), 196., 138., 185., 212.54),
     pic(|_| art!("explore/scan"), 308., 141., 210., 242.98),

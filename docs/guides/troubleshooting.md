@@ -13,6 +13,7 @@ Start with a small copy in a writable local folder. Note the build under **About
 | OCR misses a page | Model installation, scan quality, crop and text layer | Check [languages](../features/ocr.md). For Markdown test Always run OCR on a copy. Inspect digits manually. |
 | Redaction cannot proceed | Overlapping masks, incomplete scans or pending confirmations | Resolve the conflict, check the unchanged pages and re-confirm edited files. Never distribute an unverified partial result. |
 | Video processing is unavailable | Both helper binaries, codecs and color information | Check [runtime setup](../development/build.md) and try a compatible short clip. |
+| A [Word copy](../features/pdf.md#edit-a-pdf-in-word) looks different | Reflow, recognition languages or conflicting text layers | Compare the PDF and DOCX side by side. Check page order and numbers, then retry with the right languages or obtain a readable original. |
 | An archive will not open | Extractor compatibility, password and encryption mode | Test with a compatible reader in a new folder. Do not overwrite the inputs. |
 | An output failed | Free space, permissions, name conflicts and stale inputs | Inspect completed files, fix the cause and retry within the run. |
 | Settings will not load | Profile schema, concurrent sessions and backups | Quit, preserve the profile and follow [recovery](../development/profile.md). |

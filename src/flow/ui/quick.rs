@@ -109,7 +109,7 @@ pub(super) const PNG: [(bool, &str); 2] = [(false, "flow-fast"), (true, "flow-be
 
 impl Panel {
     fn issue(&self) -> Option<&'static str> {
-        if matches!(self.step().tool, Searchable | Markdown | Optimize)
+        if matches!(self.step().tool, Searchable | Word | Markdown | Optimize)
             && self.step().inputs.is_empty()
             && let Some((_, reason)) = self.scan_errors().next()
         {
@@ -197,11 +197,15 @@ impl Panel {
             Images | Combine => rows(2) + more,
             Merge => rows(1),
             Optimize => 32.,
-            Extract | Searchable => {
+            Extract | Word | Searchable => {
                 4. + 25.
                     + crate::ui::components::selection::HEIGHT
                     + (Self::language_rows(options.ocr.languages, cx).count() as f32) * 33.
-                    + if tool == Extract { more } else { 0. }
+                    + match tool {
+                        Extract => more,
+                        Word => 16.,
+                        _ => 0.,
+                    }
             }
         };
         form::INLINE_CHROME + settings + 10. + delivery
@@ -233,7 +237,7 @@ impl Panel {
         if matches!(step.tool, Combine | Extract | Markdown) {
             return format!("{} {n}", tr("flow-inputs"));
         }
-        if matches!(step.tool, Merge | Optimize | Searchable) {
+        if matches!(step.tool, Merge | Optimize | Word | Searchable) {
             return format!("{n} PDF");
         }
         if n == 1 {
@@ -349,7 +353,9 @@ impl Panel {
                     .on_click(cx.listener(move |v, _, _, cx| v.toggle_language(i, cx))),
             );
         }
-        list
+        list.when(self.step().tool == Word, |r| {
+            r.child(form::hint(tr("word-limitations")))
+        })
     }
     pub(super) fn force(&self, cx: &Context<Self>) -> Div {
         section().child(form::toggle_row(
@@ -431,7 +437,7 @@ impl Panel {
                 r.child(self.codecs(cx, section()))
             }),
             Markdown => self.document_fields(cx),
-            Extract | Searchable => group.child(self.languages(cx)),
+            Extract | Word | Searchable => group.child(self.languages(cx)),
             Strip => group.child(self.checklist(cx)),
             Optimize => group.child(form::hint(tr("flow-lossless"))),
             _ => unreachable!(),

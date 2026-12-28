@@ -182,6 +182,7 @@ impl ShelfAction {
                 Tool::Combine => "M7 6V3h14v14h-2M2 9h15v12H2zM2 19l5-5 4 4 2-2 4 4M13 12h.1",
                 Tool::Extract => "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6M7 8h10M7 12h10M7 16h6",
                 Tool::Markdown => "M2 5h20v14H2zM5 15V9l3 3 3-3v6m6-6v6m-3-3 3 3 3-3",
+                Tool::Word => "M5 2h10l4 4v16H5zM14 2v5h5M8 11l2 7 2-5 2 5 2-7",
                 Tool::Searchable => {
                     "M13 21H4V3h10l5 5v4M14 3v5h5M7 11h5M7 15h3M20 17a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 20l3 3"
                 }

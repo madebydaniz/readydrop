@@ -28,6 +28,7 @@ pub(in crate::flow) fn write_staged(
 ) -> Result<(NamedTempFile, Stamp)> {
     write_checked(tmp, data, permissions, error, |bytes| {
         Ok(match kind {
+            Kind::Docx => word::validate(bytes)?,
             Kind::Text | Kind::Markdown => {
                 std::str::from_utf8(bytes).is_ok_and(|s| !s.trim().is_empty() && !s.contains('\0'))
             }
@@ -174,7 +175,7 @@ impl Run<'_> {
             tmp.persist(path).map_err(|_| error)?;
             path.clone()
         } else {
-            let requested = if step.tool.combined() || step.tool == Markdown {
+            let requested = if step.tool.combined() || matches!(step.tool, Word | Markdown) {
                 dir.join(&out.name)
             } else {
                 let mut name = path.file_stem().ok_or(INVALID)?.to_owned();

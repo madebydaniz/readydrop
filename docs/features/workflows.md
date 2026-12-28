@@ -17,6 +17,10 @@ Each step can use its own subset of compatible shelf items and earlier outputs. 
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/editor.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/editor.webp"><img src="../screenshots/en/light/editor.webp" width="516" alt="Workflow editor with resize settings, source dimensions and the destination folder"></picture></p>
 
+## Reuse the editable copy
+
+Add [PDF to Word](pdf.md#edit-a-pdf-in-word) and select the source PDFs and their recognition languages. Add **Convert to Markdown** and choose the Word step's output under **Choose inputs**. Keep intermediate results if you need both DOCX and Markdown. Check the Word text before relying on either copy. A recognition error can carry through both steps.
+
 ## Save and run again
 
 Use **Save flow** to name a recipe. Reopen it to edit steps. On another shelf review the new bindings. Compatible files may be selected again, so reselect custom subsets. The app can reuse step settings as app or shelf defaults. A run choice wins over an individual shelf default, then the app default. Check input names and destinations each time.

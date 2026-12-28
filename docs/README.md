@@ -12,6 +12,7 @@ Start with [your first shelf](guides/getting-started.md). To learn without worki
 | Prepare a handoff | [Move, rename and resolve conflicts](features/file-management.md) · [Create an archive](features/archives.md) |
 | Publish photographs | [Resize, convert, compress and remove metadata](features/images.md) |
 | Organize receipts | [Create, merge, optimize and search PDFs](features/pdf.md) · [Extract text and manage OCR languages](features/ocr.md) |
+| Edit a PDF in Word | [Make an editable DOCX](features/pdf.md#edit-a-pdf-in-word) |
 | Edit a document as text | [Convert PDF, DOCX and XLSX to Markdown](shared/markdown.md) |
 | Remove sensitive information | [Smart Redaction and its export limits](shared/smart-redaction.md) · [Privacy](guides/privacy.md) |
 | Meet an upload limit | [Video tools and comparison](features/video.md) |

@@ -511,3 +511,7 @@ red-word-xml = Custom XML is not supported.
 red-word-locked = Encrypted or binary Word files cannot be processed.
 red-word-macro = Macro-enabled Word documents are not supported.
 red-word-signed = Signed Word documents cannot be redacted.
+flow-word = PDF to Word
+word-limitations = Check layout and OCR in the editable copy.
+word-empty = A page could not be read. Check the scan and OCR languages.
+word-conflict = PDF text conflicts with OCR. Review the source before converting.

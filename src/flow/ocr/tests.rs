@@ -372,7 +372,7 @@ fn ocr_blank_and_no_text_are_distinct() {
 
 #[test]
 fn ocr_cancel_active_process_and_leave_no_output() {
-    for tool in [Extract, Searchable] {
+    for tool in [Extract, Searchable, Word] {
         cancel_active(tool);
     }
 }
@@ -523,5 +523,68 @@ for (const mismatch of ['Panel pad ding', 'Panel padded', 'padding Panel']) {
 }
 "#)])
         .status().unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn page_workers_fit_a_windows_command_line() {
+    // Budget three MAX_PATHs (node, read permission and models), flags,
+    // language codes and page arguments in addition to the quoted script.
+    for mode in ["docx", "redact-page", "markdown", "layer"] {
+        let source = page_script(mode);
+        let units = source.encode_utf16().count() + source.matches('"').count();
+        assert!(units + 3 * 260 + 512 < 32_767, "{mode}: {units}");
+    }
+}
+
+#[test]
+fn editable_ocr_requires_matching_geometry_and_protects_identifiers() {
+    if std::env::var_os("RD_OCR_TEST").is_none() {
+        return;
+    }
+    let status = std::process::Command::new(runtime().unwrap().join(binary()))
+        .args([
+            "-e",
+            concat!(
+                include_str!("layout.cjs"),
+                "\n",
+                include_str!("word.cjs"),
+                "\n",
+                r#"
+const assert = require('node:assert/strict');
+const box = (word, x, confidence=96) => ({word, x, y:5, w:9, h:12, confidence});
+const row = (...words) => ({words,line:words.map(b=>b.word).join(' ')});
+const a = row(box('Buro',1,88),box('für',13),box('123',30));
+const b = row(box('Büro',1),box('für',13),box('123',30));
+assert.equal(matchedLine(a,b,accentedWord), b);
+for (const diff of [{x:2},{confidence:88},{word:'Bären'}]) {
+  const alt=structuredClone(b);
+  Object.assign(alt.words[0],diff);
+  assert.equal(matchedLine(a,alt,accentedWord), a);
+}
+b.words[2].word='133';
+assert.equal(matchedLine(a,b,accentedWord), a);
+for (const v of ['ABC','xy-۴','xy2','۱۲۳','abc.com']) {
+  assert.equal(suspect(row(box(v,1,25),box('سند',15),box('کاری',28))),undefined);
+}
+assert.equal(suspect(row(box('app',1),box('سند',15),box('کاری',28))),undefined);
+const lead = row(box('۴۵۶',32),box('شماره',18),box('نامه',1));
+const misplaced = row(box('۹۹',1),box('بند',34),box('قرارداد',18));
+assert.equal(wordReadingOrder(lead),'۴۵۶ شماره نامه');
+misplaced.line = '۹۹ \u200fبند قرارداد\u200e';
+assert.equal(wordReadingOrder(misplaced),'بند قرارداد ۹۹');
+assert.equal(misplaced.words.at(-1).word, '۹۹');
+for (const skip of [
+  row(box('۲',1),box('جدول',32),box('۷',16)),
+  row(box('۲',1),box('جدول',32),box('سال',7)),
+  row(box('۷',1),box('صورت',32),box('Inv',16)),
+  row(box('۲',1),box('صورت',32),{...box('بند',16),y:45}),
+]) assert.equal(wordReadingOrder(skip),skip.line);
+
+"#
+            ),
+        ])
+        .status()
+        .unwrap();
     assert!(status.success());
 }

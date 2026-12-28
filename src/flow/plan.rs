@@ -249,6 +249,7 @@ impl Step {
             Optimize => "Optimized",
             Extract => "Extracted Text",
             Searchable => "Searchable",
+            Word => "Word",
             Markdown => "Markdown",
         };
         Self {
@@ -318,7 +319,7 @@ impl Step {
     }
     fn output(&self, source: Option<&Item>, kind: Kind) -> Item {
         let key = Input::output(self.id, self.tool as u8, source.map(|i| i.key));
-        let stem = if let Some(i) = source.filter(|_| self.tool == Markdown) {
+        let stem = if let Some(i) = source.filter(|_| matches!(self.tool, Word | Markdown)) {
             Path::new(&i.name)
                 .file_stem()
                 .unwrap_or_default()
@@ -384,6 +385,7 @@ impl Step {
                         Kind::Image(f, w, h)
                     }
                     (Markdown, _) => Kind::Markdown,
+                    (Word, _) => Kind::Docx,
                     (Convert, Kind::Image(_, w, h)) => Kind::Image(o.format, w, h),
                     _ => i.kind,
                 };

@@ -480,7 +480,7 @@ fn shelf_tools_are_unique_and_only_in_all_actions() {
             })
             .collect();
         let tools = [
-            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Searchable,
+            Resize, Convert, Compress, Strip, Images, Merge, Combine, Optimize, Searchable, Word,
             Markdown, Extract,
         ];
         let expected: Vec<_> = tools
@@ -564,7 +564,7 @@ fn all_actions_dispatch_uses_eligible_inputs_and_keeps_workflows(cx: &mut gpui::
             if let Some(tool) = tool {
                 assert_eq!(panel.step().tool, tool);
                 let count = match tool {
-                    Merge | Optimize | Searchable | Markdown => 1,
+                    Merge | Optimize | Searchable | Word | Markdown => 1,
                     Combine | Extract => 3,
                     _ => 2,
                 };
@@ -706,7 +706,7 @@ fn quick_tools_share_loading_shell_and_condition_delivery(cx: &mut gpui::TestApp
                 p.step().inputs.len(),
                 match tool {
                     Combine | Extract => 3,
-                    Merge | Optimize | Searchable | Markdown => 2,
+                    Merge | Optimize | Searchable | Word | Markdown => 2,
                     _ => 1,
                 }
             );
@@ -1007,6 +1007,15 @@ fn ocr_shelf_languages_survive_other_shelves_and_explicit_recipes(cx: &mut gpui:
 
 #[gpui::test]
 fn searchable_quick_delivery_and_ocr_defaults(cx: &mut gpui::TestAppContext) {
+    pdf_quick_delivery(cx, Searchable);
+}
+
+#[gpui::test]
+fn editable_word_quick_delivery_and_ocr_defaults(cx: &mut gpui::TestAppContext) {
+    pdf_quick_delivery(cx, Word);
+}
+
+fn pdf_quick_delivery(cx: &mut gpui::TestAppContext, tool: Tool) {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("chosen");
     fs::create_dir(&folder).unwrap();
@@ -1025,7 +1034,7 @@ fn searchable_quick_delivery_and_ocr_defaults(cx: &mut gpui::TestAppContext) {
                 options.ocr.languages = [true, true, false].into();
                 v.media.set(Extract, Some(options));
                 v.shelf.add(&[input.clone(), other.clone()]);
-                v.perform(ShelfAction::Flow(Some(Searchable)), w, cx);
+                v.perform(ShelfAction::Flow(Some(tool)), w, cx);
             })
         });
         w.run_until_parked();
@@ -1093,10 +1102,24 @@ fn language_manager_quick_loading_matches_measured_content(cx: &mut gpui::TestAp
     let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ocr/native.pdf");
     assert_quick_scan_height(
         cx,
-        &[pdf],
+        std::slice::from_ref(&pdf),
         Searchable,
         None,
         form::INLINE_CHROME + 4. + 25. + crate::ui::components::selection::HEIGHT + 99. + 10. + 44.,
+    );
+    assert_quick_scan_height(
+        cx,
+        &[pdf],
+        Word,
+        None,
+        form::INLINE_CHROME
+            + 4.
+            + 25.
+            + crate::ui::components::selection::HEIGHT
+            + 99.
+            + 16.
+            + 10.
+            + 44.,
     );
 }
 

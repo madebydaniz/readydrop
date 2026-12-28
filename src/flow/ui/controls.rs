@@ -160,6 +160,7 @@ impl Model {
                 o.quality,
                 tr(if o.best { "flow-best" } else { "flow-fast" })
             ),
+            Word => "DOCX".into(),
             Merge | Optimize | Searchable => tr("flow-pdf"),
             Extract => tr("flow-extract"),
             Markdown if !s.sheets.is_empty() => tr("md-custom"),
@@ -527,7 +528,7 @@ impl Panel {
                 )
             }
             Markdown => body = body.child(self.document_fields(cx)),
-            Extract | Searchable => body = body.child(self.languages(cx)),
+            Extract | Word | Searchable => body = body.child(self.languages(cx)),
             Optimize => body = body.child(form::hint(tr("flow-lossless"))),
             Merge => body = body.child(form::hint(tr("flow-merge-note"))),
             Compress => (),

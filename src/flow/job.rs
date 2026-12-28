@@ -220,7 +220,7 @@ impl Job {
                 } else {
                     &step.inputs[i..=i]
                 };
-                if matches!(step.tool, Searchable | Markdown) {
+                if matches!(step.tool, Searchable | Word | Markdown) {
                     p.file.store(i + 1, Relaxed);
                     p.pages.store(0, Relaxed);
                 }
@@ -232,10 +232,10 @@ impl Job {
                     run.report.cancelled = true;
                     break 'steps;
                 }
-                // Searchable also verifies the exact parent bytes and OCR settings on retry.
+                // PDF conversions also verify the exact parent bytes and OCR settings on retry.
                 let cached = previous.iter().find(|f| {
                     f.key == item.key
-                        && (matches!(step.tool, Searchable | Markdown)
+                        && (matches!(step.tool, Searchable | Word | Markdown)
                             || inputs.iter().all(|k| matches!(k, Input::Shelf(_))))
                 });
                 if step.tool != Extract
@@ -462,7 +462,7 @@ impl Run<'_> {
             before += bytes.len() as u64;
             if let Some(b) = &mut book {
                 b.push(&bytes, file.kind, step.options)?
-            } else if step.tool == Searchable {
+            } else if matches!(step.tool, Searchable | Word) {
                 if let Some(old) = cached.filter(|old| {
                     old.indexed_from == Some((file.stamp.hash, step.options.ocr))
                         && old.stamp.checked(&old.path).is_ok()
@@ -480,23 +480,27 @@ impl Run<'_> {
                     return Ok(());
                 }
                 let pages = file.kind.pages();
-                let mut overlay = pdf::searchable::Overlay::new(&bytes, pages)?;
                 let (mut doc, section) = file.ocr(self.models, &bytes, step, *key)?;
                 self.progress.page.store(0, Relaxed);
                 self.progress.pages.store(pages, Relaxed);
-                for n in 0..pages {
-                    self.progress.check()?;
-                    self.progress.page.store(n + 1, Relaxed);
-                    if let Some(layout) =
-                        self.report
-                            .text
-                            .layer(&mut doc, &section, n, self.progress)?
-                    {
-                        overlay.add(n, layout)?;
+                if step.tool == Word {
+                    data = word::convert(&mut doc, self.progress)?;
+                } else {
+                    let mut overlay = pdf::searchable::Overlay::new(&bytes, pages)?;
+                    for n in 0..pages {
+                        self.progress.check()?;
+                        self.progress.page.store(n + 1, Relaxed);
+                        if let Some(layout) =
+                            self.report
+                                .text
+                                .layer(&mut doc, &section, n, self.progress)?
+                        {
+                            overlay.add(n, layout)?;
+                        }
                     }
+                    self.progress.check()?;
+                    data = overlay.finish(bytes)?;
                 }
-                self.progress.check()?;
-                data = overlay.finish(bytes)?;
             } else if step.tool == Optimize {
                 data = pdf::optimize(&bytes)?
             } else {
@@ -571,7 +575,7 @@ impl Run<'_> {
                     unchanged: attempted.is_some() && after == before,
                     attempted,
                     markdown: None,
-                    indexed_from: (step.tool == Searchable)
+                    indexed_from: (matches!(step.tool, Searchable | Word))
                         .then(|| (self.ready[&inputs[0]].stamp.hash, step.options.ocr)),
                     before,
                     after,

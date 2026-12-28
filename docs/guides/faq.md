@@ -12,7 +12,7 @@ Quick Actions examine compatible inputs. Select only the intended items and wait
 
 ### Can I make an editable Word document from a PDF?
 
-There is no PDF-to-DOCX action. Use [Markdown](../shared/markdown.md) for reusable text and structure, or [Make PDF Searchable](../features/pdf.md) to keep a page's appearance.
+Yes. [PDF to Word](../features/pdf.md#edit-a-pdf-in-word) creates an editable DOCX with local OCR for scans. Check the reconstructed layout and numbers against the PDF. Use [Markdown](../shared/markdown.md) for reusable text and structure, or [Make PDF Searchable](../features/pdf.md) to keep a page's appearance.
 
 ### Will redaction catch everything?
 

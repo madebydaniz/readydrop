@@ -203,7 +203,7 @@ fn first_run_skip_every_lesson_or_finish_without_samples(cx: &mut TestAppContext
     cx.update(|cx| crate::settings::profile::install(dir, "en", cx));
     let flows = fs::read(dir.join("flows.json")).unwrap();
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
-    for position in [0, 3, 6, 7, 35] {
+    for position in [0, 3, 6, 7, 36] {
         if position != 0 {
             assert_eq!(FirstRun::resume(dir), Some(FirstRun::Completed));
             fs::remove_file(dir.join("first-run-v1.json")).unwrap();
@@ -219,7 +219,7 @@ fn first_run_skip_every_lesson_or_finish_without_samples(cx: &mut TestAppContext
         ] {
             click(w, action);
         }
-        let full = position == 35;
+        let full = position == 36;
         if full {
             click(w, "tour-list");
             click(w, "tour-full");
