@@ -47,6 +47,7 @@ An email needs a signed PDF from Downloads, two photos from a project folder and
 
 - [Photos](docs/features/images.md) — Limit width, height or long edge, convert transparent images, adjust JPEG quality, compare compression results and remove selected metadata such as GPS, dates, camera or author details.
 - [PDFs](docs/features/pdf.md) — Arrange images and PDFs, set margins and page fit, merge documents, recompress streams losslessly or add searchable text to scans.
+- [PDF to Word](docs/features/pdf.md#edit-a-pdf-in-word) — Make one editable DOCX per PDF with local text recognition for scans. Check the reconstructed layout, reading order and numbers against the original.
 - [Text recognition](docs/features/ocr.md) — Extract existing PDF text or recognize pictures locally, combine installed languages, manage packs and copy the result. Persian OCR is experimental. Check mixed text, digit recognition and reading order.
 - [Markdown](docs/shared/markdown.md) — Turn PDFs, Word documents or Excel sheets into editable text. Choose PDF recognition and visible, hidden or individual sheets as appropriate.
 - [Smart Redaction](docs/shared/smart-redaction.md) — Review suggested email addresses, phone and card numbers, IBANs, IP addresses, credentials and passwords. Add literal or regex matches, mark text or draw masks. Zoom in, resolve overlapping masks and partial numbers, compare both views and confirm each file or PDF page.
@@ -58,7 +59,7 @@ An email needs a signed PDF from Downloads, two photos from a project folder and
 - [Workflows](docs/features/workflows.md) — Pick inputs for each step, reuse earlier outputs, keep intermediate files and save a recipe. Change settings for the app, one shelf or just this run. Track progress, cancel and retry failed work without repeating completed outputs in the same run.
 - [Video automation](docs/features/automation.md) — Save a video preset and apply it to new clips on a shelf or in a watched folder. Automatic copies go beside their sources.
 - [Settings](docs/features/settings.md) — Follow the system or choose Light or Dark. Configure gestures, exclusions, shortcuts, double-click behavior, sorting, menu placement, history, storage and updates where available.
-- [Quick Start](docs/features/onboarding.md) — Choose from 34 interface languages, including right-to-left layouts. Follow seven short lessons or explore the full 35-lesson catalog. Replay the animated guide, go back or skip optional OCR and permission steps. Reduced motion is respected where supported.
+- [Quick Start](docs/features/onboarding.md) — Choose from 34 interface languages, including right-to-left layouts. Follow seven short lessons or explore the full 36-lesson catalog. Replay the animated guide, go back or skip optional OCR and permission steps. Reduced motion is respected where supported.
 
 ## Screenshots
 
@@ -102,13 +103,13 @@ The same two photos are selected in **Grid** and **List** on macOS. Below, Smart
 | Input | Available results |
 | --- | --- |
 | Still JPEG, PNG, WebP | JPEG, PNG, WebP, PDF, TXT or redacted PNG |
-| PDF | Combined, optimized or searchable PDF, TXT, Markdown or image-only redacted PDF |
+| PDF | Combined, optimized or searchable PDF, TXT, editable DOCX, Markdown or image-only redacted PDF |
 | DOCX, XLSX | Markdown can use saved formula results, which may be outdated. Smart Redaction supports editable Word documents and static workbooks within its [format limits](docs/shared/smart-redaction.md). The redacted spreadsheet loses its formatting. |
 | UTF-8 TXT, MD, Markdown | Redacted text in the corresponding format |
 | MP4, M4V, MOV, WebM, MKV | MP4 (H.264 or HEVC), WebM (VP9 or AV1) or silent GIF with compatible streams |
 | Local files and folders | ZIP or 7z |
 
-[Compatibility by operation](docs/guides/supported-formats.md) covers metadata, audio tracks, encryption, runtime requirements and exceptions. PDF-to-DOCX is unavailable.
+[Compatibility by operation](docs/guides/supported-formats.md) covers metadata, audio tracks, encryption, runtime requirements and exceptions.
 
 ## Privacy and data
 

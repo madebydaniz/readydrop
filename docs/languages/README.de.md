@@ -47,6 +47,7 @@ Für eine E-Mail brauchst du ein unterschriebenes PDF aus den Downloads, zwei Fo
 
 - [Fotos](../features/images.md) — Begrenze Breite, Höhe oder lange Seite, konvertiere transparente Bilder, stelle die JPEG-Qualität ein und vergleiche die Dateigrößen. Entferne gezielt GPS-, Datums-, Kamera- oder Urheberangaben.
 - [PDFs](../features/pdf.md) — Ordne Bilder und PDFs, lege Ränder und Bildanpassung fest, füge Dokumente zusammen, komprimiere Datenströme verlustfrei oder mache Scans durchsuchbar.
+- [PDF in Word umwandeln](../features/pdf.md#edit-a-pdf-in-word) — Erstelle pro PDF eine bearbeitbare DOCX-Datei. ReadyDrop erkennt Text in Scans lokal. Vergleiche das rekonstruierte Layout, die Lesereihenfolge und Zahlen mit dem Original.
 - [Texterkennung](../features/ocr.md) — Lies eingebetteten PDF-Text aus oder erkenne Text in Bildern lokal. Kombiniere installierte Sprachen, verwalte Sprachpakete und kopiere den Text. Die persische Erkennung ist experimentell. Prüfe gemischte Schriften, Ziffern und Lesereihenfolge.
 - [Markdown](../shared/markdown.md) — Wandle PDFs, Word-Dokumente oder Excel-Blätter in bearbeitbaren Text um. Wähle die PDF-Texterkennung und bei Excel die sichtbaren, auch ausgeblendeten oder einzelne Blätter.
 - [Intelligente Schwärzung](../shared/smart-redaction.md) — Prüfe vorgeschlagene E-Mail-Adressen, Telefon- und Kartennummern, IBANs, IP-Adressen, Zugangsdaten und Passwörter. Suche nach Text oder regulären Ausdrücken, markiere Text oder zeichne Masken. Vergrößere die Vorschau, kläre Überschneidungen und Teiltreffer bei Zahlen, vergleiche beide Ansichten und bestätige jede Datei bzw. PDF-Seite.
@@ -58,7 +59,7 @@ Für eine E-Mail brauchst du ein unterschriebenes PDF aus den Downloads, zwei Fo
 - [Abläufe](../features/workflows.md) — Wähle die Eingaben pro Schritt, verwende frühere Ausgaben, behalte Zwischenergebnisse und sichere den Ablauf. Lege Vorgaben für die App, eine Ablage oder einen einzelnen Durchlauf fest. Verfolge den Fortschritt, brich ab oder wiederhole fehlgeschlagene Aufgaben, ohne fertige Ausgaben desselben Durchlaufs erneut zu erzeugen.
 - [Videoautomatisierung](../features/automation.md) — Wende eine gesicherte Vorgabe auf neue Videos in einer Ablage oder einem überwachten Ordner an. Automatisch erzeugte Kopien landen neben den Originalen.
 - [Einstellungen](../features/settings.md) — Übernimm das Systemdesign oder wähle Hell oder Dunkel. Passe je nach Plattform Gesten, Ausnahmen, Tastenkürzel, Doppelklick, Sortierung, Menü, Verlauf, Speicher und Updates an.
-- [Schnellstartanleitung](../features/onboarding.md) — Wähle aus 34 Oberflächensprachen, darunter Sprachen mit Schreibrichtung von rechts nach links. Folge sieben kurzen Lektionen oder erkunde alle 35 Lektionen. Starte die animierte Anleitung erneut, gehe zurück oder überspringe optionale Sprachpakete und Berechtigungen. Reduzierte Bewegung wird auf unterstützten Systemen berücksichtigt.
+- [Schnellstartanleitung](../features/onboarding.md) — Wähle aus 34 Oberflächensprachen, darunter Sprachen mit Schreibrichtung von rechts nach links. Folge sieben kurzen Lektionen oder erkunde alle 36 Lektionen. Starte die animierte Anleitung erneut, gehe zurück oder überspringe optionale Sprachpakete und Berechtigungen. Reduzierte Bewegung wird auf unterstützten Systemen berücksichtigt.
 
 ## Bildschirmfotos
 
@@ -102,13 +103,13 @@ In **Raster** und **Liste** sind unter macOS dieselben zwei Fotos ausgewählt. D
 | Eingabe | Mögliche Ergebnisse |
 | --- | --- |
 | Unbewegte Bilder in JPEG, PNG, WebP | JPEG, PNG, WebP, PDF, TXT oder geschwärztes PNG |
-| PDF | Kombiniertes, optimiertes oder durchsuchbares PDF, TXT, Markdown oder geschwärztes PDF aus reinen Bildseiten |
+| PDF | Kombiniertes, optimiertes oder durchsuchbares PDF, TXT, bearbeitbares DOCX, Markdown oder geschwärztes PDF aus reinen Bildseiten |
 | DOCX, XLSX | Die Markdown-Konvertierung kann gespeicherte, eventuell veraltete Formelergebnisse verwenden. Smart Redaction verarbeitet [unterstützte](../shared/smart-redaction.md) Word-Dokumente und statische Arbeitsmappen. Die geschwärzte Excel-Kopie verliert ihre Formatierung. |
 | UTF-8-Text in TXT, MD, Markdown | Geschwärzte Textkopie im jeweiligen Format |
 | MP4, M4V, MOV, WebM, MKV | MP4 (H.264 oder HEVC), WebM (VP9 oder AV1) oder stummes GIF bei geeigneten Spuren |
 | Lokale Dateien und Ordner | ZIP oder 7z |
 
-Die [Formatübersicht je Aktion](../guides/supported-formats.md) erklärt Metadaten, Tonspuren, Verschlüsselung, Laufzeitvoraussetzungen und Ausnahmen. PDF lässt sich nicht in DOCX umwandeln.
+Die [Formatübersicht je Aktion](../guides/supported-formats.md) erklärt Metadaten, Tonspuren, Verschlüsselung, Laufzeitvoraussetzungen und Ausnahmen.
 
 ## Datenschutz und Speicherung
 

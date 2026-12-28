@@ -1,4 +1,4 @@
-# Assemble and search PDFs
+# Assemble, search and convert PDFs
 
 [ReadyDrop](../../README.md) · [Guides](../README.md)
 
@@ -26,4 +26,14 @@ Choose the recognition languages for the scanned material. Apply to create a new
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/searchable.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/searchable.webp"><img src="../screenshots/en/light/searchable.webp" width="516" alt="Recognition languages for a searchable copy of two PDFs"></picture></p>
 
-Encrypted documents and interactive forms can block writing. Keep the original of a signed PDF. Rewriting can invalidate signatures. Searchable text is recoverable. To remove content, [review a redacted copy](../shared/smart-redaction.md) instead. For plain text, use [OCR](ocr.md). For an editable outline see [Markdown](../shared/markdown.md). PDF-to-DOCX is unavailable.
+Encrypted documents and interactive forms can block writing. Keep the original of a signed PDF. Rewriting can invalidate signatures. Searchable text is recoverable. To remove content, [review a redacted copy](../shared/smart-redaction.md) instead. For plain text, use [OCR](ocr.md). For an editable outline see [Markdown](../shared/markdown.md).
+
+## Edit a PDF in Word
+
+1. Select the PDFs you want to edit. Choose **All Actions → PDF Actions → PDF to Word**.
+2. Choose the [installed languages](ocr.md) used in the scans. ReadyDrop reads usable PDF text and runs local OCR where needed.
+3. Pick the current shelf, a new shelf or a folder and apply. Each successful input produces a separate, editable DOCX. The source PDF stays intact.
+
+Open the copy in a word processor. Try changing a heading and a table cell. ReadyDrop reconstructs paragraphs, simple lists, tables and some illustrations. Page breaks follow the source, but fonts and reflow can change pagination. Check column order, table boundaries, images, mixed scripts, accents and numbers. Persian recognition remains experimental. For example, a scanned digit can be misread even when the paragraph direction is correct.
+
+A locked input, unreadable page or conflicting text layers can prevent conversion. Check the original and the recognition languages before retrying. Keep the original for signatures, forms and exact appearance. To reuse the text, [pass the DOCX to Markdown](workflows.md#reuse-the-editable-copy).
