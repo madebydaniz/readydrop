@@ -65,8 +65,8 @@ An email needs a signed PDF from Downloads, two photos from a project folder and
 The same two photos are selected in **Grid** and **List** on macOS. Below, Smart Redaction highlights two email addresses and a manually marked area in a PDF.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/overview.webp"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/en/light/overview.webp"><img src="docs/screenshots/en/light/overview.webp" width="428" alt="Two photos selected in the grid"></picture> &emsp;
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/list.webp"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/en/light/list.webp"><img src="docs/screenshots/en/light/list.webp" width="428" alt="The same files with sizes in list view"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/overview.webp"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/en/light/overview.webp"><img src="docs/screenshots/en/light/overview.webp" width="410" alt="Two photos selected in the grid"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/list.webp"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/en/light/list.webp"><img src="docs/screenshots/en/light/list.webp" width="410" alt="The same files with sizes in list view"></picture>
 </p>
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dark/manual.webp"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/en/light/manual.webp"><img src="docs/screenshots/en/light/manual.webp" width="1180" alt="Smart Redaction with a manual mask and two suggested email addresses on a PDF"></picture></p>

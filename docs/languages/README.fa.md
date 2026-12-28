@@ -10,7 +10,7 @@
 
 <p align="center"><strong>در حال توسعه</strong> · <kbd>Rust</kbd> <kbd>GPUI</kbd> <a href="../../LICENSE"><kbd>MIT</kbd></a></p>
 
-<p align="center"><a href="#چرا-قفسه">معرفی</a> · <a href="#امکانات-برنامه">امکانات</a> · <a href="#تصاویر-برنامه">تصاویر</a> · <a href="#نمونههای-کاربردی">گردش کار</a> · <a href="#شروع-کار">شروع</a> · <a href="#مستندات">راهنما</a> · <a href="#ساخت-از-کد-منبع">ساخت</a> · <a href="#مشارکت">مشارکت</a></p>
+<p align="center"><a href="#چرا-قفسه">معرفی</a> · <a href="#امکانات-برنامه">امکانات</a> · <a href="#تصاویر-برنامه">تصاویر</a> · <a href="#کارهای-روزمره">گردش کار</a> · <a href="#شروع-کار">شروع</a> · <a href="#مستندات">راهنما</a> · <a href="#ساخت-از-کد-منبع">ساخت</a> · <a href="#مشارکت">مشارکت</a></p>
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/fa/dark/hero.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/fa/light/hero.webp"><img src="../screenshots/fa/light/hero.webp" width="880" alt="دو قفسه در مک، یکی با دو عکس انتخاب‌شده کنار یک سند و یک ویدئو"></picture></p>
 
@@ -67,8 +67,8 @@
 در مک همان دو عکس را در **نمای شبکه‌ای** و **نمای فهرست** می‌بینی. در تصویر بعدی، دو نشانی ایمیل و یک ناحیهٔ دستی در پیش‌نمایش انگلیسی سند مشخص شده‌اند.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/fa/dark/overview.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/fa/light/overview.webp"><img src="../screenshots/fa/light/overview.webp" width="428" alt="دو عکس انتخاب‌شده در نمای شبکه‌ای"></picture> &emsp;
-  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/fa/dark/list.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/fa/light/list.webp"><img src="../screenshots/fa/light/list.webp" width="428" alt="همان انتخاب همراه با اندازهٔ فایل‌ها"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/fa/dark/overview.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/fa/light/overview.webp"><img src="../screenshots/fa/light/overview.webp" width="410" alt="دو عکس انتخاب‌شده در نمای شبکه‌ای"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/fa/dark/list.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/fa/light/list.webp"><img src="../screenshots/fa/light/list.webp" width="410" alt="همان انتخاب همراه با اندازهٔ فایل‌ها"></picture>
 </p>
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/manual.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/manual.webp"><img src="../screenshots/en/light/manual.webp" width="1180" alt="بازبینی سند در رابط انگلیسی با یک کادر دستی و دو نشانی ایمیل پیشنهادی"></picture></p>
@@ -84,7 +84,7 @@
 
 </details>
 
-## نمونه‌های کاربردی
+## کارهای روزمره
 
 | کار | مراحل |
 | --- | --- |

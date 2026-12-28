@@ -65,8 +65,8 @@ Für eine E-Mail brauchst du ein unterschriebenes PDF aus den Downloads, zwei Fo
 In **Raster** und **Liste** sind unter macOS dieselben zwei Fotos ausgewählt. Darunter zeigt die englische PDF-Prüfung zwei E-Mail-Adressen und einen von Hand markierten Bereich.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/de/dark/overview.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/de/light/overview.webp"><img src="../screenshots/de/light/overview.webp" width="428" alt="Zwei markierte Bilder im Raster"></picture> &emsp;
-  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/de/dark/list.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/de/light/list.webp"><img src="../screenshots/de/light/list.webp" width="428" alt="Dieselbe Auswahl mit Dateigrößen in der Liste"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/de/dark/overview.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/de/light/overview.webp"><img src="../screenshots/de/light/overview.webp" width="410" alt="Zwei markierte Bilder im Raster"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/de/dark/list.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/de/light/list.webp"><img src="../screenshots/de/light/list.webp" width="410" alt="Dieselbe Auswahl mit Dateigrößen in der Liste"></picture>
 </p>
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/en/dark/manual.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/en/light/manual.webp"><img src="../screenshots/en/light/manual.webp" width="1180" alt="Englische Ansicht der PDF-Prüfung mit einem manuell markierten Bereich und zwei vorgeschlagenen E-Mail-Adressen"></picture></p>
