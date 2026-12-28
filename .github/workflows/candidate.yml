@@ -131,6 +131,9 @@ jobs:
           export GOBIN="$RUNNER_TEMP"
           go install filippo.io/age/cmd/age@v1.4.0
           printf 'ReadyDrop' | "$RUNNER_TEMP/age" -r "$RECIPIENT" > /dev/null
+      - name: Install pinned disk image tools
+        if: runner.os == 'macOS'
+        run: python -m pip install --require-hashes -r scripts/package/dmg/requirements.txt
       - name: Build native installer and separate package checks
         run: python -B scripts/package/build.py target/helpers target/candidate --qa
       - name: Encrypt internal delivery
