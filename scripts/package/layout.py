@@ -73,8 +73,8 @@ def mac(work, app, dest, name, version, build, revision, release):
     run('codesign', '--verify', '--deep', '--strict', app)
     (app.parent / 'Applications').symlink_to('/Applications')
     dmg = dest / (name + '.dmg')
-    run('hdiutil', 'create', '-volname', 'ReadyDrop', '-format', 'UDZO',
-        '-fs', 'HFS+', '-srcfolder', app.parent, dmg)
+    import finder
+    finder.create(work, app.parent, dmg)
     if APPLE != '-':
         sign(dmg)
         if profile := os.getenv('RD_NOTARY_PROFILE'):
