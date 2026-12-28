@@ -132,6 +132,7 @@ jobs:
             libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev
       - name: Prepare Windows bindings and compiler
+        shell: pwsh
         if: runner.os == 'Windows'
         run: |
           ./.github/scripts/windows-ai.ps1
