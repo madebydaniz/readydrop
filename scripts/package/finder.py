@@ -9,7 +9,9 @@ from ds_store import DSStore
 from mac_alias import Alias
 
 POSITIONS = {'ReadyDrop.app': (180, 200), 'Applications': (480, 200)}
-BOUNDS = '{{160, 120}, {660, 400}}'
+# Finder stores the outer frame. Allow for the measured 32 pt title and
+# 28 pt path bar when Finder keeps the user's global path bar visible.
+BOUNDS = '{{160, 120}, {660, 460}}'
 
 
 @contextmanager
@@ -30,7 +32,9 @@ def verify(root):
         raise ValueError('Unexpected Finder contents')
     with DSStore.open(str(root / '.DS_Store'), 'r') as store:
         view = store['.']['icvp']
-        if (view['iconSize'] != 112 or not view['backgroundImageAlias']
+        alias = Alias.from_bytes(view['backgroundImageAlias'])
+        if (alias.target.posix_path != '/.background/wall.tiff'
+                or store['.']['icvl'] != (b'type', b'icnv') or view['iconSize'] != 112
                 or store['.']['bwsp']['WindowBounds'] != BOUNDS
                 or any(tuple(store[k]['Iloc']) != v for k, v in POSITIONS.items())):
             raise ValueError('Finder layout lost after conversion')
@@ -44,18 +48,22 @@ def create(work, layout, dmg, theme='Light'):
     background.mkdir()
     shutil.copyfile(Path(__file__).parent / 'dmg' / (theme + '.tiff'), background / 'wall.tiff')
     image = work / 'editable.dmg'
-    root = work / 'volume'
+    root = work / 'ReadyDrop'
     sp.run(['hdiutil', 'create', '-volname', 'ReadyDrop', '-format', 'UDRW',
             '-fs', 'HFS+', '-srcfolder', layout, image], check=True)
     with volume(image, root, '-readwrite'):
-        alias = Alias.for_file(str(root / '.background/wall.tiff')).to_bytes()
+        alias = Alias.for_file(str((root / '.background/wall.tiff').resolve()))
+        alias.target.posix_path = b'/.background/wall.tiff'
+        alias.volume.posix_path = b'/Volumes/ReadyDrop'
+        alias = alias.to_bytes()
         with DSStore.open(str(root / '.DS_Store'), 'w+') as store:
             store['.']['vSrn'] = ('long', 1)
-            store['.']['icvl'] = (b'type', 'icnv')
+            store['.']['icvl'] = (b'type', b'icnv')
             store['.']['bwsp'] = dict(WindowBounds=BOUNDS, ShowToolbar=False,
                                       ShowStatusBar=False, ShowSidebar=False, ShowPathbar=False,
                                       ShowTabView=False, ContainerShowSidebar=False)
-            store['.']['icvp'] = dict(viewOptionsVersion=1, backgroundType=2,
+            store['.']['icvp'] = dict(viewOptionsVersion=1, backgroundType=2, backgroundColorRed=1.,
+                                      backgroundColorGreen=1., backgroundColorBlue=1.,
                                       backgroundImageAlias=alias, iconSize=112., textSize=13.,
                                       labelOnBottom=True, arrangeBy='none', showItemInfo=False,
                                       showIconPreview=True, gridSpacing=100., gridOffsetX=0.,
