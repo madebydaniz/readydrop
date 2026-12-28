@@ -32,7 +32,7 @@ function nativeWords(page, capture = documentMode || output === 'redact-native')
 // inherited rotation, the visible crop and the rounded bitmap dimensions.
 function geometry(page, width, height, native) {
   const m = page.module;
-  const ptr = m._malloc(32);
+  const ptr = m._malloc(output === 'docx' ? 288 : 32);
   if (!ptr) throw new PageError(21);
   try {
     const viewport = [page.pageIdx, 0, 0, width, height, 0];
@@ -81,7 +81,7 @@ function geometry(page, width, height, native) {
         }
       }
       if (word.str && !word.broken && xmax > x && ymax > y)
-        boxes.push({x, y, w: xmax-x, h: ymax-y, word:word.str});
+        boxes.push({x, y, w: xmax-x, h: ymax-y, word:word.str, ...(output === 'docx' ? font(m,native.text,word.start,ptr) : {})});
     }
     return {matrix, mask, damaged, boxes};
   } finally {

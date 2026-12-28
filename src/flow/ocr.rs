@@ -394,6 +394,9 @@ impl Document {
         })
     }
 
+    pub(super) fn editable_page(&mut self, n: usize, p: &Progress) -> Result<File> {
+        self.execute(n, false, "docx", p, Instant::now())
+    }
     fn execute(
         &mut self,
         n: usize,
@@ -411,6 +414,12 @@ impl Document {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000);
         }
+        // Only include the selected output adapter. Windows limits the entire command line.
+        let adapter = match output_mode {
+            "docx" => include_str!("ocr/word.cjs"),
+            mode if mode.starts_with("redact-") => include_str!("ocr/redact.cjs"),
+            _ => "",
+        };
         let mut child = cmd
             .current_dir(&self.root)
             .env_remove("NODE_OPTIONS")
@@ -423,19 +432,15 @@ impl Document {
                 "--max-old-space-size=160",
                 "--wasm-max-mem-pages=6144",
                 "-e",
-                concat!(
+                &[
                     include_str!("ocr/layout.cjs"),
-                    "\n",
                     include_str!("ocr/geometry.cjs"),
-                    "\n",
                     include_str!("ocr/rtl.cjs"),
-                    "\n",
                     include_str!("ocr/markdown.cjs"),
-                    "\n",
-                    include_str!("ocr/redact.cjs"),
-                    "\n",
-                    include_str!("ocr/page.cjs")
-                ),
+                    adapter,
+                    include_str!("ocr/page.cjs"),
+                ]
+                .join("\n"),
                 "--",
                 &self.langs,
                 if force { "1" } else { "0" },

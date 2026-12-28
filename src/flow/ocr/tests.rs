@@ -372,7 +372,7 @@ fn ocr_blank_and_no_text_are_distinct() {
 
 #[test]
 fn ocr_cancel_active_process_and_leave_no_output() {
-    for tool in [Extract, Searchable] {
+    for tool in [Extract, Searchable, Word] {
         cancel_active(tool);
     }
 }

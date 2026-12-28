@@ -63,6 +63,7 @@ fn tool_symbols(key: &str) -> Option<(&'static str, &'static str)> {
         "flow-extract" => ("text.viewfinder", "textformat.abc"),
         "flow-markdown" => ("doc.richtext", "doc.text"),
         "red-title" => ("lock.shield", "shield"),
+        "flow-word" => ("doc.richtext", "doc.text"),
         "flow-searchable" => ("doc.text.magnifyingglass", "magnifyingglass"),
         "flow-optimize" => ("doc.badge.gearshape", "wand.and.stars"),
         _ => return None,

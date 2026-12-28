@@ -130,6 +130,9 @@ fn effective_defaults(shelf: &Defaults, cx: &App) -> Defaults {
         options.ocr.languages = defaults.get(Extract).ocr.languages;
         defaults.set(Searchable, Some(options));
     }
+    let mut word = defaults.get(Word);
+    word.ocr.languages = defaults.get(Extract).ocr.languages;
+    defaults.set(Word, Some(word));
     let mut documents = defaults.get(Markdown);
     documents.ocr.languages = defaults.get(Extract).ocr.languages;
     defaults.set(Markdown, Some(documents));
@@ -600,7 +603,10 @@ impl Panel {
                             });
                         let close = success
                             && !save_failed
-                            && !matches!(s.step().tool, Extract | Markdown | Compress | Optimize)
+                            && !matches!(
+                                s.step().tool,
+                                Extract | Word | Markdown | Compress | Optimize
+                            )
                             && !(s.step().tool == Searchable && s.scan_errors().next().is_some());
                         view.update(cx, |v, cx| {
                             s.present(&report.files, retry, v, w, cx);
@@ -690,7 +696,7 @@ impl Panel {
             same,
             tr("flow-errors"),
             report.errors.len()
-                + if matches!(self.step().tool, Searchable | Markdown | Optimize) {
+                + if matches!(self.step().tool, Searchable | Word | Markdown | Optimize) {
                     self.scan_errors().count()
                 } else {
                     0

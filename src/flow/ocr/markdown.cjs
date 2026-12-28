@@ -67,23 +67,28 @@ function mergeWords(recognized, native) {
 }
 
 function documentResult(status, lines, ordered, view, w, h) {
+  function plainResult(text) {
+    const rows = text.split(/\r?\n/);
+    if (editable) return writePage(status, logicalLines(rows));
+    return finish(status, rows.map(literal).join('\n'));
+  }
   if (status === 'ocr') {
     if (!boxes.length) {
       boxes = lines.flatMap(l => l.words);
       if (arabic.test(ordered) || lines.some(l => l.line.trim() && !l.words.length))
-        return finish(status, ordered.split('\n').map(literal).join('\n'));
+        return plainResult(ordered);
     } else {
       const positions = placed(lines, view, w, h);
       if (!positions) throw new PageError(24);
       boxes = mergeWords(positions.rows.flat().map(b => ({...b, y:h-b.y-b.h})), view.boxes);
     }
   }
-  if (!boxes.length) return finish(status, nativeText.split(/\r?\n/).map(literal).join('\n'));
+  if (!boxes.length) return plainResult(nativeText);
   // When native glyphs run vertically after page rotation, PDFium's logical
   // string retains their original order.
   if (status !== 'ocr' && nativeText && (arabic.test(nativeText) ||
       boxes.some(b => b.word.length > 3 && b.h > 2*b.w))) {
-    return finish(status, nativeText.split(/\r?\n/).map(literal).join('\n'));
+    return plainResult(nativeText);
   }
   const linesOut = [];
   for (const box of boxes.sort((a,b) => a.y+a.h/2-b.y-b.h/2)) {
@@ -93,19 +98,21 @@ function documentResult(status, lines, ordered, view, w, h) {
       linesOut.push({mid,h:box.h,words:[box]});
     else prev.words.push(box);
   }
-  const rows = linesOut.map(({words,h}) => {
+  const rows = linesOut.map(({words,h,mid}) => {
     const rtl = words.some(b => arabic.test(b.word));
     if (!rtl) words.sort((a,b) => a.x-b.x);
     const cells = [];
     let right;
     for (const b of words) {
       if (!cells.length || (!rtl && b.x-right > Math.max(1.35*h, 1.5*b.h)))
-        cells.push({x:b.x, text:[]});
-      cells.at(-1).text.push(b.word);
+        cells.push({x:b.x, runs:[]});
+      cells.at(-1).runs.push(b);
       right=b.x+b.w;
     }
-    return {h,cells,values:cells.map(c => literal(c.text.join(' ')))};
+    if (editable) return {mid,h,cells};
+    return {h,cells,values:cells.map(c => literal(c.runs.map(b => b.word).join(' ')))};
   });
+  if (editable) return writePage(status, rows);
   const result = [];
   for (let i=0; i<rows.length;) {
     const first = rows[i], cols = first.cells.length;

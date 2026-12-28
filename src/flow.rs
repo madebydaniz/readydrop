@@ -9,6 +9,7 @@ pub(crate) mod ui;
 pub(crate) mod video;
 pub(crate) use recipes::{Defaults, valid_store};
 mod pdf;
+mod word;
 use plan::*;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -66,13 +67,14 @@ pub(crate) enum Tool {
     Extract,
     Searchable,
     Markdown,
+    Word,
 }
 use Tool::*;
 
 impl Tool {
     pub(crate) const GROUPS: [&'static [Self]; 2] = [
         &[Resize, Convert, Compress, Strip],
-        &[Images, Merge, Combine, Optimize, Searchable],
+        &[Images, Merge, Combine, Optimize, Searchable, Word],
     ];
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -86,6 +88,7 @@ impl Tool {
             Optimize => "flow-optimize",
             Extract => "flow-extract",
             Searchable => "flow-searchable",
+            Word => "flow-word",
             Markdown => "flow-markdown",
         }
     }
@@ -96,10 +99,10 @@ impl Tool {
         self.document() || self == Extract
     }
     fn uses_ocr(self) -> bool {
-        matches!(self, Extract | Searchable)
+        matches!(self, Extract | Searchable | Word)
     }
     fn uses_results(self) -> bool {
-        self.combined() || matches!(self, Searchable | Markdown)
+        self.combined() || matches!(self, Searchable | Word | Markdown)
     }
     fn can_update(self) -> bool {
         matches!(self, Resize | Compress | Strip | Optimize)
@@ -116,7 +119,7 @@ impl Tool {
 
     pub(crate) fn accepts_media(self, media: MediaKind) -> bool {
         match self {
-            Merge | Optimize | Searchable | Markdown => media == MediaKind::Pdf,
+            Merge | Optimize | Searchable | Word | Markdown => media == MediaKind::Pdf,
             Combine | Extract => true,
             _ => media == MediaKind::Image,
         }
@@ -126,7 +129,7 @@ impl Tool {
         match kind {
             Kind::Image(..) => self.accepts_media(MediaKind::Image),
             Kind::Pdf(_) => self.accepts_media(MediaKind::Pdf),
-            Kind::ReadPdf(_) => matches!(self, Extract | Markdown),
+            Kind::ReadPdf(_) => matches!(self, Extract | Word | Markdown),
             Kind::Docx | Kind::Xlsx => self == Markdown,
             Kind::Markdown => false,
             Kind::Text => false,

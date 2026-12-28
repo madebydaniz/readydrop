@@ -1,7 +1,8 @@
 // A fresh, offline process for one page. Input and output are private file descriptors.
 const fs = require('node:fs');
 const [langs, force, page, total, width, height, output, models] = process.argv.slice(1);
-const documentMode = output.startsWith('markdown');
+const editable = output === 'docx';
+const documentMode = editable || output.startsWith('markdown');
 const cap = 12_000_000;
 
 class PageError extends Error {
@@ -102,6 +103,10 @@ async function run() {
     if (!(w > 0 && h > 0 && scale > 0 && w * scale >= 1 && h * scale >= 1))
       throw new PageError(21);
     if (documentMode) {
+      if (editable) {
+        if (arabic.test(text)) text = logicalText(p, native, text);
+        await pictures(p, w, h, scale);
+      }
       const ocr = prepareDocument(p, native, text, Math.floor(w * scale), Math.floor(h * scale));
       if (!ocr) return documentResult('native');
     }
