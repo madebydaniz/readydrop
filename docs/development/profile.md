@@ -1,5 +1,7 @@
 # Profile compatibility and recovery
 
+[ReadyDrop](../../README.md) · [Guides](../README.md)
+
 The decimal integer in `profile-schema.json` is the index of the next migration in `src/app/profile.rs`. It is independent of the display version, updater build and OS. An absent marker denotes schema 0. Only an absent or empty directory is fresh. A pre-existing empty instance lock denotes previous use.
 
 ## Startup and ownership

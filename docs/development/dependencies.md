@@ -1,5 +1,7 @@
 # Cargo dependency review
 
+[ReadyDrop](../../README.md) · [Guides](../README.md)
+
 Reviewed 2026-12-27. The desktop maintainer owns this list. Recheck on
 2027-01-20 UTC or sooner on any advisory or relevant upstream release.
 Run `cargo deny --locked fetch` and `python3 .github/scripts/check_advisories.py`.
@@ -28,16 +30,16 @@ zbus ^5.19, and AT-SPI proxies and common types require 5.x.
 Preserve X11, Wayland and accessibility. An additional direct dependency
 cannot migrate these consumers.
 
-## Requires action before integration
+## Requires action before promotion to main
 
 [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
 affects Linux D-Bus availability. The 6.6.0 path through oo7, ashpd 0.14
 and notify-rust now resolves to 6.9.0. **5.19.0 remains affected.**
 Cargo rejected 6.9.0 for the 5.x consumers above. The desktop maintainer
-must recheck [upstream](https://github.com/z-galaxy/zbus/pull/2251) for
-a supported backport or compatible parent upgrades before integration.
+must recheck [upstream](https://github.com/z-galaxy/zbus/issues/2264) for
+a supported backport or compatible parent upgrades before promotion to main.
 Re-run the scan and test AT-SPI and portal success and cancellation on Linux.
-There is no exception for this vulnerability.
+The [development merge](https://github.com/madebydaniz/readydrop/commit/3ae5bb4a8087d353186b420f00549265c4084667) recorded a one-time risk decision after the [advisories failure](https://github.com/madebydaniz/readydrop/actions/runs/52170839695). The following [develop build](https://github.com/madebydaniz/readydrop/actions/runs/52182338634) skipped that job. Recheck by 2027-01-20 UTC and verify a supported fix before promotion. There is no distribution approval or ongoing advisory exception.
 
 ## Removed
 

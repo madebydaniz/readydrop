@@ -1,6 +1,8 @@
 # macOS
 
-[All platforms](../index.md) · [Update settings and backup](../shared/index.md)
+[ReadyDrop](../../README.md) · [Guides](../README.md) · [All platforms](../README.md#platform-guides) · [Update settings and backup](../shared/index.md)
+
+These instructions cover internal builds. No public installer or live update channel is available.
 
 ## Install and remove
 
@@ -12,6 +14,6 @@ Internal builds use ad hoc signing. A downloaded copy may be blocked by Gatekeep
 
 Use the menu bar or **Settings → General → Updates**. Sparkle displays release notes and requests your decision to install and relaunch. The signed update archive contains the application bundle. If authorization is required, use the macOS prompt. Never enter an administrator password in ReadyDrop.
 
-![General settings in German with automatic checks enabled and current-version status](images/updates.png)
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/de/dark/updates.webp"><source media="(prefers-color-scheme: light)" srcset="../screenshots/de/light/updates.webp"><img src="../screenshots/de/light/updates.webp" width="824" alt="General settings in German on a local macOS development build"></picture></p>
 
-The screenshot shows a local Dark Mode test against an isolated feed. The public feed is not enabled.
+This local development build shows General settings in German. Update controls require a build configured for Sparkle. The public feed is not enabled.
