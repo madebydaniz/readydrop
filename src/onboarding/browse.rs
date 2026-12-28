@@ -64,50 +64,51 @@ const QUICK: [&str; 7] = [
     "vcompress",
     "workflow",
 ];
-const TOPICS: [[Lesson; 5]; CHAPTERS.len()] = [
-    [
+const TOPICS: [&[Lesson]; CHAPTERS.len()] = [
+    &[
         lesson!("shake", Scene::Gesture(true)),
         lesson!("collect", scenes::COLLECT),
         lesson!("paste", scenes::PASTE),
         lesson!("review", scenes::REVIEW),
         lesson!("drag", scenes::DRAG),
     ],
-    [
+    &[
         lesson!("dock", scenes::DOCK),
         lesson!("pin", scenes::PIN),
         lesson!("history", scenes::HISTORY),
         lesson!("rename", scenes::RENAME),
         lesson!("transfer", scenes::TRANSFER),
     ],
-    [
+    &[
         lesson!("quick", scenes::QUICK),
         lesson!("resize", scenes::RESIZE),
         lesson!("convert", scenes::CONVERT),
         lesson!("compress", scenes::COMPRESS),
         lesson!("strip", scenes::STRIP),
     ],
-    [
+    &[
         lesson!("images", scenes::IMAGES),
         lesson!("merge", scenes::MERGE),
         lesson!("combine", scenes::COMBINE),
         lesson!("optimize", scenes::OPTIMIZE),
         lesson!("searchable", scenes::SEARCHABLE),
+        lesson!("word", scenes::WORD),
     ],
-    [
+    &[
         lesson!("ocr", scenes::OCR),
         lesson!("copytext", scenes::COPYTEXT),
         lesson!("markdown", scenes::MARKDOWN),
         lesson!("redact", scenes::REDACT),
         lesson!("manual", scenes::MANUAL),
     ],
-    [
+    &[
         lesson!("vconvert", scenes::VCONVERT),
         lesson!("vcompress", scenes::VCOMPRESS),
         lesson!("mute", scenes::MUTE),
         lesson!("gif", scenes::GIF),
         lesson!("watch", scenes::WATCH),
     ],
-    [
+    &[
         lesson!("workflow", scenes::WORKFLOW),
         lesson!("compare", scenes::COMPARE),
         lesson!("retry", scenes::RETRY),
@@ -261,14 +262,14 @@ mod tests {
     #[test]
     fn tour_catalog_all_jumps_bounds_and_return_paths() {
         let mut book = Browse::new(|_| true);
-        assert_eq!((book.len(), book.full.len()), (7, 35));
+        assert_eq!((book.len(), book.full.len()), (7, 36));
         assert_eq!(
             book.full
                 .iter()
                 .map(|(_, l)| l.id)
                 .collect::<std::collections::HashSet<_>>()
                 .len(),
-            35
+            36
         );
         assert_eq!(book.current().unwrap().1.resolve(false).id, "direct");
         for (i, key) in QUICK.into_iter().enumerate() {
@@ -284,19 +285,19 @@ mod tests {
         assert!(book.navigate(Catalog));
         assert!(book.navigate(Full));
         assert!(!book.navigate(Step(false)));
-        for i in 0..35 {
+        for i in 0..36 {
             assert_eq!(book.pos, i);
             assert_eq!(book.current().unwrap().1.id, book.full[i].1.id);
             assert!(book.navigate(Catalog));
             assert!(!book.navigate(Jump(usize::MAX)));
             assert!(!book.navigate(Topic(usize::MAX)));
-            assert!(!book.navigate(Jump((i + 5) % 35)));
-            assert!(book.navigate(Topic(i / 5)));
+            assert!(!book.navigate(Jump((i + 6) % 36)));
+            assert!(book.navigate(Topic(book.full[i].0)));
             assert!(book.navigate(Jump(i)));
             assert_eq!(book.pos, i);
-            assert_eq!(book.navigate(Step(true)), i < 34);
+            assert_eq!(book.navigate(Step(true)), i < 35);
         }
-        for i in (0..35).rev() {
+        for i in (0..36).rev() {
             assert_eq!(book.pos, i);
             assert_eq!(book.navigate(Step(false)), i > 0);
         }

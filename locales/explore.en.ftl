@@ -76,3 +76,5 @@ tour-explore-compare-hint = Open Before / after in the video results.
 tour-explore-retry = Retry failed files
 tour-explore-retry-hint = Fix the problem, then choose Retry.
     Finished files stay in the results.
+tour-explore-word = Turn a PDF into editable text
+tour-explore-word-hint = Choose PDF to Word. Check layout and OCR in the DOCX.

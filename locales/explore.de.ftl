@@ -76,3 +76,5 @@ tour-explore-compare-hint = Öffne „Vorher / Nachher“ im Videoergebnis.
 tour-explore-retry = Fehlversuche wiederholen
 tour-explore-retry-hint = Behebe das Problem und versuche es erneut.
     Fertige Dateien bleiben in den Ergebnissen.
+tour-explore-word = PDF in Word bearbeiten
+tour-explore-word-hint = PDF in Word umwandeln, dann Layout und OCR prüfen.
