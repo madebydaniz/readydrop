@@ -5,11 +5,13 @@ export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 unset APT_CONFIG
 die() { printf 'ReadyDrop: %s\n' "$*" >&2; exit 1; }
 dry=no
+enroll=no
 case ${1:-} in
   --version) echo 'ReadyDrop installer 1'; exit 0 ;;
   --dry-run) dry=yes; shift ;;
+  --enroll-only) enroll=yes; shift ;;
 esac
-[[ $# == 3 ]] || die 'usage: install.sh [--dry-run] internal|stable BASE_URL KEYRING_SHA256'
+[[ $# == 3 ]] || die 'usage: install.sh [--dry-run|--enroll-only] internal|stable BASE_URL KEYRING_SHA256'
 channel=$1 base=${2%/} pin=$3
 [[ $channel == internal || $channel == stable ]] || die 'unknown channel'
 [[ $pin =~ ^[0-9a-f]{64}$ ]] || die 'supply a trusted SHA-256 of the repository keyring'
@@ -84,7 +86,12 @@ printf 'Types: deb\nURIs: %s\nSuites: ./\nArchitectures: %s\nSigned-By: %s\nChec
 printf 'Package: readydrop\nPin: release o=ReadyDrop,l=ReadyDrop-%s\nPin-Priority: 990\n\nPackage: *\nPin: release o=ReadyDrop\nPin-Priority: -1\n' "$channel" >policy
 [[ ! -e $list ]] || cmp -s source "$list" || die 'different source already enrolled'
 [[ ! -e $prefs ]] || cmp -s policy "$prefs" || die 'different pinning policy already installed'
-echo "ReadyDrop $best verified. Will enroll $url and install using apt-get with administrator privileges."
+if [[ $enroll == yes ]]; then
+  [[ -n $current && $(dpkg-query -W -f='${db:Status-Status}' readydrop) == installed ]] || die 'install a matching DEB first'
+  echo "ReadyDrop $best verified. Will enroll $url with administrator privileges. No package installation."
+else
+  echo "ReadyDrop $best verified. Will enroll $url and install using apt-get with administrator privileges."
+fi
 [[ $dry == no ]] || { echo 'Dry run complete. No system changes.'; exit; }
 admin=()
 if (( EUID != 0 )); then admin=(sudo); fi
@@ -93,6 +100,10 @@ if (( EUID != 0 )); then admin=(sudo); fi
 "${admin[@]}" install -m 644 policy "$prefs"
 "${admin[@]}" install -m 644 source "$list"
 "${admin[@]}" apt-get -o APT::Update::Error-Mode=any -o Dir::Etc::sourcelist="$list" -o Dir::Etc::sourceparts=- update
+if [[ $enroll == yes ]]; then
+  echo "Source enrolled. Open Check for Updates to upgrade $current."
+  exit 0
+fi
 if [[ $best == "$current" && $(dpkg-query -W -f='${db:Status-Status}' readydrop) == installed ]]; then
   echo 'Already installed.'
 else

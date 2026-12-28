@@ -24,7 +24,7 @@ The QA operator supplies the SHA-256 of the installer script and repository keyr
 ( set -eu; cd /lab; printf '%s  install.sh\n' SCRIPT | sha256sum -c -; bash ./install.sh internal file:///lab KEY )
 ```
 
-For a dry run insert `--dry-run` before the channel. The installer checks the OS, host architecture, public keyring, signed Release date and expiry, channel, index and package checksums, identity and version before requesting privileges. It refuses to switch channels or install an earlier version. Re-running on the same release can enroll the source without reinstalling. The user explicitly opts in by running the command. Do not pipe a downloaded installer to sudo.
+For a dry run insert `--dry-run` before the channel. To enroll an installed DEB without upgrading it, use `--enroll-only` before the channel. Then check for updates from ReadyDrop. The installer checks the OS, host architecture, public keyring, signed Release date and expiry, channel, index and package checksums, identity and version before requesting privileges. It refuses to switch channels or install an earlier version. Re-running on the same release can enroll the source without reinstalling. The user explicitly opts in by running the command. Do not pipe a downloaded installer to sudo.
 
 Future production template only. Set BASE to the approved HTTPS origin with the installation script at install.sh and architecture-specific indexes under updates/stable. Obtain SCRIPT and KEY through a separate authenticated channel.
 

@@ -42,6 +42,7 @@ test "$(dpkg-query -W -f='${Architecture}' readydrop)" = "$arch"
 reject bash /lab/install.sh --dry-run internal file:///prior "$pin"
 grep 'refusing downgrade' /tmp/failure
 dpkg --purge readydrop
+rm /etc/apt/sources.list.d/readydrop.sources /etc/apt/preferences.d/readydrop /etc/apt/keyrings/readydrop-internal.gpg
 dpkg --install /old.deb
 old=$(dpkg-query -W -f='${Version}' readydrop)
 start() {
@@ -56,6 +57,8 @@ start() {
 }
 start
 sha256sum "$profile/installation-id" >/tmp/profile.sha256
+bash /lab/install.sh --enroll-only internal file:///lab "$pin"
+test "$(dpkg-query -W -f='${Version}' readydrop)" = "$old"
 apt-cache policy readydrop | grep ' Packages'
 mkdir -p /run/dbus
 dbus-uuidgen --ensure
