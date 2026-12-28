@@ -3,7 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-import platform
+import targets
 import shutil
 import sys
 import tomllib
@@ -22,9 +22,7 @@ def main():
     parser.add_argument('--qa', action='store_true', help='also build the separate verification tests')
     updates.options(parser)
     args = parser.parse_args()
-    target = {'darwin': 'macos-arm64', 'linux': 'linux-x64', 'win32': 'windows-x64'}[sys.platform]
-    if platform.machine().lower() not in (['arm64'] if MAC else ['amd64', 'x86_64']):
-        raise SystemExit('Unsupported package architecture')
+    target = targets.native()
     revision = output('git', 'rev-parse', 'HEAD')
     if output('git', 'status', '--porcelain', '--untracked-files=no'):
         raise SystemExit('Tracked changes would not match the candidate revision')
@@ -62,6 +60,9 @@ def main():
         del os.environ['CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS']
     run('node', 'scripts/prepare-ocr.mjs', root / 'ocr-runtime')
     shutil.copytree(args.helpers / 'video-runtime', root / 'video-runtime')
+    if target in targets.LINUX:
+        print('Native inventory', target, targets.check_elf(root, target, {
+            'readydrop', 'ocr-runtime/node', 'video-runtime/ffmpeg', 'video-runtime/ffprobe'}))
     for binary in ['video-runtime/ffmpeg', 'video-runtime/ffprobe', 'ocr-runtime/node']:
         layout.sign(root / (binary + SUFFIX), node=binary.endswith('/node'))
     if WIN:

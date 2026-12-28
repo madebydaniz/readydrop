@@ -2,7 +2,8 @@ use super::query::query;
 use super::*;
 const QUERY_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 use std::process::{Command, Stdio};
-pub(crate) const MANUAL: &str = "sudo apt update && sudo apt install --only-upgrade readydrop";
+pub(crate) const MANUAL: &str =
+    "sudo apt-get update && sudo apt-get install --only-upgrade readydrop";
 pub(crate) struct Driver(Sender<Event>);
 
 fn pk(args: &[&str]) -> bool {
@@ -26,7 +27,7 @@ fn candidate() -> Option<String> {
     let out = query(
         Command::new("/usr/bin/apt-cache")
             .env("LC_ALL", "C")
-            .args(["policy", "readydrop:amd64"]),
+            .args(["policy", "readydrop"]),
         QUERY_LIMIT,
     )
     .ok()?;

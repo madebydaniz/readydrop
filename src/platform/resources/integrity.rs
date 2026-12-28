@@ -114,7 +114,7 @@ pub(crate) fn checked(dir: &Path, files: &[(&str, bool)]) -> bool {
     let (os, arch) = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => ("darwin", "arm64"),
         ("windows", "x86_64") => ("win32", "AMD64"),
-        ("linux", "x86_64") => ("linux", "x86_64"),
+        ("linux", arch @ ("x86_64" | "aarch64")) => ("linux", arch),
         _ => return false,
     };
     if !local
@@ -149,7 +149,7 @@ fn runtime_rejects_wrong_target_bad_assets_and_missing_entries() {
     } else if cfg!(target_os = "macos") {
         ("darwin", "arm64")
     } else {
-        ("linux", "x86_64")
+        ("linux", std::env::consts::ARCH)
     };
     let mut manifest = serde_json::json!({"os":os,"arch":arch,"version":env!("CARGO_PKG_VERSION"),"files":{"ocr-runtime/helper":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}});
     let valid = || checked(&dir, &[("helper", false)]);
@@ -176,6 +176,16 @@ fn runtime_rejects_wrong_target_bad_assets_and_missing_entries() {
     assert!(valid());
     #[cfg(unix)]
     assert!(!checked(&dir, &[("helper", true)]));
+    if cfg!(target_os = "linux") {
+        manifest["arch"] = if arch == "aarch64" {
+            "x86_64"
+        } else {
+            "aarch64"
+        }
+        .into();
+        fs::write(&record, manifest.to_string()).unwrap();
+        assert!(!valid());
+    }
     manifest["arch"] = "wrong".into();
     fs::write(&record, manifest.to_string()).unwrap();
     assert!(!valid());

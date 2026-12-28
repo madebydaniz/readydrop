@@ -23,6 +23,10 @@ case "$(uname -s)" in
     ;;
   Linux)
     extra=(--extra-libs=-lstdc++)
+    if [[ $(uname -m) == aarch64 ]]; then
+      [[ ${2:-} != windows ]] || exit 1
+      vpx+=(--target=arm64-linux-gcc)
+    fi
     if [[ ${2:-} == windows ]]; then
       export CROSS=x86_64-w64-mingw32-
       archiver=${CROSS}ar
