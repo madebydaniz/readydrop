@@ -161,6 +161,8 @@ pub fn refresh_language(cx: &mut App) {
                 Arc::make_mut(entry).localize_count();
             }
         }
+        #[cfg(target_os = "linux")]
+        crate::platform::indicator::refresh(cx);
     }
 }
 
@@ -233,6 +235,8 @@ fn update(cx: &mut App, change: impl FnOnce(&mut History)) {
 fn refresh_menu(cx: &mut App) {
     #[cfg(target_os = "macos")]
     super::commands::refresh_history(cx);
+    #[cfg(target_os = "linux")]
+    crate::platform::indicator::refresh(cx);
     #[cfg(not(target_os = "macos"))]
     cx.refresh_windows();
 }

@@ -1,0 +1,176 @@
+use crate::{app::recovery, i18n::tr};
+use gpui::{App, Global};
+use gtk::{glib, prelude::*};
+use libloading::Library;
+use std::{
+    ffi::{c_char, c_int},
+    sync::OnceLock,
+    time::Duration,
+};
+
+type Object = *mut glib::gobject_ffi::GObject;
+type New = unsafe extern "C" fn(*const c_char, *const c_char, c_int) -> Object;
+type SetMenu = unsafe extern "C" fn(Object, *mut gtk::ffi::GtkMenu);
+type SetStatus = unsafe extern "C" fn(Object, c_int);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Action {
+    New,
+    Clipboard,
+    Pin(uuid::Uuid),
+    Recent(uuid::Uuid),
+    Tour,
+    Settings,
+    Updates,
+    Quit,
+}
+
+struct Tray {
+    indicator: glib::Object,
+    set_menu: SetMenu,
+    sender: async_channel::Sender<Action>,
+}
+impl Global for Tray {}
+
+fn entries(cx: &App) -> Vec<(String, Option<Action>)> {
+    let mut rows = vec![
+        (tr("new-shelf"), Some(Action::New)),
+        (tr("clipboard-shelf"), Some(Action::Clipboard)),
+    ];
+    let pins = recovery::pins(cx);
+    if !pins.is_empty() {
+        rows.push((tr("pinned-shelves"), None));
+        rows.extend(
+            pins.into_iter()
+                .map(|s| (s.title.clone(), Some(Action::Pin(s.id)))),
+        );
+    }
+    for (i, s) in recovery::recent(cx).take(recovery::RECENT).enumerate() {
+        if i == 0 {
+            rows.push((tr("recent-shelves"), None));
+        }
+        rows.push((s.title.clone(), Some(Action::Recent(s.id))));
+    }
+    rows.extend([
+        (String::new(), None),
+        (tr("tour-replay"), Some(Action::Tour)),
+        (tr("app-settings"), Some(Action::Settings)),
+        (tr("upd-check"), Some(Action::Updates)),
+        (tr("quit"), Some(Action::Quit)),
+    ]);
+    rows
+}
+
+pub(crate) fn refresh(cx: &App) {
+    let Some(tray) = cx.try_global::<Tray>() else {
+        return;
+    };
+    let menu = gtk::Menu::new();
+    for (label, action) in entries(cx) {
+        if label.is_empty() && action.is_none() {
+            menu.append(&gtk::SeparatorMenuItem::new());
+            continue;
+        }
+        let item = gtk::MenuItem::with_label(&label.replace('\0', ""));
+        if let Some(action) = action {
+            let tx = tray.sender.clone();
+            item.connect_activate(move |_| {
+                let _ = tx.try_send(action);
+            });
+        } else {
+            item.set_sensitive(false);
+        }
+        menu.append(&item);
+    }
+    menu.show_all();
+    // Ayatana takes a reference to the GTK3 menu. Both objects live on the UI thread.
+    unsafe { (tray.set_menu)(tray.indicator.as_ptr(), menu.as_ptr()) };
+}
+
+fn create(sender: async_channel::Sender<Action>) -> Option<(Tray, SetStatus)> {
+    // The library registers GTypes whose callbacks must outlive the indicator.
+    static LIB: OnceLock<Option<Library>> = OnceLock::new();
+    let lib = LIB
+        .get_or_init(|| unsafe { Library::new("libayatana-appindicator3.so.1").ok() })
+        .as_ref()?;
+    if super::local_display(std::env::var("DISPLAY").ok().as_deref()) {
+        super::init_x11().ok()?;
+    } else {
+        gtk::init().ok()?;
+    }
+    // Resolve the complete GTK3 ABI before creating any native object.
+    unsafe {
+        let new = *lib.get::<New>(b"app_indicator_new\0").ok()?;
+        let set_menu = *lib.get::<SetMenu>(b"app_indicator_set_menu\0").ok()?;
+        let set_status = *lib.get::<SetStatus>(b"app_indicator_set_status\0").ok()?;
+        let raw = new(c"readydrop".as_ptr(), c"readydrop".as_ptr(), 0);
+        if raw.is_null() {
+            return None;
+        }
+        let indicator = glib::translate::from_glib_full(raw);
+        Some((
+            Tray {
+                indicator,
+                set_menu,
+                sender,
+            },
+            set_status,
+        ))
+    }
+}
+
+pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
+    if cx.is_test() || std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        return;
+    }
+    let (sender, receiver) = async_channel::unbounded();
+    let Some((tray, status)) = create(sender) else {
+        return;
+    };
+    cx.set_global(tray);
+    refresh(cx);
+    // APP_INDICATOR_STATUS_ACTIVE, only after the menu is available.
+    unsafe { status(cx.global::<Tray>().indicator.as_ptr(), 1) };
+    cx.spawn(async move |cx| {
+        let context = glib::MainContext::default();
+        loop {
+            for _ in 0..32 {
+                if !context.iteration(false) {
+                    break;
+                }
+            }
+            while let Ok(action) = receiver.try_recv() {
+                cx.update(|cx| dispatch(action, cx));
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+        }
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[gpui::test]
+    fn tray_has_one_tour_and_no_empty_history(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let actions = entries(cx)
+                .into_iter()
+                .filter_map(|(_, a)| a)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                actions,
+                [
+                    Action::New,
+                    Action::Clipboard,
+                    Action::Tour,
+                    Action::Settings,
+                    Action::Updates,
+                    Action::Quit
+                ]
+            );
+        });
+    }
+}

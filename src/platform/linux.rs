@@ -1,3 +1,4 @@
+pub(crate) mod indicator;
 pub(super) mod properties;
 use std::{cell::Cell, rc::Rc, time::Duration};
 

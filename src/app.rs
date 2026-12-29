@@ -98,7 +98,7 @@ fn build_window(
         },
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("com.madebydaniz.readydrop".into()),
+        app_id: Some(crate::platform::APP_ID.into()),
         ..Default::default()
     };
 
@@ -270,6 +270,46 @@ pub(crate) fn replay(entry: onboarding::Entry, cx: &mut App) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn indicator_action(action: crate::platform::indicator::Action, cx: &mut App) {
+    use crate::{platform::indicator::Action, settings::preferences};
+    match action {
+        Action::New => open_shelf(cx),
+        Action::Clipboard => {
+            if let Some(shelf) = cx
+                .windows()
+                .into_iter()
+                .find_map(|w| w.downcast::<ShelfWindow>())
+            {
+                let _ = shelf.update(cx, |shelf, w, cx| {
+                    shelf.perform(crate::ShelfAction::FromClipboard, w, cx);
+                });
+            } else {
+                let task = build_window(cx, None, None, false, None, None);
+                cx.spawn(async move |cx| {
+                    if let Ok(handle) = task.await {
+                        let _ = handle.update(cx, |shelf, w, cx| {
+                            shelf.perform(crate::ShelfAction::Paste, w, cx);
+                        });
+                    }
+                })
+                .detach();
+            }
+        }
+        Action::Pin(id) => recovery::open_pin(id, cx),
+        Action::Recent(id) => {
+            let saved = recovery::recent(cx).find(|s| s.id == id).cloned();
+            if let Some(saved) = saved {
+                recovery::present(saved, None, cx);
+            }
+        }
+        Action::Tour => replay(onboarding::Entry::Quick, cx),
+        Action::Settings => preferences::open(cx),
+        Action::Updates => preferences::check_updates(cx),
+        Action::Quit => cx.quit(),
+    }
+}
+
 pub fn run() -> io::Result<()> {
     let dir = if let Some(test) = option_env!("RD_UPDATER_TEST_PROFILE") {
         std::path::PathBuf::from(test)
@@ -305,6 +345,8 @@ pub fn run() -> io::Result<()> {
         );
         #[cfg(target_os = "macos")]
         commands::install(cx);
+        #[cfg(target_os = "linux")]
+        crate::platform::indicator::install(cx, indicator_action);
         let _recovered = recovery::recover(cx);
         crate::updates::install(cx);
         let args: Vec<_> = std::env::args_os().skip(1).collect();

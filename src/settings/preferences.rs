@@ -161,6 +161,8 @@ fn open_at(page: Option<Page>, cx: &mut App) {
         let bounds = gpui::Bounds::centered(None, extent, cx);
         cx.open_window(
             gpui::WindowOptions {
+                #[cfg(target_os = "linux")]
+                app_id: Some(crate::platform::APP_ID.into()),
                 window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
                 is_resizable: false,
                 is_minimizable: false,

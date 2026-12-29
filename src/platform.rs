@@ -1,4 +1,7 @@
+pub(crate) const APP_ID: &str = "com.madebydaniz.readydrop";
 pub(crate) mod identity;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::indicator;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
