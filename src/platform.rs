@@ -41,6 +41,23 @@ pub(crate) mod clipboard;
 use gpui::{App, PathPromptOptions, Window};
 use std::path::PathBuf;
 
+pub(crate) fn application() -> gpui::Application {
+    #[cfg(target_os = "linux")]
+    if linux::prefer_xwayland(
+        std::env::var("DISPLAY").ok().as_deref(),
+        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+        std::env::var("GDK_BACKEND").ok().as_deref(),
+        std::env::var_os("GPUI_HEADLESS").is_some(),
+    ) && x11rb::connect(None).is_ok()
+    {
+        return gpui_platform::linux(gpui::WindowingModes::X11);
+    }
+    let platform = gpui_platform::current_platform(false);
+    #[cfg(target_os = "macos")]
+    platform.set_activation_policy(gpui::ActivationPolicy::Accessory);
+    gpui::Application::with_platform(platform)
+}
+
 pub(crate) fn shake_available(_cx: &App) -> bool {
     #[cfg(target_os = "macos")]
     return macos::activation::shake_available(_cx);

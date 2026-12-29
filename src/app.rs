@@ -11,8 +11,8 @@ pub(crate) mod recovery;
 use crate::macos;
 use crate::{ShelfWindow, archive, i18n, panel_size};
 use gpui::{
-    App, AppContext, ExternalPaths, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions, prelude::*, px,
+    App, AppContext, ExternalPaths, WindowBackgroundAppearance, WindowBounds, WindowOptions,
+    prelude::*, px,
 };
 #[cfg(not(target_os = "macos"))]
 use gpui::{Bounds, Window};
@@ -88,7 +88,9 @@ fn build_window(
         display_id,
         focus: !during_drag,
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        kind: WindowKind::PopUp,
+        kind: crate::platform::shelf::window_kind(cx),
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(gpui::WindowDecorations::Client),
         titlebar: None,
         app_owns_titlebar_drag: true,
         window_background: if cfg!(target_os = "macos") {
@@ -328,10 +330,7 @@ pub fn run() -> io::Result<()> {
         }
     };
     i18n::init();
-    let platform = gpui_platform::current_platform(false);
-    #[cfg(target_os = "macos")]
-    platform.set_activation_policy(gpui::ActivationPolicy::Accessory);
-    let app = gpui::Application::with_platform(platform);
+    let app = crate::platform::application();
     #[cfg(not(target_os = "macos"))]
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {

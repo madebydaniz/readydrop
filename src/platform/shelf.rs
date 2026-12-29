@@ -1,4 +1,13 @@
 mod dock;
+
+pub(crate) fn window_kind(_cx: &gpui::App) -> gpui::WindowKind {
+    // An override-redirect popup cannot receive ordinary keyboard focus on Mutter.
+    #[cfg(target_os = "linux")]
+    if crate::platform::x11_drag(_cx) {
+        return gpui::WindowKind::Normal;
+    }
+    gpui::WindowKind::PopUp
+}
 pub(crate) use dock::{Dock, Edge, Placement};
 mod geometry;
 #[cfg(target_os = "linux")]

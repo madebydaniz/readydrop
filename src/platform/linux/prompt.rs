@@ -44,6 +44,7 @@ pub(crate) fn present(
         &title.replace('\0', "�"),
     );
     dialog.set_title("ReadyDrop");
+    dialog.set_keep_above(true);
     dialog.set_icon_name(Some("readydrop"));
     if crate::i18n::rtl() {
         dialog.set_direction(gtk::TextDirection::Rtl);

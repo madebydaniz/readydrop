@@ -88,6 +88,20 @@ fn preferred(mut get: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Offer> {
     })
 }
 
+// An xdg-toplevel has no keep-above request. GPUI X11 popups stay above
+// applications and support drag-out without changing the session environment.
+pub(super) fn prefer_xwayland(
+    display: Option<&str>,
+    wayland: Option<&str>,
+    backend: Option<&str>,
+    headless: bool,
+) -> bool {
+    !headless
+        && local_display(display)
+        && wayland.is_some_and(|s| !s.is_empty())
+        && !backend.is_some_and(|s| s.split(',').next() == Some("wayland"))
+}
+
 fn local_display(display: Option<&str>) -> bool {
     display.is_some_and(|s| {
         s.starts_with(':') && s.len() > 1 && s[1..].bytes().all(|b| b.is_ascii_digit() || b == b'.')
@@ -292,6 +306,18 @@ pub fn start_drag(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn use_floating_popups_only_with_a_local_x_display() {
+        let local = Some(":0");
+        let wayland = Some("wayland-0");
+        assert!(prefer_xwayland(local, wayland, None, false));
+        assert!(!prefer_xwayland(None, wayland, None, false));
+        assert!(!prefer_xwayland(Some("remote:10"), wayland, None, false));
+        assert!(!prefer_xwayland(local, None, None, false));
+        assert!(!prefer_xwayland(local, wayland, Some("wayland,x11"), false));
+        assert!(!prefer_xwayland(local, wayland, None, true));
+    }
 
     #[test]
     fn clipboard_mime_precedence_and_mixed_file_fallback() {
