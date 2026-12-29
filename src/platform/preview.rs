@@ -28,7 +28,7 @@ pub(crate) fn options(parent: &Window, cx: &App) -> WindowOptions {
         ..Default::default()
     }
 }
-pub(crate) fn prepare(w: &mut Window, title: &str, cx: &App) {
+pub(crate) fn prepare(w: &mut Window, _parent: gpui::AnyWindowHandle, title: &str, cx: &mut App) {
     crate::ui::theme::follow_system(w);
     w.set_window_title(title);
     #[cfg(target_os = "macos")]
@@ -37,7 +37,12 @@ pub(crate) fn prepare(w: &mut Window, title: &str, cx: &App) {
     {
         panel.setLevel(objc2_app_kit::NSFloatingWindowLevel);
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    if !cx.is_test() && super::x11_drag(cx) {
+        // Scan can finish after focus moves to another Shelf.
+        let _ = _parent.update(cx, |_, owner, _| super::shelf::float_review(w, owner));
+    }
+    #[cfg(windows)]
     let _ = cx;
 }
 pub(crate) fn close(w: &mut Window, _cx: &App) {
