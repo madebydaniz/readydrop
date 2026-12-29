@@ -105,6 +105,15 @@ impl Driver {
 pub(crate) fn download(tx: Sender<Event>, version: String, request: usize) {
     transfer(tx, version, true, request)
 }
+fn update_args(download: bool) -> &'static [&'static str] {
+    if download {
+        &["--noninteractive", "--only-download", "update", "readydrop"]
+    } else {
+        // pkcon -y also suppresses the desktop PolicyKit challenge on Ubuntu.
+        &["update", "readydrop"]
+    }
+}
+
 fn transfer(tx: Sender<Event>, version: String, download: bool, request: usize) {
     std::thread::spawn(move || {
         let result = if !packagekit() {
@@ -112,12 +121,12 @@ fn transfer(tx: Sender<Event>, version: String, download: bool, request: usize) 
         } else if version.is_empty() || candidate().as_ref() != Some(&version) {
             Stage::Failed
         } else if download {
-            if pk(&["--noninteractive", "--only-download", "update", "readydrop"]) {
+            if pk(update_args(true)) {
                 Stage::Downloaded
             } else {
                 Stage::Failed
             }
-        } else if pk(&["--noninteractive", "update", "readydrop"])
+        } else if pk(update_args(false))
             && query(
                 Command::new("/usr/bin/dpkg-query").args([
                     "--show",
@@ -152,6 +161,19 @@ mod tests {
             Event::State(Stage::Current) if expected.is_empty() => {}
             _ => panic!("PackageKit update check disagrees with expected APT state"),
         }
+    }
+
+    #[test]
+    fn only_a_confirmed_install_may_request_desktop_authorization() {
+        let download = update_args(true);
+        assert!(download.contains(&"--only-download") && download.contains(&"--noninteractive"));
+        assert_eq!(update_args(false), ["update", "readydrop"]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        Driver(tx).apply(false, "0.1.0-203", 1);
+        assert!(matches!(
+            rx.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        ));
     }
 
     #[test]
