@@ -43,8 +43,8 @@ sleep 2
 eval "$(xdotool getwindowgeometry --shell "$id")"
 echo "Smart Redaction ${WIDTH}x${HEIGHT}"
 test "$WIDTH" = 408
-# The three destination choices use one or two rows depending on font metrics.
-[[ "$HEIGHT" = 524 || "$HEIGHT" = 555 ]]
+# The native destination picker occupies a single standard field row.
+test "$HEIGHT" = 515
 setup_height=$HEIGHT
 xdotool key F1
 sleep 0.3
