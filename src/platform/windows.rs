@@ -1,6 +1,7 @@
 pub(super) mod files;
 #[cfg(local_model)]
 pub(super) mod naming;
+pub(crate) mod prompt;
 pub(super) mod properties;
 
 pub(crate) fn start_drag(

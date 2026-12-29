@@ -596,7 +596,8 @@ impl Tools {
         if !recipes.is_empty() {
             info.push(format!("{} · {}", tr("model-recipes"), recipes.join(", ")))
         }
-        let response = w.prompt(
+        let response = crate::ui::components::prompt::ask(
+            w,
             gpui::PromptLevel::Warning,
             &format!("{} · {}", tr("model-remove"), display(model)),
             Some(&info.join("\n")),

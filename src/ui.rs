@@ -22,13 +22,15 @@ pub(crate) const RIGHT: &str = "m9 6 6 6-6 6";
 pub(crate) const LEFT: &str = "m15 6-6 6 6 6";
 
 pub(crate) fn warn(window: &mut Window, cx: &mut App, title: &str, detail: &str) {
-    drop(window.prompt(
+    crate::ui::components::prompt::ask(
+        window,
         PromptLevel::Warning,
         &tr(title),
         Some(detail),
         &[tr("ok").as_str()],
         cx,
-    ));
+    )
+    .detach();
 }
 
 pub(crate) fn target(id: impl Into<ElementId>) -> Stateful<Div> {

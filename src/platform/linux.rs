@@ -1,5 +1,23 @@
 pub(crate) mod indicator;
+pub(crate) mod prompt;
 pub(super) mod properties;
+
+fn init_desktop() -> Result<(), glib::BoolError> {
+    if local_display(std::env::var("DISPLAY").ok().as_deref()) {
+        init_x11()
+    } else {
+        gtk::init()
+    }
+}
+
+fn pump() {
+    let context = glib::MainContext::default();
+    for _ in 0..32 {
+        if !context.iteration(false) {
+            break;
+        }
+    }
+}
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{App, ExternalPaths, FileDragPaths, Window};

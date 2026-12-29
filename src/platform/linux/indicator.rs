@@ -93,11 +93,7 @@ fn create(sender: async_channel::Sender<Action>) -> Option<(Tray, SetStatus)> {
     let lib = LIB
         .get_or_init(|| unsafe { Library::new("libayatana-appindicator3.so.1").ok() })
         .as_ref()?;
-    if super::local_display(std::env::var("DISPLAY").ok().as_deref()) {
-        super::init_x11().ok()?;
-    } else {
-        gtk::init().ok()?;
-    }
+    super::init_desktop().ok()?;
     // Resolve the complete GTK3 ABI before creating any native object.
     unsafe {
         let new = *lib.get::<New>(b"app_indicator_new\0").ok()?;
@@ -132,13 +128,8 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
     // APP_INDICATOR_STATUS_ACTIVE, only after the menu is available.
     unsafe { status(cx.global::<Tray>().indicator.as_ptr(), 1) };
     cx.spawn(async move |cx| {
-        let context = glib::MainContext::default();
         loop {
-            for _ in 0..32 {
-                if !context.iteration(false) {
-                    break;
-                }
-            }
+            super::pump();
             while let Ok(action) = receiver.try_recv() {
                 cx.update(|cx| dispatch(action, cx));
             }

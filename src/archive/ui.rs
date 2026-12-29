@@ -141,7 +141,7 @@ fn open_panel(mode: Mode, owner: Option<WindowHandle<ShelfWindow>>, cx: &mut App
             let _ = active.update(cx, |panel, window, cx| {
                 window.activate_window();
                 if panel.owner != owner {
-                    crate::warn(window, cx, "archives", &tr("arc-other-shelf"));
+                    crate::ui::components::prompt::inform(cx, "archives", "arc-other-shelf");
                 }
             });
             return;

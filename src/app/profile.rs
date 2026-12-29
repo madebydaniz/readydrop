@@ -442,7 +442,8 @@ pub(super) fn explain(dir: &Path, error: &io::Error) {
                     vec![tr("ok")]
                 };
                 let handle = w.window_handle();
-                let answer = w.prompt(
+                let answer = crate::ui::components::prompt::ask(
+                    w,
                     gpui::PromptLevel::Warning,
                     &tr("app-data"),
                     Some(&detail),
@@ -456,7 +457,8 @@ pub(super) fn explain(dir: &Path, error: &io::Error) {
                         let message = offer.response(&dir);
                         if let Ok(result) = cx.update(|cx| {
                             cx.update_window(handle, |_, w, cx| {
-                                w.prompt(
+                                crate::ui::components::prompt::ask(
+                                    w,
                                     gpui::PromptLevel::Info,
                                     &tr("app-data"),
                                     Some(&message),

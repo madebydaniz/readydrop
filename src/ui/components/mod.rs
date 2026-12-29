@@ -8,6 +8,7 @@ pub(crate) mod navigation;
 mod paragraph;
 pub(crate) mod picker;
 pub(crate) mod preferences;
+pub(crate) mod prompt;
 pub(crate) mod region;
 pub(crate) mod selection;
 pub(crate) mod slider;

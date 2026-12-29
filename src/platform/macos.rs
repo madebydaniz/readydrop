@@ -133,3 +133,9 @@ pub(crate) fn visible(window: &Window) -> bool {
 pub(crate) fn primary_button_down() -> bool {
     objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0
 }
+
+pub(crate) fn bundled() -> bool {
+    objc2_foundation::NSBundle::mainBundle()
+        .bundleIdentifier()
+        .is_some()
+}

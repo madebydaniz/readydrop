@@ -141,6 +141,7 @@ fn build_window(
 }
 
 pub(crate) fn install_profile(dir: &Path, locale: &str, cx: &mut App) {
+    cx.set_app_identity(crate::platform::APP_ID, "ReadyDrop");
     archive::install(cx, dir.join("archives.json"));
     crate::settings::profile::install(dir, locale, cx);
     crate::flow::video::auto::install(cx);
