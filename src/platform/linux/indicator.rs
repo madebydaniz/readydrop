@@ -99,7 +99,7 @@ fn create(sender: async_channel::Sender<Action>) -> Option<(Tray, SetStatus)> {
         let new = *lib.get::<New>(b"app_indicator_new\0").ok()?;
         let set_menu = *lib.get::<SetMenu>(b"app_indicator_set_menu\0").ok()?;
         let set_status = *lib.get::<SetStatus>(b"app_indicator_set_status\0").ok()?;
-        let raw = new(c"readydrop".as_ptr(), c"readydrop".as_ptr(), 0);
+        let raw = new(c"readydrop".as_ptr(), c"readydrop-symbolic".as_ptr(), 0);
         if raw.is_null() {
             return None;
         }
