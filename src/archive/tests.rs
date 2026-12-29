@@ -489,6 +489,44 @@ fn external(path: &Path, password: Option<&str>) {
 }
 
 #[test]
+fn seven_zip_non_power_of_two_streams_keep_distant_matches_decodable() {
+    let dir = tempdir().unwrap();
+    let mut inputs = Vec::new();
+    for distance in [37_000, 55_000] {
+        let path = dir.path().join(format!("offset-{distance}"));
+        let mut bytes = vec![0; distance];
+        for (i, b) in bytes[..2048].iter_mut().enumerate() {
+            *b = (i % 251 + 1) as u8;
+        }
+        bytes.extend_from_within(..2048);
+        fs::write(&path, bytes).unwrap();
+        inputs.push(path);
+    }
+    for compression in [
+        Compression::Fast,
+        Compression::Balanced,
+        Compression::Maximum,
+    ] {
+        let output = dir.path().join(format!("{compression:?}.7z"));
+        let options = Options {
+            format: Format::SevenZip,
+            compression,
+            ..Default::default()
+        };
+        job(scan(&inputs, &output), &output, options, None)
+            .run(Staging::new(&output).unwrap())
+            .unwrap();
+        external(&output, None);
+        let mut reader = sevenz_rust2::ArchiveReader::open(&output, Default::default()).unwrap();
+        for path in &inputs {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let decoded = reader.read_file(name).unwrap();
+            assert!(decoded == fs::read(path).unwrap(), "{compression:?} {name}");
+        }
+    }
+}
+
+#[test]
 fn both_writers_round_trip_all_levels_and_require_password_when_requested() {
     let dir = tempdir().unwrap();
     let folder = dir.path().join("نمونه");

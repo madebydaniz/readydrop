@@ -269,7 +269,9 @@ impl Job {
                     6 => 8 << 20,
                     _ => 16 << 20,
                 };
-                lzma.set_dictionary_size(bytes.min(limit) as u32);
+                // sevenz-rust2 rounds arbitrary LZMA2 dictionary sizes down in the header.
+                // Use an exact size so every encoded match fits the decoder's window.
+                lzma.set_dictionary_size((bytes.min(limit) as u32).next_power_of_two());
                 lzma.set_cancellation(self.progress.cancel.clone());
                 list.push(lzma.into());
             } else {
