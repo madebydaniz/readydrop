@@ -44,7 +44,16 @@ fetch() {
   printf 'Retrieving %s\n' "$1"
   case $base in
     file:*) cp -- "${url#file://}/$1" "$2" ;;
-    *) curl --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 15 --max-time 600 --progress-bar "$url/$1" -o "$2" ;;
+    *)
+      if command -v curl >/dev/null; then
+        curl -q --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 15 \
+          --max-time 600 --progress-bar "$url/$1" -o "$2"
+      elif command -v wget >/dev/null; then
+        wget --no-config --max-redirect=0 --tries=4 --timeout=15 --progress=bar:force \
+          ${SSL_CERT_FILE:+--ca-certificate="$SSL_CERT_FILE"} -O "$2" "$url/$1"
+      else
+        die 'HTTPS installation requires curl or wget. Use a verified DEB instead.'
+      fi ;;
   esac
 }
 verify() { printf '%s  %s\n' "$1" "$2" | sha256sum --check -; }

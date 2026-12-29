@@ -26,10 +26,12 @@ The QA operator supplies the SHA-256 of the installer script and repository keyr
 
 For a dry run insert `--dry-run` before the channel. To enroll an installed DEB without upgrading it, use `--enroll-only` before the channel. Then check for updates from ReadyDrop. The installer checks the OS, host architecture, public keyring, signed Release date and expiry, channel, index and package checksums, identity and version before requesting privileges. It refuses to switch channels or install an earlier version. Re-running on the same release can enroll the source without reinstalling. The user explicitly opts in by running the command. Do not pipe a downloaded installer to sudo.
 
+HTTPS installation uses curl or GNU Wget. Use a direct URL without redirects. If neither downloader is present, use the verified DEB.
+
 Future production template only. Set BASE to the approved HTTPS origin with the installation script at install.sh and architecture-specific indexes under updates/stable. Obtain SCRIPT and KEY through a separate authenticated channel.
 
 ```sh
-( set -eu; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; curl --proto '=https' -fS --retry 3 "${BASE:?}/install.sh" -o install.sh; printf '%s  install.sh\n' "${SCRIPT:?}" | sha256sum -c -; bash ./install.sh stable "$BASE" "${KEY:?}" )
+( set -eu; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; case "${BASE:?}" in https://*) ;; *) exit 1 ;; esac; if command -v curl >/dev/null; then curl -q --proto '=https' -fS --retry 3 "$BASE/install.sh" -o install.sh; else wget --no-config --max-redirect=0 --tries=4 --timeout=15 -O install.sh "$BASE/install.sh"; fi; printf '%s  install.sh\n' "${SCRIPT:?}" | sha256sum -c -; bash ./install.sh stable "$BASE" "${KEY:?}" )
 ```
 
 ## Updates and removal
