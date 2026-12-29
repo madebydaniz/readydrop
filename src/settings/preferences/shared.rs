@@ -276,7 +276,8 @@ impl Preferences {
             .when(recovery::recent(cx).next().is_some(), |s| {
                 s.child(pill("clear-data", "clear-history").on_click(cx.listener(
                     |_, _, window, cx| {
-                        let answer = window.prompt(
+                        let answer = crate::ui::components::prompt::ask(
+                            window,
                             gpui::PromptLevel::Warning,
                             &tr("clear-history"),
                             Some(&tr("clear-help")),

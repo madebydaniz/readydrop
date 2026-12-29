@@ -6,6 +6,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && dpkg-query -S /opt/readydrop/readydrop \
     && grep -Fx '[512x512/apps]' /usr/share/icons/hicolor/index.theme \
     && grep -Fx 'Icon=readydrop' /usr/share/applications/com.madebydaniz.readydrop.desktop \
+    && test -s /usr/share/icons/hicolor/scalable/status/readydrop-symbolic.svg \
     && test -s /usr/share/icons/hicolor/512x512/apps/readydrop.png \
     && useradd --create-home qa
 COPY qa /tmp/ReadyDropQA

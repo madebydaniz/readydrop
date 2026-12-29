@@ -1,7 +1,6 @@
 use crate::{
     ShelfWindow,
     app::{open_window, recovery},
-    i18n::tr,
     macos::{self, activation::alert},
     platform::clipboard,
     settings::activation::{Activation, Destination},
@@ -13,7 +12,7 @@ pub fn paste(cx: &mut App) {
         let result = task.await;
         cx.update(|cx| match result {
             Ok(Some(files)) => deliver(files, cx),
-            Ok(None) => alert(cx, "clipboard-empty", tr("copy-first")),
+            Ok(None) => crate::ui::components::prompt::inform(cx, "clipboard-empty", "copy-first"),
             Err(error) => alert(cx, "add-failed", error.to_string()),
         });
     })

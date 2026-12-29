@@ -1,4 +1,9 @@
+pub(crate) const APP_ID: &str = "com.madebydaniz.readydrop";
 pub(crate) mod identity;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{indicator, prompt};
+#[cfg(windows)]
+pub(crate) use windows::prompt;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -35,6 +40,23 @@ pub(crate) fn x11_drag(cx: &gpui::App) -> bool {
 pub(crate) mod clipboard;
 use gpui::{App, PathPromptOptions, Window};
 use std::path::PathBuf;
+
+pub(crate) fn application() -> gpui::Application {
+    #[cfg(target_os = "linux")]
+    if linux::prefer_xwayland(
+        std::env::var("DISPLAY").ok().as_deref(),
+        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+        std::env::var("GDK_BACKEND").ok().as_deref(),
+        std::env::var_os("GPUI_HEADLESS").is_some(),
+    ) && x11rb::connect(None).is_ok()
+    {
+        return gpui_platform::linux(gpui::WindowingModes::X11);
+    }
+    let platform = gpui_platform::current_platform(false);
+    #[cfg(target_os = "macos")]
+    platform.set_activation_policy(gpui::ActivationPolicy::Accessory);
+    gpui::Application::with_platform(platform)
+}
 
 pub(crate) fn shake_available(_cx: &App) -> bool {
     #[cfg(target_os = "macos")]

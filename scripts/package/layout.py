@@ -117,6 +117,9 @@ def linux(layout, dest, name, version, build, release):
     run('gdk-pixbuf-thumbnailer', '-s', '512', Path('assets/readydrop.png').resolve(), icon)
     if struct.unpack('>II', icon.read_bytes()[16:24]) != (512, 512):
         raise ValueError('Unexpected launcher icon dimensions')
+    status = share / 'icons/hicolor/scalable/status/readydrop-symbolic.svg'
+    status.parent.mkdir(parents=True)
+    shutil.copyfile('assets/readydrop-symbolic.svg', status)
     desktop.parent.mkdir(parents=True)
     desktop.write_text('[Desktop Entry]\nType=Application\nName=ReadyDrop\nIcon=readydrop\n'
                        'Exec=/opt/readydrop/readydrop\nTerminal=false\nCategories=Utility;\n')

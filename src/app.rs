@@ -11,8 +11,8 @@ pub(crate) mod recovery;
 use crate::macos;
 use crate::{ShelfWindow, archive, i18n, panel_size};
 use gpui::{
-    App, AppContext, ExternalPaths, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions, prelude::*, px,
+    App, AppContext, ExternalPaths, WindowBackgroundAppearance, WindowBounds, WindowOptions,
+    prelude::*, px,
 };
 #[cfg(not(target_os = "macos"))]
 use gpui::{Bounds, Window};
@@ -88,7 +88,9 @@ fn build_window(
         display_id,
         focus: !during_drag,
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        kind: WindowKind::PopUp,
+        kind: crate::platform::shelf::window_kind(cx),
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(gpui::WindowDecorations::Client),
         titlebar: None,
         app_owns_titlebar_drag: true,
         window_background: if cfg!(target_os = "macos") {
@@ -98,7 +100,7 @@ fn build_window(
         },
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("com.madebydaniz.readydrop".into()),
+        app_id: Some(crate::platform::APP_ID.into()),
         ..Default::default()
     };
 
@@ -141,6 +143,7 @@ fn build_window(
 }
 
 pub(crate) fn install_profile(dir: &Path, locale: &str, cx: &mut App) {
+    cx.set_app_identity(crate::platform::APP_ID, "ReadyDrop");
     archive::install(cx, dir.join("archives.json"));
     crate::settings::profile::install(dir, locale, cx);
     crate::flow::video::auto::install(cx);
@@ -270,6 +273,47 @@ pub(crate) fn replay(entry: onboarding::Entry, cx: &mut App) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn indicator_action(action: crate::platform::indicator::Action, cx: &mut App) {
+    use crate::{platform::indicator::Action, settings::preferences};
+    match action {
+        Action::New => open_shelf(cx),
+        Action::Clipboard => {
+            if let Some(shelf) = cx
+                .windows()
+                .into_iter()
+                .find_map(|w| w.downcast::<ShelfWindow>())
+            {
+                let _ = shelf.update(cx, |shelf, w, cx| {
+                    shelf.perform(crate::ShelfAction::FromClipboard, w, cx);
+                });
+            } else {
+                let task = build_window(cx, None, None, false, None, None);
+                cx.spawn(async move |cx| {
+                    if let Ok(handle) = task.await {
+                        let _ = handle.update(cx, |shelf, w, cx| {
+                            shelf.perform(crate::ShelfAction::Paste, w, cx);
+                        });
+                    }
+                })
+                .detach();
+            }
+        }
+        Action::Pin(id) => recovery::open_pin(id, cx),
+        Action::Recent(id) => {
+            let saved = recovery::recent(cx).find(|s| s.id == id).cloned();
+            if let Some(saved) = saved {
+                recovery::present(saved, None, cx);
+            }
+        }
+        Action::Tour => replay(onboarding::Entry::Quick, cx),
+        Action::About => preferences::open_about(cx),
+        Action::Settings => preferences::open(cx),
+        Action::Updates => preferences::check_updates(cx),
+        Action::Quit => cx.quit(),
+    }
+}
+
 pub fn run() -> io::Result<()> {
     let dir = if let Some(test) = option_env!("RD_UPDATER_TEST_PROFILE") {
         std::path::PathBuf::from(test)
@@ -287,10 +331,7 @@ pub fn run() -> io::Result<()> {
         }
     };
     i18n::init();
-    let platform = gpui_platform::current_platform(false);
-    #[cfg(target_os = "macos")]
-    platform.set_activation_policy(gpui::ActivationPolicy::Accessory);
-    let app = gpui::Application::with_platform(platform);
+    let app = crate::platform::application();
     #[cfg(not(target_os = "macos"))]
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {
@@ -305,6 +346,8 @@ pub fn run() -> io::Result<()> {
         );
         #[cfg(target_os = "macos")]
         commands::install(cx);
+        #[cfg(target_os = "linux")]
+        crate::platform::indicator::install(cx, indicator_action);
         let _recovered = recovery::recover(cx);
         crate::updates::install(cx);
         let args: Vec<_> = std::env::args_os().skip(1).collect();

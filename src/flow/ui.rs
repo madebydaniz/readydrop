@@ -611,7 +611,11 @@ impl Panel {
                         view.update(cx, |v, cx| {
                             s.present(&report.files, retry, v, w, cx);
                             if close {
-                                v.notify_result(s.result_text(&report), cx);
+                                crate::ui::components::prompt::summary(
+                                    cx,
+                                    s.step().tool.label(),
+                                    s.result_text(&report),
+                                );
                                 v.restore_shelf(w, cx);
                             }
                         });

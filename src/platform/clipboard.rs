@@ -81,9 +81,16 @@ pub fn read(cx: &App) -> Import {
                 let offers = cx
                     .background_spawn(async { super::linux::wayland_clipboard() })
                     .await;
-                cx.update(|cx| match offers {
-                    Some(offer) => import(vec![offer], cx),
-                    None => fallback(cx),
+                cx.update(|cx| {
+                    let offer = super::linux::resolve_wayland(
+                        offers,
+                        std::env::var("DISPLAY").ok().as_deref(),
+                        super::linux::x11_clipboard,
+                    );
+                    match offer {
+                        Some(offer) => import(vec![offer], cx),
+                        None => fallback(cx),
+                    }
                 })
                 .await
             });
@@ -154,10 +161,9 @@ fn write(items: Vec<Output>, cx: &mut App) -> io::Result<()> {
         #[cfg(target_os = "macos")]
         return super::macos::clipboard::write(&items);
         #[cfg(target_os = "linux")]
-        if cx.compositor_name() != "X11"
-            || !items
-                .iter()
-                .all(|item| matches!(item.value, Value::Text(_)))
+        if !items
+            .iter()
+            .all(|item| matches!(item.value, Value::Text(_)))
         {
             return super::linux::copy(&items, cx);
         }

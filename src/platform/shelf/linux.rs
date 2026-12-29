@@ -41,6 +41,23 @@ impl Host {
         })
     }
 
+    pub(super) fn keep_above(&self) -> Option<()> {
+        use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
+        let atom = |name: &[u8]| Some(self.conn.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        let state = atom(b"_NET_WM_STATE")?;
+        let above = atom(b"_NET_WM_STATE_ABOVE")?;
+        let request = ClientMessageEvent::new(32, self.id, state, [1, above, 0, 1, 0]);
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT,
+                request,
+            )
+            .ok()?;
+        self.conn.flush().ok()
+    }
+
     pub fn current(&self) -> Option<(Rect, Area)> {
         let size = self.conn.get_geometry(self.id).ok()?;
         let offset = self

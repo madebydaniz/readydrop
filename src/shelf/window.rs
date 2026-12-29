@@ -67,7 +67,6 @@ pub(crate) struct ShelfWindow {
     pub(crate) retry: Option<archive::Retry>,
     pub(crate) running: Option<archive::Progress>,
     pub(crate) autosave: Option<gpui::Task<()>>,
-    pub(crate) feedback: Option<(String, gpui::Task<()>)>,
     pub(crate) scan_task: Option<gpui::Task<()>>,
     pub(crate) settings: Settings,
     pub(crate) title: String,
@@ -148,7 +147,6 @@ impl ShelfWindow {
             running: None,
             autosave: None,
             scan_task: None,
-            feedback: None,
             settings: Settings::default(),
             title: "ReadyDrop".into(),
             title_task: None,
@@ -238,18 +236,6 @@ impl ShelfWindow {
             self.sync_title(window, cx);
         }
         self.watch_files(window, cx);
-    }
-
-    pub(crate) fn notify_result(&mut self, text: String, cx: &mut Context<Self>) {
-        let task = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = this.update(cx, |v, cx| {
-                v.feedback = None;
-                cx.notify()
-            });
-        });
-        self.feedback = Some((text, task));
-        cx.notify();
     }
 
     pub(crate) fn show_new(paths: Vec<PathBuf>, cx: &mut Context<Self>) {

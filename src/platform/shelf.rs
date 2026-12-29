@@ -27,6 +27,15 @@ use std::{
 };
 type Dimensions = (f64, f64);
 
+pub(crate) fn window_kind(_cx: &gpui::App) -> gpui::WindowKind {
+    // An override-redirect popup cannot receive ordinary keyboard focus on Mutter.
+    #[cfg(target_os = "linux")]
+    if crate::platform::x11_drag(_cx) {
+        return gpui::WindowKind::Normal;
+    }
+    gpui::WindowKind::PopUp
+}
+
 // AppKit provides a blurred backing. Other hosts need a more opaque fill.
 pub(crate) fn surface_alpha(dark: bool) -> u32 {
     if cfg!(target_os = "macos") {
@@ -161,6 +170,14 @@ impl Motion {
             return None;
         }
         let host = Rc::new(Host::new(window)?);
+        #[cfg(target_os = "linux")]
+        {
+            // Mutter may only manage the XWayland surface after the first buffer arrives.
+            let mapped = host.clone();
+            window.on_next_frame(move |_, _| {
+                let _ = mapped.keep_above();
+            });
+        }
         let (r, area) = host.current()?;
         let requested = dimensions(size);
         let to = area.target(r, requested);

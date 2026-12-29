@@ -1133,20 +1133,6 @@ impl Render for ShelfWindow {
                         |el, t| el.opacity(0.68 * ((1. - t) * 3.).min(1.)),
                     ),
             )
-            .when_some(self.feedback.as_ref(), |el, (text, _)| {
-                el.child(
-                    div()
-                        .absolute()
-                        .bottom(px(11.))
-                        .rounded_full()
-                        .bg(rgb(colors.text))
-                        .text_color(rgb(colors.background))
-                        .text_size(px(12.))
-                        .px(px(12.))
-                        .py(px(5.))
-                        .child(text.clone()),
-                )
-            })
             .when_some(self.popup, |el, popup| {
                 el.child(self.menu(popup, colors, _window.viewport_size(), cx))
             })

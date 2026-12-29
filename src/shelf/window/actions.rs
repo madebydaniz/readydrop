@@ -277,7 +277,9 @@ impl ShelfWindow {
             let _ = this.update_in(cx, |view, window, cx| match result {
                 Ok(Some(files)) if drop => view.dropped(files.paths(), window, cx),
                 Ok(Some(files)) => view.collect(files.paths(), window, cx),
-                Ok(None) => warn(window, cx, "clipboard-empty", &tr("copy-first")),
+                Ok(None) => {
+                    crate::ui::components::prompt::inform(cx, "clipboard-empty", "copy-first")
+                }
                 Err(error) => warn(window, cx, "add-failed", &error.to_string()),
             });
         })
@@ -358,7 +360,11 @@ impl ShelfWindow {
                         Ok(Some(files)) => {
                             cx.defer(move |cx| crate::open_window(cx, None, Some(files), false))
                         }
-                        Ok(None) => warn(window, cx, "clipboard-empty", &tr("copy-first")),
+                        Ok(None) => crate::ui::components::prompt::inform(
+                            cx,
+                            "clipboard-empty",
+                            "copy-first",
+                        ),
                         Err(e) => warn(window, cx, "add-failed", &e.to_string()),
                     });
                 })

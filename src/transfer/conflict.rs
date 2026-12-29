@@ -159,15 +159,35 @@ impl Question {
                     apply_all,
                 });
             }
+            #[cfg(any(target_os = "linux", windows))]
+            if let Some(reply) = shelf
+                .update_in(cx, |_, window, cx| {
+                    crate::platform::prompt::present(
+                        window,
+                        cx,
+                        PromptLevel::Warning,
+                        &tr(self.message),
+                        Some(&self.detail),
+                        &self.choices.iter().map(Choice::button).collect::<Vec<_>>(),
+                        Some(&tr("transfer-apply-all")),
+                    )
+                })
+                .ok()?
+            {
+                let (index, apply_all) = reply.await?;
+                shelf.upgrade()?;
+                return Some(Answer {
+                    choice: *self.choices.get(index)?,
+                    apply_all,
+                });
+            }
             return super::dialog::present(self, shelf, cx).await;
         }
         let response = shelf
             .update_in(cx, |_view, window, cx| {
-                // Linux renders GPUI prompts inside the shelf.
-                #[cfg(target_os = "linux")]
-                _view.resize_panel(crate::panel_size(true), window, cx);
                 let buttons: Vec<_> = self.choices.iter().map(Choice::button).collect();
-                window.prompt(
+                crate::ui::components::prompt::ask(
+                    window,
                     PromptLevel::Warning,
                     &tr(self.message),
                     Some(&self.detail),
@@ -177,12 +197,6 @@ impl Question {
             })
             .ok()?;
         let answer = response.await;
-        #[cfg(target_os = "linux")]
-        shelf
-            .update_in(cx, |view, window, cx| {
-                view.resize_panel(crate::panel_size(view.expanded), window, cx);
-            })
-            .ok()?;
         shelf.upgrade()?;
         Some(Answer {
             choice: *self.choices.get(answer.ok()?)?,

@@ -1,9 +1,7 @@
 use crate::{
     ShelfWindow,
-    i18n::tr,
     identity::Identity,
     shelf::{Item, Shelf, Source},
-    warn,
 };
 use encoding_rs::{DecoderResult, UTF_8};
 use gpui::{ClipboardItem, Context, Window, prelude::*};
@@ -14,9 +12,9 @@ pub fn copy(shelf: &Shelf, window: &mut Window, cx: &mut Context<ShelfWindow>) {
     let task = cx.background_spawn(async move { combined(&sources) });
     cx.spawn_in(window, async move |this, cx| {
         let text = task.await;
-        let _ = this.update_in(cx, |_, w, cx| {
+        let _ = this.update_in(cx, |_, _, cx| {
             if text.is_empty() {
-                warn(w, cx, "menu-text", &tr("menu-text-empty"));
+                crate::ui::components::prompt::inform(cx, "menu-text", "menu-text-empty");
             } else {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
