@@ -69,11 +69,17 @@ fn preferred(mut get: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Offer> {
     })
 }
 
-pub fn wayland_clipboard() -> Option<Offer> {
+fn local_display(display: Option<&str>) -> bool {
+    display.is_some_and(|s| {
+        s.starts_with(':') && s.len() > 1 && s[1..].bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    })
+}
+
+pub fn wayland_clipboard() -> Result<Option<Offer>, wl_clipboard_rs::paste::Error> {
     use std::io::Read;
     use wl_clipboard_rs::paste::{ClipboardType, MimeType, Seat, get_contents, get_mime_types};
-    let targets = get_mime_types(ClipboardType::Regular, Seat::Unspecified).ok()?;
-    preferred(|mime| {
+    let targets = get_mime_types(ClipboardType::Regular, Seat::Unspecified)?;
+    Ok(preferred(|mime| {
         if !targets.contains(mime) {
             return None;
         }
@@ -87,7 +93,23 @@ pub fn wayland_clipboard() -> Option<Offer> {
         const LIMIT: u64 = 128 << 20;
         let n = pipe.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
         (n as u64 <= LIMIT).then_some(bytes)
-    })
+    }))
+}
+
+// Mutter can mirror URI lists to XWayland even when it lacks data-control.
+// GTK access must stay on the main thread.
+pub fn resolve_wayland(
+    result: Result<Option<Offer>, wl_clipboard_rs::paste::Error>,
+    display: Option<&str>,
+    bridge: impl FnOnce() -> Option<Offer>,
+) -> Option<Offer> {
+    match result {
+        Ok(offer) => offer,
+        Err(wl_clipboard_rs::paste::Error::MissingProtocol { .. }) if local_display(display) => {
+            bridge()
+        }
+        Err(_) => None,
+    }
 }
 
 pub fn x11_clipboard() -> Option<Offer> {
@@ -145,20 +167,22 @@ fn formats(items: &[Output], drag: bool) -> std::io::Result<Formats> {
 }
 
 pub fn copy(items: &[Output], cx: &mut App) -> std::io::Result<()> {
-    let data = formats(items, false)?;
     if cx.compositor_name() == "Wayland" {
-        use wl_clipboard_rs::copy::{MimeSource, MimeType, Options, Source};
-        let sources = data
+        use wl_clipboard_rs::copy::{Error, MimeSource, MimeType, Options, Source};
+        let sources = formats(items, false)?
             .into_iter()
             .map(|(mime, bytes)| MimeSource {
                 mime_type: MimeType::Specific(mime.into()),
                 source: Source::Bytes(bytes.into_boxed_slice()),
             })
             .collect();
-        return Options::new()
-            .copy_multi(sources)
-            .map_err(std::io::Error::other);
+        match Options::new().copy_multi(sources) {
+            Err(Error::MissingProtocol { .. })
+                if local_display(std::env::var("DISPLAY").ok().as_deref()) => {}
+            result => return result.map_err(std::io::Error::other),
+        }
     }
+    let data = formats(items, false)?;
     init_x11().map_err(std::io::Error::other)?;
     let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
     let targets: Vec<_> = data
@@ -276,6 +300,37 @@ mod tests {
             formats[0].1,
             b"file:///tmp/file%20a\r\nfile:///tmp/file%20b\r\n"
         );
+    }
+
+    #[test]
+    fn wayland_missing_data_control_uses_local_bridge_only() {
+        use wl_clipboard_rs::paste::Error;
+        let missing = || {
+            Err(Error::MissingProtocol {
+                name: "ext_data_control_manager_v1",
+                version: 1,
+            })
+        };
+        let bridge = || {
+            preferred(|mime| match mime {
+                "text/uri-list" => Some(b"file:///tmp/one%20file.png\r\n".to_vec()),
+                "text/plain" => Some(b"/tmp/one file.png".to_vec()),
+                _ => None,
+            })
+        };
+        let result = resolve_wayland(missing(), Some(":0"), bridge).unwrap();
+        assert_eq!(result.files, [std::path::Path::new("/tmp/one file.png")]);
+        assert!(result.text.is_none());
+        let unexpected = || panic!("unexpected clipboard access");
+        for display in [None, Some(""), Some("remote:0"), Some("localhost:10.0")] {
+            assert!(resolve_wayland(missing(), display, unexpected).is_none());
+        }
+        assert!(resolve_wayland(Err(Error::ClipboardEmpty), Some(":0"), unexpected).is_none());
+        assert!(resolve_wayland(Ok(None), Some(":0"), unexpected).is_none());
+        let text = preferred(|mime| (mime == "text/plain").then(|| b"/tmp/file".to_vec()));
+        let result = resolve_wayland(Ok(text), Some(":0"), unexpected).unwrap();
+        assert!(result.files.is_empty());
+        assert_eq!(result.text.as_deref(), Some("/tmp/file"));
     }
 
     #[test]
