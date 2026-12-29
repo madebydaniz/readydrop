@@ -170,6 +170,14 @@ impl Motion {
             return None;
         }
         let host = Rc::new(Host::new(window)?);
+        #[cfg(target_os = "linux")]
+        {
+            // Mutter may only manage the XWayland surface after the first buffer arrives.
+            let mapped = host.clone();
+            window.on_next_frame(move |_, _| {
+                let _ = mapped.keep_above();
+            });
+        }
         let (r, area) = host.current()?;
         let requested = dimensions(size);
         let to = area.target(r, requested);
