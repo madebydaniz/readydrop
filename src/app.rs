@@ -300,6 +300,8 @@ fn indicator_action(action: crate::platform::indicator::Action, cx: &mut App) {
             }
         }
         Action::Pin(id) => recovery::open_pin(id, cx),
+        Action::History => (),
+        Action::ClearHistory => recovery::clear(cx),
         Action::Recent(id) => {
             let saved = recovery::recent(cx).find(|s| s.id == id).cloned();
             if let Some(saved) = saved {

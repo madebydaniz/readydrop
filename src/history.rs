@@ -14,6 +14,30 @@ use crate::{Settings, Sort, settings::COLORS};
 
 const LIMIT: usize = 50;
 
+pub(crate) fn history_date(seconds: u64) -> String {
+    let Some(stamp) = i64::try_from(seconds)
+        .ok()
+        .and_then(|s| jiff::Timestamp::from_second(s).ok())
+    else {
+        return "—".into();
+    };
+    let now = jiff::Zoned::now();
+    let local = stamp.to_zoned(now.time_zone().clone());
+    if local.date() == now.date() {
+        return format!(
+            "{}, {}",
+            crate::i18n::tr("history-today"),
+            local.strftime("%H:%M")
+        );
+    }
+    let pattern = match crate::i18n::locale() {
+        "de" => "%d.%m.%y, %H:%M",
+        "fa" => "%Y/%m/%d, %H:%M",
+        _ => "%m/%d/%y, %H:%M",
+    };
+    local.strftime(pattern).to_string()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedShelf {
     #[serde(default = "Uuid::new_v4")]
