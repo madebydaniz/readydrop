@@ -70,6 +70,20 @@ for n in {1..100}; do
 done
 xdotool windowfocus "$review"
 echo "Review $WIDTH x $HEIGHT"
+# Xvfb has no window manager. Check the relationship that keeps the review
+# above its floating Shelf without making unrelated windows transient.
+python3 - "$review" "$id" <<'PYTHON'
+import ctypes as c
+import sys
+
+x = c.CDLL("libX11.so.6")
+x.XOpenDisplay.restype = c.c_void_p
+display = c.c_void_p(x.XOpenDisplay(None))
+parent = c.c_ulong()
+assert display and x.XGetTransientForHint(display, c.c_ulong(int(sys.argv[1])), c.byref(parent)), "Missing Review owner"
+assert parent.value == int(sys.argv[2]), "Review belongs to the wrong Shelf"
+print("Review transient for its owning Shelf")
+PYTHON
 xdotool mousemove --window "$review" "$((WIDTH-190))" 235
 sleep 0.5
 xdotool click 1

@@ -1,4 +1,4 @@
-use super::{Area, Rect};
+use super::{Area, Rc, Rect};
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use x11rb::{
@@ -8,6 +8,7 @@ use x11rb::{
         xproto::{AtomEnum, ConfigureWindowAux, ConnectionExt as _, KeyButMask},
     },
     rust_connection::RustConnection,
+    wrapper::ConnectionExt as _,
 };
 
 pub(super) struct Host {
@@ -19,13 +20,34 @@ pub(super) struct Host {
     work: u32,
 }
 
+fn xid(w: &Window) -> Option<u32> {
+    let RawWindowHandle::Xcb(h) = HasWindowHandle::window_handle(w).ok()?.as_raw() else {
+        return None;
+    };
+    Some(h.window.get())
+}
+
+pub(in crate::platform) fn float_review(w: &Window, owner: &Window) -> Option<()> {
+    let host = Host::new(w)?;
+    host.conn
+        .change_property32(
+            x11rb::protocol::xproto::PropMode::REPLACE,
+            host.id,
+            AtomEnum::WM_TRANSIENT_FOR,
+            AtomEnum::WINDOW,
+            &[xid(owner)?],
+        )
+        .ok()?
+        .check()
+        .ok()?;
+    Rc::new(host).float_after_map(w);
+    Some(())
+}
+
 impl Host {
     pub fn new(w: &Window) -> Option<Self> {
         // Wayland deliberately delegates positioning to the compositor.
-        let RawWindowHandle::Xcb(h) = HasWindowHandle::window_handle(w).ok()?.as_raw() else {
-            return None;
-        };
-        let id = h.window.get();
+        let id = xid(w)?;
         let (conn, _) = x11rb::connect(None).ok()?;
         let root = conn.get_geometry(id).ok()?.reply().ok()?.root;
         let atom = |name: &[u8]| Some(conn.intern_atom(false, name).ok()?.reply().ok()?.atom);
@@ -41,7 +63,14 @@ impl Host {
         })
     }
 
-    pub(super) fn keep_above(&self) -> Option<()> {
+    pub(super) fn float_after_map(self: Rc<Self>, window: &Window) {
+        // Mutter may only manage the XWayland surface after the first buffer arrives.
+        window.on_next_frame(move |_, _| {
+            let _ = self.keep_above();
+        });
+    }
+
+    fn keep_above(&self) -> Option<()> {
         use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
         let atom = |name: &[u8]| Some(self.conn.intern_atom(false, name).ok()?.reply().ok()?.atom);
         let state = atom(b"_NET_WM_STATE")?;

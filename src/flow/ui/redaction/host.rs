@@ -23,14 +23,15 @@ impl Panel {
         self.opening = true;
         let options = preview::options(w, cx);
         let panel = cx.entity();
-        let owner = self.owner.window_id();
+        let parent = self.owner;
+        let owner = parent.window_id();
         cx.defer(move |cx| {
             if panel.read(cx).owner.read(cx).is_err() {
                 return;
             }
             let content = panel.clone();
             let opening = cx.open_window(options, move |w, cx| {
-                preview::prepare(w, &tr("red-title"), cx);
+                preview::prepare(w, parent.into(), &tr("red-title"), cx);
                 w.focus(&content.read(cx).focus.clone(), cx);
                 let weak = content.downgrade();
                 w.on_window_should_close(cx, move |w, cx| {
