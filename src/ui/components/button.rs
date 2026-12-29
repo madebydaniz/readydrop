@@ -27,7 +27,7 @@ enum Face {
     CheckRow,
     Icon(&'static str),
     Info,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     Picker,
     Input {
         focused: bool,
@@ -51,7 +51,7 @@ impl Control {
         Self(element, Face::Plain)
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(super) fn picker(element: Stateful<Div>) -> Self {
         Self(element, Face::Picker)
     }
@@ -105,7 +105,7 @@ impl RenderOnce for Control {
                 .hover(|s| s.bg(rgba(colors.hover)))
                 .active(|s| s.bg(rgba(colors.pressed)))
                 .child(icon(path, 17., colors.text)),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Face::Picker => self.0.hover(|s| s.bg(rgba(colors.hover))).child(
                 gpui::div()
                     .flex()

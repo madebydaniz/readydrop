@@ -18,10 +18,25 @@ const CATALOGS: &[Catalog] = catalogs![
     "vi", "zh", "zh-TW"
 ];
 static ENGLISH: LazyLock<Bundle> = LazyLock::new(|| bundle(CATALOGS[0]));
-static LOCAL: RwLock<Language> = RwLock::new(Language {
-    tag: "en",
-    translations: None,
-});
+fn with_language<R>(f: impl FnOnce(&RwLock<Language>) -> R) -> R {
+    const DEFAULT: Language = Language {
+        tag: "en",
+        translations: None,
+    };
+    #[cfg(not(test))]
+    {
+        static LOCAL: RwLock<Language> = RwLock::new(DEFAULT);
+        f(&LOCAL)
+    }
+    #[cfg(test)]
+    {
+        // Parallel GPUI tests each run their own application on a separate thread.
+        thread_local! {
+            static LOCAL: RwLock<Language> = const { RwLock::new(DEFAULT) };
+        }
+        LOCAL.with(f)
+    }
+}
 
 struct Language {
     tag: &'static str,
@@ -137,11 +152,11 @@ pub fn init() {
 
 pub fn set_language(preference: &str) {
     let next = Language::new(preference);
-    *LOCAL.write().unwrap() = next;
+    with_language(|language| *language.write().unwrap() = next);
 }
 
 pub fn locale() -> &'static str {
-    LOCAL.read().unwrap().tag
+    with_language(|language| language.read().unwrap().tag)
 }
 
 pub fn rtl() -> bool {
@@ -156,7 +171,7 @@ fn lookup(bundle: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<Strin
 }
 
 fn translate(key: &str, args: Option<&FluentArgs>) -> String {
-    LOCAL.read().unwrap().translate(key, args)
+    with_language(|language| language.read().unwrap().translate(key, args))
 }
 
 pub fn tr(key: &str) -> String {
@@ -207,6 +222,19 @@ mod tests {
         for tag in ["zh", "zh-CN", "zh-SG", "zh-Hans-TW"] {
             assert_eq!(resolve([tag]).0, "zh");
         }
+    }
+
+    #[test]
+    fn parallel_test_apps_keep_their_own_layout_direction() {
+        set_language("en");
+        std::thread::spawn(|| {
+            set_language("fa");
+            assert!(rtl());
+        })
+        .join()
+        .unwrap();
+        assert_eq!(locale(), "en");
+        assert!(!rtl());
     }
 
     #[test]

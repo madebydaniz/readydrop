@@ -21,6 +21,8 @@ pub(crate) fn choice_label(label: &str) -> String {
 
 #[derive(Default)]
 pub(crate) struct Pickers {
+    #[cfg(target_os = "linux")]
+    inline_fallback: std::rc::Rc<std::cell::Cell<bool>>,
     #[cfg(target_os = "macos")]
     dismissal: Rc<Cell<Option<menu::Dismissal>>>,
 }
@@ -70,14 +72,21 @@ impl Pickers {
         choices: &'static [(T, &'static str)],
         apply: impl Fn(T, &mut App) + Clone + 'static,
     ) -> super::form::ControlGroup {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             use gpui::{div, px};
+            #[cfg(target_os = "linux")]
+            let fallback = self.inline_fallback.clone();
+            #[cfg(target_os = "linux")]
+            if fallback.get() {
+                return super::form::ControlGroup(inline(id, selected, choices, apply));
+            }
             let key = choices
                 .iter()
                 .find(|(value, _)| *value == selected)
                 .unwrap_or(&choices[0])
                 .1;
+            #[cfg(target_os = "macos")]
             let dismissal = self.dismissal.clone();
             let trigger = super::button::control(id)
                 .debug_selector(move || id.to_owned())
@@ -89,20 +98,32 @@ impl Pickers {
                 .rounded_full()
                 .when(crate::i18n::rtl(), |s| s.flex_row_reverse())
                 .child(choice_label(key))
-                .on_click(move |event, w, cx| {
+                .on_click(move |_event, w, cx| {
                     let apply = apply.clone();
+                    #[cfg(target_os = "linux")]
+                    if !crate::platform::menu::choose_value(
+                        choices,
+                        selected,
+                        move |value, _, cx| apply(value, cx),
+                        w,
+                        cx,
+                    ) {
+                        fallback.set(true);
+                        w.refresh();
+                    }
+                    #[cfg(target_os = "macos")]
                     dismissal.set(menu::choose_value(
                         choices,
                         Some(selected),
                         move |value, _, cx| apply(value, cx),
-                        event.position(),
+                        _event.position(),
                         w,
                         cx,
                     ));
                 });
             super::form::ControlGroup(div().flex().child(super::button::Control::picker(trigger)))
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         super::form::ControlGroup(inline(id, selected, choices, apply))
     }
 }

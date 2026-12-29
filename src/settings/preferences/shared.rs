@@ -191,7 +191,46 @@ impl Preferences {
             &crate::Sort::OPTIONS,
             |v, cx| Profile::edit(cx, |p| p.sort = v),
         );
-        group(dark).child(setting(ui::SLIDERS, "pref-sort", None, picker))
+        let sort = setting(ui::SLIDERS, "pref-sort", None, picker);
+        #[cfg(not(target_os = "linux"))]
+        return group(dark).child(sort);
+        #[cfg(target_os = "linux")]
+        {
+            use crate::settings::click;
+            let prefs = &cx.global::<Profile>().options;
+            let file = self
+                .pickers
+                .select("file-click", prefs.file_click, click::FILE, |v, cx| {
+                    Profile::edit(cx, |p| p.file_click = v)
+                });
+            let edge = self.pickers.select(
+                "border-click",
+                prefs.border_click,
+                click::BORDER,
+                |v, cx| Profile::edit(cx, |p| p.border_click = v),
+            );
+            let aside = form::switch(
+                "move-aside",
+                prefs.move_aside,
+                form::SwitchStyle::Preference,
+            )
+            .on_click(cx.listener(|_, _, _, cx| {
+                Profile::edit(cx, |p| p.move_aside = !p.move_aside);
+                cx.notify();
+            }));
+            div()
+                .child(
+                    group(dark)
+                        .child(setting(ui::SLIDERS, "file-click", None, file))
+                        .child(divider().child(setting(ui::STACK, "border-click", None, edge))),
+                )
+                .child(group(dark).child(sort).child(divider().child(setting(
+                    ui::STACK,
+                    "move-aside",
+                    None,
+                    aside,
+                ))))
+        }
     }
 
     pub(super) fn measure(&mut self, cx: &mut Context<Self>) {
@@ -265,13 +304,15 @@ impl Preferences {
             .flex_wrap()
             .when_some(recovery::file(cx), |s, path| {
                 let path = path.to_owned();
-                s.child(pill("show-data", "reveal").on_click(move |_, _, cx| {
-                    if path.exists() {
-                        cx.reveal_path(&path)
-                    } else if let Some(dir) = path.parent() {
-                        cx.open_with_system(dir)
-                    }
-                }))
+                s.child(pill("show-data", crate::platform::REVEAL_LABEL).on_click(
+                    move |_, _, cx| {
+                        if path.exists() {
+                            cx.reveal_path(&path)
+                        } else if let Some(dir) = path.parent() {
+                            cx.open_with_system(dir)
+                        }
+                    },
+                ))
             })
             .when(recovery::recent(cx).next().is_some(), |s| {
                 s.child(pill("clear-data", "clear-history").on_click(cx.listener(
@@ -309,6 +350,28 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn language_picker_is_compact_and_tracks_settings(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::settings::profile::install(dir.path(), "de", cx);
+            set_language("en", cx);
+        });
+        let (settings, w) = cx.add_window_view(Preferences::new);
+        w.simulate_resize(size(px(700.), px(600.)));
+        settings.update(w, |this, cx| this.navigate(Page::General, cx));
+        w.run_until_parked();
+        let bounds = w.debug_bounds("language").expect("single language picker");
+        assert!(bounds.size.width < px(230.) && bounds.size.height <= px(44.));
+        for tag in ["de", "zh-TW", ""] {
+            w.update(|_, cx| set_language(tag, cx));
+            w.run_until_parked();
+            w.update(|_, cx| assert_eq!(app_language(cx).0, tag));
+            assert!(w.debug_bounds("language").unwrap().size.height <= px(44.));
+        }
+    }
+
     #[gpui::test]
     fn manage_opens_languages_on_first_frame_and_reuses_the_settings_window(
         cx: &mut gpui::TestAppContext,
@@ -388,6 +451,26 @@ mod tests {
             assert_eq!(saved["check_updates"], expected);
             assert_eq!(saved["theme"], "Dark");
         }
+    }
+
+    #[gpui::test]
+    fn storage_reveal_matches_the_desktop(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        startup(cx, dir.path());
+        let (preferences, panel) = cx.add_window_view(Preferences::new);
+        panel.simulate_resize(size(px(700.), px(600.)));
+        panel.update(|_, cx| {
+            preferences.update(cx, |v, cx| v.navigate(Page::Storage, cx));
+        });
+        panel.run_until_parked();
+        assert_eq!(
+            panel.debug_bounds("reveal").is_some(),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(
+            panel.debug_bounds("video-reveal").is_some(),
+            !cfg!(target_os = "macos")
+        );
     }
 
     #[gpui::test]

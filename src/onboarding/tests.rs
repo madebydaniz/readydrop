@@ -89,6 +89,38 @@ fn first_run_keeps_the_illustration_boundary_across_steps(cx: &mut TestAppContex
     }
 }
 
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn first_run_language_is_the_saved_settings_choice(cx: &mut TestAppContext) {
+    use crate::settings::{preferences, profile};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    cx.update(|cx| profile::install(dir, "de", cx));
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |v, w, cx| v.open_tour(Entry::Welcome, w, cx));
+    w.run_until_parked();
+    click(w, "setup-app-system");
+    for tag in ["de", "en"] {
+        let index = preferences::LANGUAGES
+            .iter()
+            .position(|row| row.0 == tag)
+            .unwrap();
+        w.simulate_keystrokes("home");
+        for _ in 0..index {
+            w.simulate_keystrokes("down");
+        }
+        w.update(|_, cx| assert_eq!(preferences::app_language(cx).0, tag));
+    }
+    click(w, "setup-next");
+    let stored: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("appearance.json")).unwrap()).unwrap();
+    assert_eq!(stored["language"], "en");
+    cx.update(|cx| {
+        profile::install(dir, "de", cx);
+        assert_eq!(preferences::app_language(cx), ("en", "@English"));
+    });
+}
+
 #[gpui::test]
 fn first_run_theme_cards_use_the_live_profile_and_survive_back(cx: &mut TestAppContext) {
     use crate::{settings::profile::Profile, ui::theme::Theme};

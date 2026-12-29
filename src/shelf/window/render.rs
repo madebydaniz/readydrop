@@ -1,31 +1,12 @@
 use super::*;
 use crate::content::Kind;
+use crate::history::history_date;
 use crate::onboarding::Entry;
 use crate::platform::shelf::{Edge, Placement};
 use crate::ui::components::button::{Control, icon_button as control};
 use crate::ui::components::edge_handle::{self, Direction};
 use crate::{i18n, open_shelf, preview, shelf};
 use gpui::{Anchor, Animation, ElementId, anchored};
-
-fn history_date(seconds: u64) -> String {
-    let Some(stamp) = i64::try_from(seconds)
-        .ok()
-        .and_then(|s| jiff::Timestamp::from_second(s).ok())
-    else {
-        return "—".into();
-    };
-    let now = jiff::Zoned::now();
-    let local = stamp.to_zoned(now.time_zone().clone());
-    if local.date() == now.date() {
-        return format!("{}, {}", tr("history-today"), local.strftime("%H:%M"));
-    }
-    let pattern = match i18n::locale() {
-        "de" => "%d.%m.%y, %H:%M",
-        "fa" => "%Y/%m/%d, %H:%M",
-        _ => "%m/%d/%y, %H:%M",
-    };
-    local.strftime(pattern).to_string()
-}
 
 fn popup_control(
     label: &'static str,
@@ -96,6 +77,23 @@ impl ShelfWindow {
             return;
         }
         self.all_shelves = false;
+        #[cfg(target_os = "linux")]
+        {
+            let owner = cx.weak_entity();
+            if crate::platform::menu::shelf(
+                kind,
+                &self.menu_state(),
+                self.motion.is_some(),
+                _window,
+                cx,
+                move |command, window, cx| {
+                    let _ = owner.update(cx, |shelf, cx| command.run(shelf, button, window, cx));
+                },
+            ) {
+                self.popup = None;
+                return;
+            }
+        }
         self.popup = self.popup.is_none().then_some((kind, button));
         cx.notify();
     }
@@ -601,6 +599,10 @@ impl ShelfWindow {
                 if event.click_count() == 2 && item.available() {
                     macos::interaction::file_click(vec![item.path.clone()], cx);
                 }
+                #[cfg(target_os = "linux")]
+                if event.click_count() == 2 && item.available() && !item.content.managed() {
+                    Self::file_click(vec![item.path.clone()], cx);
+                }
                 let keys = event.modifiers();
                 if keys.shift || keys.control || keys.platform {
                     item.selected = !item.selected;
@@ -862,6 +864,37 @@ impl ShelfWindow {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn file_click(paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        use settings::click::FileClick;
+        match cx
+            .try_global::<settings::profile::Profile>()
+            .map(|p| p.options.file_click)
+            .unwrap_or_default()
+        {
+            FileClick::Reveal => Self::show_files(paths, cx),
+            FileClick::Open => {
+                for path in paths {
+                    cx.open_with_system(&path);
+                }
+            }
+            FileClick::None => {}
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn stack_click(&self, cx: &mut Context<Self>) {
+        if !self.has_managed() {
+            Self::file_click(
+                self.shelf
+                    .batch_items()
+                    .map(|item| item.path.clone())
+                    .collect(),
+                cx,
+            );
+        }
+    }
+
     fn begin_move(
         &mut self,
         _event: &gpui::MouseDownEvent,
@@ -875,12 +908,21 @@ impl ShelfWindow {
             if !self.expanded && !self.shelf.items.is_empty() && body.contains(&_event.position) {
                 #[cfg(target_os = "macos")]
                 self.perform(ShelfAction::Reveal, window, cx);
+                #[cfg(target_os = "linux")]
+                self.stack_click(cx);
                 return;
             }
             #[cfg(target_os = "macos")]
-            {
-                use crate::settings::interaction::BorderClick;
-                match prefs.map(|p| p.border).unwrap_or_default() {
+            let border = prefs.map(|p| p.border).unwrap_or_default();
+            #[cfg(target_os = "linux")]
+            let border = cx
+                .try_global::<settings::profile::Profile>()
+                .map(|p| p.options.border_click)
+                .unwrap_or_default();
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            if cfg!(target_os = "macos") || !body.contains(&_event.position) {
+                use crate::settings::click::BorderClick;
+                match border {
                     BorderClick::Edge => self.dock_to_edge(cx),
                     BorderClick::Corner => {
                         if let Some(motion) = &mut self.motion {
@@ -890,7 +932,7 @@ impl ShelfWindow {
                     BorderClick::None => {}
                 }
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             if !body.contains(&_event.position) {
                 self.dock_to_edge(cx);
             }
@@ -1165,4 +1207,72 @@ fn pin_section_only_appears_for_saved_pins(cx: &mut gpui::TestAppContext) {
             }
         })
     });
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn double_click_reveals_only_external_shelf_files(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseDownEvent, MouseUpEvent, size};
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sample.txt");
+    std::fs::write(&file, "example").unwrap();
+    cx.update(|cx| {
+        crate::app::install_profile(dir.path(), "en", cx);
+        cx.set_global(RevealRequests(Vec::new()));
+    });
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    w.simulate_resize(size(px(400.), px(304.)));
+    owner.update_in(w, |view, _, cx| {
+        view.shelf.add(std::slice::from_ref(&file));
+        view.shelf.apply_scan(view.shelf.scan()());
+        view.expanded = true;
+        cx.notify();
+    });
+    let double = |w: &mut gpui::VisualTestContext, position| {
+        w.simulate_event(MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        w.simulate_event(MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        w.run_until_parked();
+        w.update(|_, cx| std::mem::take(&mut cx.global_mut::<RevealRequests>().0))
+    };
+    for grid in [false, true] {
+        owner.update(w, |v, cx| {
+            v.grid = grid;
+            cx.notify();
+        });
+        w.run_until_parked();
+        let point = w.debug_bounds("shelf-item-0").unwrap().center();
+        assert_eq!(double(w, point), std::slice::from_ref(&file));
+    }
+    owner.update(w, |v, cx| {
+        v.expanded = false;
+        cx.notify();
+    });
+    w.simulate_resize(panel_size(false));
+    w.run_until_parked();
+    let stack = w.debug_bounds("compact-stack").unwrap().center();
+    assert_eq!(double(w, stack), std::slice::from_ref(&file));
+    owner.update(w, |v, cx| {
+        v.shelf.items[0].content = Kind::Text;
+        cx.notify();
+    });
+    w.run_until_parked();
+    assert!(double(w, stack).is_empty());
+    owner.update(w, |v, cx| {
+        v.expanded = true;
+        cx.notify();
+    });
+    w.simulate_resize(size(px(400.), px(304.)));
+    w.run_until_parked();
+    let point = w.debug_bounds("shelf-item-0").unwrap().center();
+    assert!(double(w, point).is_empty());
 }

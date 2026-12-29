@@ -13,7 +13,7 @@ pub(crate) enum Edge {
 pub(crate) enum Placement {
     Dock,
     At(Edge),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     Corner,
     Reveal,
 }
@@ -44,7 +44,7 @@ impl Dock {
                 self.0.set(Some(edge));
                 edge.handle(area, body)
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Placement::Corner => {
                 let b = area.bounds;
                 let (x, y) = body.center();

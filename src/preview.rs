@@ -15,6 +15,7 @@ use crate::{
 
 pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
     let card = target("stack")
+        .debug_selector(|| "compact-stack".to_owned())
         .when(item.availability == Availability::Unavailable, |s| {
             s.opacity(0.52).tooltip(|_, cx| cx.new(|_| MissingTooltip).into())
         })
@@ -27,13 +28,16 @@ pub fn stack(item: &Item, count: usize, batch: Batch) -> impl IntoElement {
             )
         ))
         .child(item_preview(item, 86.));
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let card = card.on_click(|event, window, cx| {
         if event.click_count() == 2
             && let Some(owner) = window.root::<crate::ShelfWindow>().flatten()
         {
             owner.update(cx, |shelf, cx| {
+                #[cfg(target_os = "macos")]
                 shelf.perform(crate::ShelfAction::Reveal, window, cx);
+                #[cfg(target_os = "linux")]
+                shelf.stack_click(cx);
             });
         }
     });

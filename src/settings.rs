@@ -1,6 +1,8 @@
 pub(crate) mod about;
 #[cfg(target_os = "macos")]
 pub(crate) mod activation;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) mod click;
 #[cfg(target_os = "macos")]
 pub(crate) mod interaction;
 pub(crate) mod preferences;

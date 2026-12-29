@@ -302,6 +302,12 @@ fn quick_controls_keep_selection_settings_and_promote_without_replacing(
             })
         });
     }
+    #[cfg(target_os = "linux")]
+    {
+        assert!(w.debug_bounds("quick-axis").is_some() && w.debug_bounds("quick-show").is_some());
+        // The driver cannot map GTK popups. Exercise fallback and dispatch through real controls.
+        form::click(w, "quick-axis");
+    }
     #[cfg(not(target_os = "macos"))]
     for key in ["flow-width", "quick-new"] {
         form::click(w, key);
@@ -1148,7 +1154,7 @@ fn markdown_quick_geometry_preview_copy_and_delivery(cx: &mut gpui::TestAppConte
         .unwrap();
         p
     });
-    let (word, mixed) = if cfg!(target_os = "macos") {
+    let (word, mixed) = if form::NATIVE_PICKERS {
         (142., 246.)
     } else {
         (151., 255.)

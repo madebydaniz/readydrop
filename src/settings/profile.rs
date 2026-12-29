@@ -19,6 +19,12 @@ pub(crate) struct Appearance {
     pub language: String,
     #[cfg(not(target_os = "macos"))]
     pub sort: crate::Sort,
+    #[cfg(target_os = "linux")]
+    pub file_click: super::click::FileClick,
+    #[cfg(target_os = "linux")]
+    pub border_click: super::click::BorderClick,
+    #[cfg(target_os = "linux")]
+    pub move_aside: bool,
 }
 
 pub(crate) struct Profile {
@@ -340,4 +346,31 @@ fn setup_repair_preserves_unreadable_future_and_replaced_markers() {
         assert!(FirstRun::restart(dir, broken).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), future);
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn legacy_shelf_gestures_default_safely_and_follow_the_profile() {
+    use super::click::{BorderClick, FileClick};
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("appearance.json"),
+        br#"{"language":"de","theme":"Dark"}"#,
+    )
+    .unwrap();
+    let mut profile = Profile::open(d.path(), None);
+    assert_eq!(profile.options.file_click, FileClick::Reveal);
+    assert_eq!(profile.options.border_click, BorderClick::Edge);
+    assert!(!profile.options.move_aside);
+    let mut options = profile.options.clone();
+    options.file_click = FileClick::None;
+    options.border_click = BorderClick::Corner;
+    options.move_aside = true;
+    profile.save(options).unwrap();
+    let after = Profile::open(d.path(), None).options;
+    assert_eq!(after.file_click, FileClick::None);
+    assert_eq!(after.border_click, BorderClick::Corner);
+    assert!(after.move_aside);
+    assert_eq!(after.language, "de");
+    assert!(matches!(after.theme, Theme::Dark));
 }

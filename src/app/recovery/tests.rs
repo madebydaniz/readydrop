@@ -565,7 +565,18 @@ fn pin_view(cx: &mut TestAppContext, files: &[PathBuf]) -> uuid::Uuid {
 fn pin_subtitle_uses_the_saved_close_time_only_while_closed(cx: &mut TestAppContext) {
     let (_dir, db, files) = setup(cx);
     let id = pin_view(cx, &files);
+    #[cfg(target_os = "linux")]
+    let check_tray = |c: &gpui::App, suffix: &str| {
+        use crate::platform::indicator::{Action, entries};
+        let menu = entries(c);
+        let mut rows = menu.iter().filter(|(_, a)| *a == Some(Action::Pin(id)));
+        assert!(rows.next().unwrap().0.ends_with(suffix));
+        assert!(rows.next().is_none());
+        assert!(!menu.iter().any(|(_, a)| *a == Some(Action::Recent(id))));
+    };
     let check_open = |c: &mut gpui::App| {
+        #[cfg(target_os = "linux")]
+        check_tray(c, &crate::i18n::tr("pin-open"));
         assert_eq!(
             pins(c)[0].pin_subtitle(|_| panic!("open pin formatted a date")),
             crate::i18n::tr("pin-open")
@@ -578,6 +589,8 @@ fn pin_subtitle_uses_the_saved_close_time_only_while_closed(cx: &mut TestAppCont
     assert!(date > 0);
     cx.update(|c| {
         assert_eq!(pins(c)[0].pin_subtitle(|s| s.to_string()), date.to_string());
+        #[cfg(target_os = "linux")]
+        check_tray(c, &crate::history::history_date(date));
         open_pin(id, c);
     });
     cx.run_until_parked();

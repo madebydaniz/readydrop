@@ -58,7 +58,7 @@ fn redaction_setup_measures_visible_rows_and_filters_details(cx: &mut gpui::Test
         let (panel, w) = setup_form(cx, dir.path(), single);
         let initial = height(w, &panel);
         let one_row = px(515. + form::WIDE_PICKER_EXTRA);
-        if cfg!(target_os = "macos") {
+        if form::NATIVE_PICKERS {
             assert_eq!(initial, one_row);
         } else {
             assert!([one_row, one_row + px(31.)].contains(&initial));

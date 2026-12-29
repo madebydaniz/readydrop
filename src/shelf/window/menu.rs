@@ -11,7 +11,37 @@ pub(crate) struct MenuState<'a> {
     pub has_files: bool,
     pub has_video: bool,
     pub sort: Sort,
+    #[cfg(target_os = "linux")]
+    pub tour: bool,
     pub settings: &'a Settings,
+}
+
+#[cfg(target_os = "linux")]
+impl MenuState<'_> {
+    pub(crate) fn groups(&self) -> Vec<super::actions::ActionGroup> {
+        use ShelfAction::*;
+        let mut general = Vec::new();
+        if self.count > 0 {
+            general.push((GetInfo, "menu-info"));
+            if self.can_transfer && !self.managed {
+                general.push((RenameFiles, "menu-rename-files"));
+            }
+            if !self.expanded {
+                general.push((Review, "review"));
+            }
+            general.push((Archive, "arc-create"));
+            if !self.managed {
+                general.push((CopyPaths, "copy-paths"));
+            }
+            if self.can_transfer && !self.managed {
+                general.push((Trash, "menu-trash"));
+            }
+        }
+        let mut groups =
+            ShelfAction::all_actions(self.nonempty, self.has_video, self.has_files, general);
+        self.media.filter(&mut groups);
+        groups
+    }
 }
 
 impl ShelfWindow {
@@ -27,6 +57,8 @@ impl ShelfWindow {
             has_video: self.has_video(),
             has_files: self.shelf.available_files().next().is_some(),
             sort: self.shelf.sort,
+            #[cfg(target_os = "linux")]
+            tour: self.can_onboarding(),
             settings: &self.settings,
         }
     }
@@ -39,7 +71,10 @@ pub(crate) enum Command {
     Rename,
     Color(usize),
     Pin,
+    #[cfg(target_os = "macos")]
     Space,
+    #[cfg(target_os = "linux")]
+    Tour,
     Preferences,
 }
 
@@ -59,14 +94,27 @@ impl Command {
         match self {
             Self::Shelf(action) => shelf.perform(action, window, cx),
             Self::Dock => shelf.dock_to_edge(cx),
-            Self::Rename => shelf.show_settings(button, window, cx),
+            #[cfg(target_os = "linux")]
+            Self::Tour => shelf.open_tour(onboarding::Entry::Quick, window, cx),
+            Self::Rename => {
+                #[cfg(target_os = "linux")]
+                if !shelf.expanded {
+                    shelf.toggle(window, cx);
+                }
+                shelf.show_settings(button, window, cx);
+            }
             Self::Preferences => cx.defer(settings::preferences::open),
-            Self::Color(_) | Self::Pin | Self::Space => {
+            #[cfg(target_os = "macos")]
+            Self::Space => {
+                let mut options = shelf.settings.clone();
+                options.own_space = !options.own_space;
+                shelf.apply_settings(options, window, cx);
+            }
+            Self::Color(_) | Self::Pin => {
                 let mut options = shelf.settings.clone();
                 match self {
                     Self::Color(index) => options.color = index,
                     Self::Pin => options.pinned = !options.pinned,
-                    Self::Space => options.own_space = !options.own_space,
                     _ => unreachable!(),
                 }
                 shelf.apply_settings(options, window, cx);
@@ -75,6 +123,7 @@ impl Command {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn file_menu() -> Vec<(ShelfAction, &'static str)> {
     let mut actions = ShelfAction::menu(false, false);
     actions.extend([
@@ -111,4 +160,43 @@ fn native_sort_commands_check_and_update_only_their_shelf(cx: &mut gpui::TestApp
         });
         assert!(!other.read_with(w, |view, _| view.overrides.sort));
     }
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn menu_groups_respect_ownership_and_native_commands_target_the_owner(
+    cx: &mut gpui::TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sample.txt");
+    std::fs::write(&file, "example").unwrap();
+    let (other, _) = cx.add_window_view(ShelfWindow::new);
+    let (owner, w) = cx.add_window_view(ShelfWindow::new);
+    owner.update_in(w, |view, window, cx| {
+        assert!(view.menu_state().groups().is_empty());
+        view.shelf.add(&[file]);
+        view.shelf.apply_scan(view.shelf.scan()());
+        let keys = |state: &MenuState<'_>| {
+            state
+                .groups()
+                .into_iter()
+                .flat_map(|group| group.items)
+                .map(|(_, key)| key)
+                .collect::<Vec<_>>()
+        };
+        let mut state = view.menu_state();
+        let normal = keys(&state);
+        assert!(normal.contains(&"review"));
+        state.managed = true;
+        let protected = keys(&state);
+        for key in ["menu-trash", "copy-paths", "menu-rename-files"] {
+            assert!(normal.contains(&key) && !protected.contains(&key));
+        }
+        assert!(protected.contains(&"menu-info"));
+        Command::Pin.run(view, Bounds::default(), window, cx);
+        assert!(view.settings.pinned);
+        Command::Rename.run(view, Bounds::default(), window, cx);
+        assert!(view.expanded && view.editor.is_some());
+    });
+    assert!(!other.read_with(w, |v, _| v.settings.pinned));
 }

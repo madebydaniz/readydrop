@@ -1,4 +1,4 @@
-use crate::{app::recovery, i18n::tr};
+use crate::{app::recovery, history::history_date, i18n::tr};
 use gpui::{App, Global};
 use gtk::{glib, prelude::*};
 use libloading::Library;
@@ -19,6 +19,8 @@ pub(crate) enum Action {
     Clipboard,
     Pin(uuid::Uuid),
     Recent(uuid::Uuid),
+    History,
+    ClearHistory,
     Tour,
     About,
     Settings,
@@ -27,13 +29,18 @@ pub(crate) enum Action {
 }
 
 struct Tray {
+    connected: bool,
     indicator: glib::Object,
     set_menu: SetMenu,
     sender: async_channel::Sender<Action>,
 }
 impl Global for Tray {}
 
-fn entries(cx: &App) -> Vec<(String, Option<Action>)> {
+pub(super) fn connected(cx: &App) -> bool {
+    cx.try_global::<Tray>().is_some_and(|tray| tray.connected)
+}
+
+pub(crate) fn entries(cx: &App) -> Vec<(String, Option<Action>)> {
     let mut rows = vec![
         (tr("new-shelf"), Some(Action::New)),
         (tr("clipboard-shelf"), Some(Action::Clipboard)),
@@ -41,16 +48,24 @@ fn entries(cx: &App) -> Vec<(String, Option<Action>)> {
     let pins = recovery::pins(cx);
     if !pins.is_empty() {
         rows.push((tr("pinned-shelves"), None));
-        rows.extend(
-            pins.into_iter()
-                .map(|s| (s.title.clone(), Some(Action::Pin(s.id)))),
-        );
+        rows.extend(pins.into_iter().map(|s| {
+            (
+                format!("{}  ·  {}", s.title, s.pin_subtitle(history_date)),
+                Some(Action::Pin(s.id)),
+            )
+        }));
     }
     for (i, s) in recovery::recent(cx).take(recovery::RECENT).enumerate() {
         if i == 0 {
             rows.push((tr("recent-shelves"), None));
         }
-        rows.push((s.title.clone(), Some(Action::Recent(s.id))));
+        rows.push((
+            format!("{}  ·  {}", s.title, history_date(s.closed_at)),
+            Some(Action::Recent(s.id)),
+        ));
+    }
+    if recovery::recent(cx).next().is_some() {
+        rows.push((tr("all-shelves"), Some(Action::History)));
     }
     rows.extend([
         (String::new(), None),
@@ -68,19 +83,38 @@ pub(crate) fn refresh(cx: &App) {
         return;
     };
     let menu = gtk::Menu::new();
+    let add = |item: &gtk::MenuItem, action| {
+        let tx = tray.sender.clone();
+        item.connect_activate(move |_| {
+            let _ = tx.try_send(action);
+        });
+    };
     for (label, action) in entries(cx) {
         if label.is_empty() && action.is_none() {
             menu.append(&gtk::SeparatorMenuItem::new());
             continue;
         }
         let item = gtk::MenuItem::with_label(&label.replace('\0', ""));
-        if let Some(action) = action {
-            let tx = tray.sender.clone();
-            item.connect_activate(move |_| {
-                let _ = tx.try_send(action);
-            });
-        } else {
-            item.set_sensitive(false);
+        match action {
+            Some(Action::History) => {
+                let all = gtk::Menu::new();
+                for s in recovery::recent(cx) {
+                    let row = gtk::MenuItem::with_label(&format!(
+                        "{}  ·  {}",
+                        s.title.replace('\0', ""),
+                        history_date(s.closed_at)
+                    ));
+                    add(&row, Action::Recent(s.id));
+                    all.append(&row);
+                }
+                all.append(&gtk::SeparatorMenuItem::new());
+                let clear = gtk::MenuItem::with_label(&tr("clear-history"));
+                add(&clear, Action::ClearHistory);
+                all.append(&clear);
+                item.set_submenu(Some(&all));
+            }
+            Some(action) => add(&item, action),
+            None => item.set_sensitive(false),
         }
         menu.append(&item);
     }
@@ -108,6 +142,7 @@ fn create(sender: async_channel::Sender<Action>) -> Option<(Tray, SetStatus)> {
         let indicator = glib::translate::from_glib_full(raw);
         Some((
             Tray {
+                connected: false,
                 indicator,
                 set_menu,
                 sender,
@@ -155,6 +190,7 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
             // Only keep a windowless process alive with a working way back in.
             if let Some(connected) = std::iter::from_fn(|| connections.try_recv().ok()).last() {
                 cx.update(|cx| {
+                    cx.global_mut::<Tray>().connected = connected;
                     cx.set_quit_mode(quit_mode(connected));
                     if !connected && cx.windows().is_empty() {
                         cx.quit();
