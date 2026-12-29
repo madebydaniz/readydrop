@@ -25,17 +25,21 @@ pub(crate) fn ask<T: Clone + Into<PromptButton>>(
     cx.spawn(async move |_| response.await.map_err(|_| ()))
 }
 
-// Only static translations can go to the notification history or lock screen.
 pub(crate) fn inform(cx: &App, title: &'static str, detail: &'static str) {
+    summary(cx, title, crate::i18n::tr(detail));
+}
+
+// Only localized labels and aggregate counts belong on the lock screen.
+pub(crate) fn summary(cx: &App, title: &'static str, detail: String) {
     use crate::i18n::tr;
     #[cfg(target_os = "macos")]
     if !cx.is_test() && !crate::macos::bundled() {
-        return crate::macos::activation::alert(cx, title, tr(detail));
+        return crate::macos::activation::alert(cx, title, detail);
     }
     cx.show_system_notification(gpui::SystemNotification {
         tag: title.into(),
         title: tr(title).into(),
-        body: tr(detail).into(),
+        body: detail.into(),
         actions: Vec::new(),
     });
 }

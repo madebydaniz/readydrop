@@ -773,7 +773,10 @@ fn current_shelf_selects_new_pdf_and_keeps_all_inputs(cx: &mut gpui::TestAppCont
         .into_iter()
         .map(|f| f.path)
         .collect();
-    cx.update(|cx| install(cx, d.path().join("flows.json")));
+    cx.update(|cx| {
+        cx.set_app_identity(crate::platform::APP_ID, "ReadyDrop");
+        install(cx, d.path().join("flows.json"));
+    });
     let (owner, w) = cx.add_window_view(ShelfWindow::new);
     w.update(|w, cx| {
         owner.update(cx, |v, cx| {
@@ -799,6 +802,11 @@ fn current_shelf_selects_new_pdf_and_keeps_all_inputs(cx: &mut gpui::TestAppCont
         assert_eq!(result.path, d.path().join("Results/Document.pdf"));
         assert_eq!(inspect(&fs::read(&result.path).unwrap()), Ok(Kind::Pdf(5)));
     });
+    let notices = w.shown_system_notifications();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].tag.as_ref(), Combine.label());
+    assert!(!notices[0].body.contains("Document.pdf"));
+    assert!(!notices[0].body.contains(d.path().to_str().unwrap()));
 }
 
 #[cfg(debug_assertions)]
