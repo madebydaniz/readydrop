@@ -1,4 +1,9 @@
 pub(crate) const APP_ID: &str = "com.madebydaniz.readydrop";
+pub(crate) const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
+    "reveal"
+} else {
+    "video-reveal"
+};
 pub(crate) mod identity;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{indicator, menu, prompt};

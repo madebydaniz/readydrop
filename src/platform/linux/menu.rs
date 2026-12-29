@@ -192,7 +192,7 @@ pub(crate) fn shelf(
                 if state.count > 0 && !state.managed {
                     popup.command(
                         menu,
-                        &tr("video-reveal"),
+                        &tr(crate::platform::REVEAL_LABEL),
                         Command::Shelf(ShelfAction::Reveal),
                     );
                     separator(menu);

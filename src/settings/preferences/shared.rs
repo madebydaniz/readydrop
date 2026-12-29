@@ -265,13 +265,15 @@ impl Preferences {
             .flex_wrap()
             .when_some(recovery::file(cx), |s, path| {
                 let path = path.to_owned();
-                s.child(pill("show-data", "reveal").on_click(move |_, _, cx| {
-                    if path.exists() {
-                        cx.reveal_path(&path)
-                    } else if let Some(dir) = path.parent() {
-                        cx.open_with_system(dir)
-                    }
-                }))
+                s.child(pill("show-data", crate::platform::REVEAL_LABEL).on_click(
+                    move |_, _, cx| {
+                        if path.exists() {
+                            cx.reveal_path(&path)
+                        } else if let Some(dir) = path.parent() {
+                            cx.open_with_system(dir)
+                        }
+                    },
+                ))
             })
             .when(recovery::recent(cx).next().is_some(), |s| {
                 s.child(pill("clear-data", "clear-history").on_click(cx.listener(
@@ -410,6 +412,26 @@ mod tests {
             assert_eq!(saved["check_updates"], expected);
             assert_eq!(saved["theme"], "Dark");
         }
+    }
+
+    #[gpui::test]
+    fn storage_reveal_matches_the_desktop(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        startup(cx, dir.path());
+        let (preferences, panel) = cx.add_window_view(Preferences::new);
+        panel.simulate_resize(size(px(700.), px(600.)));
+        panel.update(|_, cx| {
+            preferences.update(cx, |v, cx| v.navigate(Page::Storage, cx));
+        });
+        panel.run_until_parked();
+        assert_eq!(
+            panel.debug_bounds("reveal").is_some(),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(
+            panel.debug_bounds("video-reveal").is_some(),
+            !cfg!(target_os = "macos")
+        );
     }
 
     #[gpui::test]
