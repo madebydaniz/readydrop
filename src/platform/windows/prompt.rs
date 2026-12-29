@@ -1,4 +1,4 @@
-use gpui::{App, PromptButton, PromptLevel, Task, Window};
+use gpui::{App, AppContext, PromptButton, PromptLevel, Task, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::{
     Win32::{
