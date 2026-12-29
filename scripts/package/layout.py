@@ -112,9 +112,11 @@ def linux(layout, dest, name, version, build, release):
         raise ValueError('dpkg architecture mismatch')
     share = layout / 'usr/share'
     desktop = share / 'applications' / (IDENTITY + '.desktop')
-    icon = share / 'icons/hicolor/1024x1024/apps/readydrop.png'
+    icon = share / 'icons/hicolor/512x512/apps/readydrop.png'
     icon.parent.mkdir(parents=True)
-    shutil.copy('assets/readydrop.png', icon)
+    run('gdk-pixbuf-thumbnailer', '-s', '512', Path('assets/readydrop.png').resolve(), icon)
+    if struct.unpack('>II', icon.read_bytes()[16:24]) != (512, 512):
+        raise ValueError('Unexpected launcher icon dimensions')
     desktop.parent.mkdir(parents=True)
     desktop.write_text('[Desktop Entry]\nType=Application\nName=ReadyDrop\nIcon=readydrop\n'
                        'Exec=/opt/readydrop/readydrop\nTerminal=false\nCategories=Utility;\n')

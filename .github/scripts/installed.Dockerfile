@@ -4,7 +4,9 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     /tmp/candidate.deb python3 xvfb xauth xdotool mesa-vulkan-drivers fonts-dejavu-core dbus-x11 desktop-file-utils \
     && desktop-file-validate /usr/share/applications/com.madebydaniz.readydrop.desktop \
     && dpkg-query -S /opt/readydrop/readydrop \
-    && test -r /usr/share/icons/hicolor/1024x1024/apps/readydrop.png \
+    && grep -Fx '[512x512/apps]' /usr/share/icons/hicolor/index.theme \
+    && grep -Fx 'Icon=readydrop' /usr/share/applications/com.madebydaniz.readydrop.desktop \
+    && test -s /usr/share/icons/hicolor/512x512/apps/readydrop.png \
     && useradd --create-home qa
 COPY qa /tmp/ReadyDropQA
 USER qa
