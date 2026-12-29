@@ -350,6 +350,35 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(all(target_os = "linux", debug_assertions))]
+    #[gpui::test]
+    fn about_does_not_activate_the_language_picker_behind_it(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| crate::settings::profile::install(dir.path(), "en", cx));
+        let (settings, w) = cx.add_window_view(Preferences::new);
+        w.simulate_resize(size(px(700.), px(600.)));
+        w.run_until_parked();
+        assert!(w.debug_bounds("language").is_some());
+        settings.update(w, Preferences::show_about);
+        w.run_until_parked();
+        for key in ["tab", "shift-tab"] {
+            for _ in 0..16 {
+                w.simulate_keystrokes(key);
+                w.update(|win, cx| {
+                    assert!(settings.read(cx).sheet_focus.contains_focused(win, cx))
+                });
+            }
+        }
+        w.update(|win, cx| win.focus(&settings.read(cx).sheet_focus.clone(), cx));
+        w.simulate_keystrokes("tab");
+        crate::ui::components::form::activate_key(w, "enter");
+        w.run_until_parked();
+        assert!(
+            w.debug_bounds("language").is_some(),
+            "About activated the covered language picker"
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[gpui::test]
     fn language_picker_is_compact_and_tracks_settings(cx: &mut gpui::TestAppContext) {

@@ -175,6 +175,11 @@ fn open_with(
             gpui::WindowOptions {
                 #[cfg(target_os = "linux")]
                 app_id: Some(crate::platform::APP_ID.into()),
+                #[cfg(target_os = "linux")]
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("ReadyDrop".into()),
+                    ..Default::default()
+                }),
                 window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
                 is_resizable: false,
                 is_minimizable: false,
@@ -250,6 +255,8 @@ struct Preferences {
     #[cfg(target_os = "macos")]
     login: Option<bool>,
     focus: FocusHandle,
+    #[cfg(target_os = "linux")]
+    sheet_focus: FocusHandle,
     logo: Arc<Image>,
     sheet: Option<Sheet>,
 }
@@ -362,6 +369,8 @@ impl Preferences {
             #[cfg(target_os = "macos")]
             login: None,
             focus,
+            #[cfg(target_os = "linux")]
+            sheet_focus: cx.focus_handle(),
             logo: about::logo(),
             sheet: None,
         }
@@ -375,6 +384,8 @@ impl Preferences {
         if self.sheet.take().is_none() {
             crate::close_panel(window, cx);
         } else {
+            #[cfg(target_os = "linux")]
+            window.focus(&self.focus, cx);
             cx.notify();
         }
     }
@@ -430,6 +441,18 @@ impl Preferences {
             self.dismiss(window, cx);
         } else if stroke.key == "tab" {
             form::tab(stroke.modifiers.shift, window, cx);
+            #[cfg(target_os = "linux")]
+            if self.sheet.is_some() && !self.sheet_focus.contains_focused(window, cx) {
+                // The modal is the last tab group. Wrap at either edge without
+                // leaving a covered control focused for the next keystroke.
+                if stroke.modifiers.shift {
+                    window.focus(&self.focus, cx);
+                    window.focus_prev(cx);
+                } else {
+                    window.focus(&self.sheet_focus, cx);
+                    window.focus_next(cx);
+                }
+            }
             return;
         } else if self.sheet.is_some() && stroke.key == "enter" && self.focus.is_focused(window) {
             self.sheet = None;
@@ -984,6 +1007,10 @@ impl Preferences {
 impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = crate::ui::Palette::window(window);
+        #[cfg(target_os = "linux")]
+        if self.sheet.is_some() && !self.sheet_focus.contains_focused(window, cx) {
+            window.focus(&self.sheet_focus, cx);
+        }
         self.pickers
             .scope(row())
             .size_full()
@@ -997,7 +1024,18 @@ impl Render for Preferences {
             .child(self.sidebar(colors, window.is_window_active(), cx))
             .child(self.content(colors, cx))
             .when_some(self.sheet.as_ref(), |s, sheet| {
-                s.child(self.modal(sheet, colors, cx))
+                let modal = self.modal(sheet, colors, cx);
+                #[cfg(target_os = "linux")]
+                let modal = modal
+                    .track_focus(&self.sheet_focus)
+                    .tab_group()
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "enter" && this.sheet_focus.is_focused(window) {
+                            this.dismiss(window, cx);
+                            cx.stop_propagation();
+                        }
+                    }));
+                s.child(modal)
             })
     }
 }

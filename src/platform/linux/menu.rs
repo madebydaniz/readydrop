@@ -6,7 +6,7 @@ use crate::{
     },
     ui::components::picker::choice_label,
 };
-use gpui::{App, Window};
+use gpui::{App, Pixels, Point, Window};
 use gtk::{
     Menu, MenuItem,
     gdk_pixbuf::{PixbufLoader, prelude::PixbufLoaderExt},
@@ -101,6 +101,7 @@ fn separator(menu: &Menu) {
 fn show<T: Copy + 'static>(
     window: &Window,
     cx: &App,
+    keyboard_anchor: Option<Point<Pixels>>,
     build: impl FnOnce(&Popup<T>, &Menu),
     apply: impl FnOnce(T, &mut Window, &mut App) + 'static,
 ) -> bool {
@@ -119,8 +120,33 @@ fn show<T: Copy + 'static>(
     let popup = Popup(Rc::new(Cell::new(None)));
     build(&popup, &menu);
     menu.show_all();
-    // The trigger is a GPUI event, so there is no GDK event or widget to attach to.
-    menu.popup_easy(0, gtk::current_event_time());
+    // A keyboard invocation has no pointer position associated with the control.
+    if let Some(position) = keyboard_anchor
+        && crate::platform::x11_drag(cx)
+        && let Some(root) = gtk::gdk::Screen::default().and_then(|s| s.root_window())
+        && let Some(keyboard) = root
+            .display()
+            .default_seat()
+            .and_then(|seat| seat.keyboard())
+    {
+        use gtk::gdk::{Event, EventType, Gravity, Rectangle};
+        let origin = window.bounds().origin + position;
+        let scale = window.scale_factor() / root.scale_factor() as f32;
+        let coord = |v: Pixels| (v.as_f32() * scale).round() as i32;
+        let rect = Rectangle::new(coord(origin.x), coord(origin.y), 1, 1);
+        // GPUI receives the key directly. Give GTK the originating device for the grab.
+        let mut trigger = Event::new(EventType::KeyPress);
+        trigger.set_device(Some(&keyboard));
+        menu.popup_at_rect(
+            &root,
+            &rect,
+            Gravity::SouthWest,
+            Gravity::NorthWest,
+            Some(&trigger),
+        );
+    } else {
+        menu.popup_easy(0, gtk::current_event_time());
+    }
     if !menu.is_mapped() {
         return false;
     }
@@ -148,6 +174,7 @@ fn show<T: Copy + 'static>(
 pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     choices: &'static [(T, &'static str)],
     selected: T,
+    event: &gpui::ClickEvent,
     apply: impl FnOnce(T, &mut Window, &mut App) + 'static,
     window: &Window,
     cx: &App,
@@ -155,6 +182,7 @@ pub(crate) fn choose_value<T: Copy + PartialEq + 'static>(
     show(
         window,
         cx,
+        matches!(event, gpui::ClickEvent::Keyboard(_)).then(|| event.position()),
         |popup, menu| {
             for (i, &(value, key)) in choices.iter().enumerate() {
                 popup.item(menu, &choice_label(key), value, Some(value == selected));
@@ -178,6 +206,7 @@ pub(crate) fn shelf(
     show(
         window,
         cx,
+        None,
         |popup, menu| {
             let sort = |menu: &Menu| {
                 for (command, key, checked) in Command::sort_items(state.sort) {

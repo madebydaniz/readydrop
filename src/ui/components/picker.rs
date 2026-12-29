@@ -104,6 +104,7 @@ impl Pickers {
                     if !crate::platform::menu::choose_value(
                         choices,
                         selected,
+                        _event,
                         move |value, _, cx| apply(value, cx),
                         w,
                         cx,
