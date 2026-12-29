@@ -307,6 +307,7 @@ fn indicator_action(action: crate::platform::indicator::Action, cx: &mut App) {
             }
         }
         Action::Tour => replay(onboarding::Entry::Quick, cx),
+        Action::About => preferences::open_about(cx),
         Action::Settings => preferences::open(cx),
         Action::Updates => preferences::check_updates(cx),
         Action::Quit => cx.quit(),

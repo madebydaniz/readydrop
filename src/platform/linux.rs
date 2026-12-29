@@ -88,8 +88,8 @@ fn preferred(mut get: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Offer> {
     })
 }
 
-// An xdg-toplevel has no keep-above request. GPUI X11 popups stay above
-// applications and support drag-out without changing the session environment.
+// An xdg-toplevel has no keep-above request. XWayland supports managed
+// floating windows and drag-out without changing the session environment.
 pub(super) fn prefer_xwayland(
     display: Option<&str>,
     wayland: Option<&str>,

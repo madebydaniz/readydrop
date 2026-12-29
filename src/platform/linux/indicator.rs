@@ -20,6 +20,7 @@ pub(crate) enum Action {
     Pin(uuid::Uuid),
     Recent(uuid::Uuid),
     Tour,
+    About,
     Settings,
     Updates,
     Quit,
@@ -54,6 +55,7 @@ fn entries(cx: &App) -> Vec<(String, Option<Action>)> {
     rows.extend([
         (String::new(), None),
         (tr("tour-replay"), Some(Action::Tour)),
+        (tr("about"), Some(Action::About)),
         (tr("app-settings"), Some(Action::Settings)),
         (tr("upd-check"), Some(Action::Updates)),
         (tr("quit"), Some(Action::Quit)),
@@ -115,6 +117,25 @@ fn create(sender: async_channel::Sender<Action>) -> Option<(Tray, SetStatus)> {
     }
 }
 
+fn watch_connection(indicator: &glib::Object) -> async_channel::Receiver<bool> {
+    let (tx, rx) = async_channel::unbounded();
+    indicator.connect_local("connection-changed", false, move |values| {
+        if let Some(connected) = values.get(1).and_then(|v| v.get::<bool>().ok()) {
+            let _ = tx.try_send(connected);
+        }
+        None
+    });
+    rx
+}
+
+fn quit_mode(connected: bool) -> gpui::QuitMode {
+    if connected {
+        gpui::QuitMode::Explicit
+    } else {
+        gpui::QuitMode::LastWindowClosed
+    }
+}
+
 pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
     if cx.is_test() || std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
         return;
@@ -123,6 +144,7 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
     let Some((tray, status)) = create(sender) else {
         return;
     };
+    let connections = watch_connection(&tray.indicator);
     cx.set_global(tray);
     refresh(cx);
     // APP_INDICATOR_STATUS_ACTIVE, only after the menu is available.
@@ -130,6 +152,15 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
     cx.spawn(async move |cx| {
         loop {
             super::pump();
+            // Only keep a windowless process alive with a working way back in.
+            if let Some(connected) = std::iter::from_fn(|| connections.try_recv().ok()).last() {
+                cx.update(|cx| {
+                    cx.set_quit_mode(quit_mode(connected));
+                    if !connected && cx.windows().is_empty() {
+                        cx.quit();
+                    }
+                });
+            }
             while let Ok(action) = receiver.try_recv() {
                 cx.update(|cx| dispatch(action, cx));
             }
@@ -144,6 +175,12 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_connected_panel_can_keep_the_app_running_without_windows() {
+        assert!(matches!(quit_mode(true), gpui::QuitMode::Explicit));
+        assert!(matches!(quit_mode(false), gpui::QuitMode::LastWindowClosed));
+    }
+
     #[gpui::test]
     fn tray_has_one_tour_and_no_empty_history(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
@@ -157,6 +194,7 @@ mod tests {
                     Action::New,
                     Action::Clipboard,
                     Action::Tour,
+                    Action::About,
                     Action::Settings,
                     Action::Updates,
                     Action::Quit

@@ -129,7 +129,24 @@ pub(crate) fn archive_settings(cx: &App) -> Vec<Entity<crate::archive::ui::Panel
         .filter_map(|h| h.read(cx).ok()?.archives.clone())
         .collect()
 }
+#[cfg(target_os = "linux")]
+pub(crate) fn open_about(cx: &mut App) {
+    open_with(cx, Preferences::show_about);
+}
+
 fn open_at(page: Option<Page>, cx: &mut App) {
+    open_with(cx, move |v, cx| {
+        if let Some(page) = page {
+            v.sheet = None;
+            v.navigate(page, cx);
+        }
+    });
+}
+
+fn open_with(
+    cx: &mut App,
+    show: impl FnOnce(&mut Preferences, &mut Context<Preferences>) + 'static,
+) {
     if let Some(h) = cx
         .windows()
         .into_iter()
@@ -137,19 +154,14 @@ fn open_at(page: Option<Page>, cx: &mut App) {
     {
         cx.activate(true);
         let _ = h.update(cx, |v, w, cx| {
-            if let Some(page) = page {
-                v.sheet = None;
-                v.navigate(page, cx);
-            }
+            show(v, cx);
             w.activate_window();
         });
         return;
     }
     let build = move |w: &mut Window, cx: &mut Context<Preferences>| {
         let mut v = Preferences::new(w, cx);
-        if let Some(page) = page {
-            v.navigate(page, cx)
-        }
+        show(&mut v, cx);
         v
     };
     let extent = size(px(700.), px(600.));
@@ -605,6 +617,13 @@ impl Preferences {
             })
     }
 
+    fn show_about(&mut self, cx: &mut Context<Self>) {
+        self.sheet = Some(Sheet::About(
+            cx.new(|cx| About::sheet(self.logo.clone(), cx)),
+        ));
+        cx.notify();
+    }
+
     fn sidebar(&self, colors: crate::ui::Palette, active: bool, cx: &Context<Self>) -> Div {
         let about = target("show-about")
             .aria_label(tr("about"))
@@ -627,12 +646,7 @@ impl Preferences {
                     .child("ReadyDrop")
                     .child(div().opacity(0.6).child(about::VERSION)),
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.sheet = Some(Sheet::About(
-                    cx.new(|cx| About::sheet(this.logo.clone(), cx)),
-                ));
-                cx.notify();
-            }));
+            .on_click(cx.listener(|this, _, _, cx| this.show_about(cx)));
         div()
             .flex()
             .flex_col()

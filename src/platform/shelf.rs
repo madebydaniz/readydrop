@@ -1,13 +1,4 @@
 mod dock;
-
-pub(crate) fn window_kind(_cx: &gpui::App) -> gpui::WindowKind {
-    // An override-redirect popup cannot receive ordinary keyboard focus on Mutter.
-    #[cfg(target_os = "linux")]
-    if crate::platform::x11_drag(_cx) {
-        return gpui::WindowKind::Normal;
-    }
-    gpui::WindowKind::PopUp
-}
 pub(crate) use dock::{Dock, Edge, Placement};
 mod geometry;
 #[cfg(target_os = "linux")]
@@ -35,6 +26,15 @@ use std::{
     time::{Duration, Instant},
 };
 type Dimensions = (f64, f64);
+
+pub(crate) fn window_kind(_cx: &gpui::App) -> gpui::WindowKind {
+    // An override-redirect popup cannot receive ordinary keyboard focus on Mutter.
+    #[cfg(target_os = "linux")]
+    if crate::platform::x11_drag(_cx) {
+        return gpui::WindowKind::Normal;
+    }
+    gpui::WindowKind::PopUp
+}
 
 // AppKit provides a blurred backing. Other hosts need a more opaque fill.
 pub(crate) fn surface_alpha(dark: bool) -> u32 {
