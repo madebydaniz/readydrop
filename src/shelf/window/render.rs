@@ -882,6 +882,19 @@ impl ShelfWindow {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn stack_click(&self, cx: &mut Context<Self>) {
+        if !self.has_managed() {
+            Self::file_click(
+                self.shelf
+                    .batch_items()
+                    .map(|item| item.path.clone())
+                    .collect(),
+                cx,
+            );
+        }
+    }
+
     fn begin_move(
         &mut self,
         _event: &gpui::MouseDownEvent,
@@ -896,15 +909,7 @@ impl ShelfWindow {
                 #[cfg(target_os = "macos")]
                 self.perform(ShelfAction::Reveal, window, cx);
                 #[cfg(target_os = "linux")]
-                if !self.has_managed() {
-                    Self::file_click(
-                        self.shelf
-                            .batch_items()
-                            .map(|item| item.path.clone())
-                            .collect(),
-                        cx,
-                    );
-                }
+                self.stack_click(cx);
                 return;
             }
             #[cfg(target_os = "macos")]
@@ -1249,9 +1254,24 @@ fn double_click_reveals_only_external_shelf_files(cx: &mut gpui::TestAppContext)
         assert_eq!(double(w, point), std::slice::from_ref(&file));
     }
     owner.update(w, |v, cx| {
+        v.expanded = false;
+        cx.notify();
+    });
+    w.simulate_resize(panel_size(false));
+    w.run_until_parked();
+    let stack = w.debug_bounds("compact-stack").unwrap().center();
+    assert_eq!(double(w, stack), std::slice::from_ref(&file));
+    owner.update(w, |v, cx| {
         v.shelf.items[0].content = Kind::Text;
         cx.notify();
     });
+    w.run_until_parked();
+    assert!(double(w, stack).is_empty());
+    owner.update(w, |v, cx| {
+        v.expanded = true;
+        cx.notify();
+    });
+    w.simulate_resize(size(px(400.), px(304.)));
     w.run_until_parked();
     let point = w.debug_bounds("shelf-item-0").unwrap().center();
     assert!(double(w, point).is_empty());
