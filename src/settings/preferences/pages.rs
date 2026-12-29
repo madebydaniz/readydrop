@@ -2,7 +2,7 @@ use super::{Activation, Preferences, Sheet, divider, group, pill, row, setting, 
 use crate::{
     Sort,
     macos::{activation, login},
-    settings::interaction::{BorderClick, FileClick},
+    settings::click,
     ui,
 };
 use gpui::{Context, Div, div, prelude::*};
@@ -14,27 +14,12 @@ use super::LANGUAGES;
 impl Preferences {
     pub(super) fn interactions(&self, dark: bool, cx: &Context<Self>) -> Div {
         let prefs = &cx.global::<Activation>().interaction;
-        let file = self.preference(
-            "file-click",
-            prefs.file,
-            &[
-                (FileClick::Reveal, "reveal"),
-                (FileClick::Open, "open-files"),
-                (FileClick::Preview, "quick-look"),
-                (FileClick::None, "no-action"),
-            ],
-            |p, v| p.interaction.file = v,
-        );
-        let edge = self.preference(
-            "border-click",
-            prefs.border,
-            &[
-                (BorderClick::Edge, "snap-edge"),
-                (BorderClick::Corner, "move-corner"),
-                (BorderClick::None, "no-action"),
-            ],
-            |p, v| p.interaction.border = v,
-        );
+        let file = self.preference("file-click", prefs.file, click::FILE, |p, v| {
+            p.interaction.file = v
+        });
+        let edge = self.preference("border-click", prefs.border, click::BORDER, |p, v| {
+            p.interaction.border = v
+        });
         let sort = self.preference("default-sort", prefs.sort, &Sort::OPTIONS, |p, v| {
             p.interaction.sort = v
         });

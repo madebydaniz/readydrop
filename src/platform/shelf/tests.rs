@@ -195,7 +195,7 @@ fn docking_uses_the_released_display_and_keeps_only_the_handle_in_bounds() {
     assert_eq!(body.w, 297.);
     inside(b, body);
     assert!((body.center().0 - released.center().0).abs() <= 0.5);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let corner = dock.place(Placement::Corner, a, end, size);
         assert_eq!((corner.w, corner.h), size);

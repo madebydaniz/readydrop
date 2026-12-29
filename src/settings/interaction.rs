@@ -1,24 +1,9 @@
+pub use super::click::{BorderClick, FileClick};
 use super::{COLORS, Settings};
 use crate::{ShelfWindow, Sort, settings::activation::Activation};
 use gpui::{App, Context, Window};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub enum FileClick {
-    #[default]
-    Reveal,
-    Open,
-    Preview,
-    None,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub enum BorderClick {
-    #[default]
-    Edge,
-    Corner,
-    None,
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

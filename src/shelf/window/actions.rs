@@ -292,13 +292,20 @@ impl ShelfWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let first = self.shelf.items.is_empty();
         self.collect(paths, window, cx);
         #[cfg(target_os = "macos")]
+        let aside =
+            crate::settings::interaction::Interaction::get(cx).is_some_and(|p| p.move_aside);
+        #[cfg(target_os = "linux")]
+        let aside = cx
+            .try_global::<settings::profile::Profile>()
+            .is_some_and(|p| p.options.move_aside);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if first
             && !self.shelf.items.is_empty()
-            && crate::settings::interaction::Interaction::get(cx).is_some_and(|p| p.move_aside)
+            && aside
             && let Some(motion) = &mut self.motion
         {
             motion.place(crate::platform::shelf::Placement::Corner, cx);

@@ -191,7 +191,46 @@ impl Preferences {
             &crate::Sort::OPTIONS,
             |v, cx| Profile::edit(cx, |p| p.sort = v),
         );
-        group(dark).child(setting(ui::SLIDERS, "pref-sort", None, picker))
+        let sort = setting(ui::SLIDERS, "pref-sort", None, picker);
+        #[cfg(not(target_os = "linux"))]
+        return group(dark).child(sort);
+        #[cfg(target_os = "linux")]
+        {
+            use crate::settings::click;
+            let prefs = &cx.global::<Profile>().options;
+            let file = self
+                .pickers
+                .select("file-click", prefs.file_click, click::FILE, |v, cx| {
+                    Profile::edit(cx, |p| p.file_click = v)
+                });
+            let edge = self.pickers.select(
+                "border-click",
+                prefs.border_click,
+                click::BORDER,
+                |v, cx| Profile::edit(cx, |p| p.border_click = v),
+            );
+            let aside = form::switch(
+                "move-aside",
+                prefs.move_aside,
+                form::SwitchStyle::Preference,
+            )
+            .on_click(cx.listener(|_, _, _, cx| {
+                Profile::edit(cx, |p| p.move_aside = !p.move_aside);
+                cx.notify();
+            }));
+            div()
+                .child(
+                    group(dark)
+                        .child(setting(ui::SLIDERS, "file-click", None, file))
+                        .child(divider().child(setting(ui::STACK, "border-click", None, edge))),
+                )
+                .child(group(dark).child(sort).child(divider().child(setting(
+                    ui::STACK,
+                    "move-aside",
+                    None,
+                    aside,
+                ))))
+        }
     }
 
     pub(super) fn measure(&mut self, cx: &mut Context<Self>) {
