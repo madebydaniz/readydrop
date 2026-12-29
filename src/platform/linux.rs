@@ -1,4 +1,5 @@
 pub(crate) mod indicator;
+pub(crate) mod menu;
 pub(crate) mod prompt;
 pub(super) mod properties;
 

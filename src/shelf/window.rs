@@ -1,5 +1,5 @@
 use crate::onboarding;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod menu;
 mod render;
 pub(crate) use render::MissingTooltip;

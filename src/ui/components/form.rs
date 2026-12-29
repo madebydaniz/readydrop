@@ -329,15 +329,17 @@ pub(crate) fn section() -> Div {
     card().gap_0().py(px(2.))
 }
 
+pub(crate) const NATIVE_PICKERS: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
 // A wide inline picker gets a dedicated line for the same controls on every font.
-pub(crate) const WIDE_PICKER_EXTRA: f32 = if cfg!(target_os = "macos") {
+pub(crate) const WIDE_PICKER_EXTRA: f32 = if NATIVE_PICKERS {
     0.
 } else {
     LINE_HEIGHT + ROW_GAP + super::button::REGULAR_HEIGHT - FIELD_HEIGHT
 };
 
 pub(crate) fn wide_picker(key: &'static str, picker: ControlGroup) -> Div {
-    if cfg!(target_os = "macos") {
+    if NATIVE_PICKERS {
         field_row(key).child(picker)
     } else {
         div()

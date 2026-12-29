@@ -27,11 +27,16 @@ pub(crate) enum Action {
 }
 
 struct Tray {
+    connected: bool,
     indicator: glib::Object,
     set_menu: SetMenu,
     sender: async_channel::Sender<Action>,
 }
 impl Global for Tray {}
+
+pub(super) fn connected(cx: &App) -> bool {
+    cx.try_global::<Tray>().is_some_and(|tray| tray.connected)
+}
 
 fn entries(cx: &App) -> Vec<(String, Option<Action>)> {
     let mut rows = vec![
@@ -108,6 +113,7 @@ fn create(sender: async_channel::Sender<Action>) -> Option<(Tray, SetStatus)> {
         let indicator = glib::translate::from_glib_full(raw);
         Some((
             Tray {
+                connected: false,
                 indicator,
                 set_menu,
                 sender,
@@ -155,6 +161,7 @@ pub(crate) fn install(cx: &mut App, dispatch: fn(Action, &mut App)) {
             // Only keep a windowless process alive with a working way back in.
             if let Some(connected) = std::iter::from_fn(|| connections.try_recv().ok()).last() {
                 cx.update(|cx| {
+                    cx.global_mut::<Tray>().connected = connected;
                     cx.set_quit_mode(quit_mode(connected));
                     if !connected && cx.windows().is_empty() {
                         cx.quit();

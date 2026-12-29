@@ -1,7 +1,7 @@
 pub(crate) const APP_ID: &str = "com.madebydaniz.readydrop";
 pub(crate) mod identity;
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{indicator, prompt};
+pub(crate) use linux::{indicator, menu, prompt};
 #[cfg(windows)]
 pub(crate) use windows::prompt;
 #[cfg(target_os = "linux")]

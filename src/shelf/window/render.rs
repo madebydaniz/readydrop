@@ -96,6 +96,23 @@ impl ShelfWindow {
             return;
         }
         self.all_shelves = false;
+        #[cfg(target_os = "linux")]
+        {
+            let owner = cx.weak_entity();
+            if crate::platform::menu::shelf(
+                kind,
+                &self.menu_state(),
+                self.motion.is_some(),
+                _window,
+                cx,
+                move |command, window, cx| {
+                    let _ = owner.update(cx, |shelf, cx| command.run(shelf, button, window, cx));
+                },
+            ) {
+                self.popup = None;
+                return;
+            }
+        }
         self.popup = self.popup.is_none().then_some((kind, button));
         cx.notify();
     }

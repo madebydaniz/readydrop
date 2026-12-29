@@ -22,11 +22,11 @@ pub(crate) enum ShelfAction {
     #[cfg(not(target_os = "macos"))]
     FromClipboard,
     Clear,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     Reveal,
     #[cfg(target_os = "macos")]
     Preview,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     CopyPaths,
     Sort(Sort),
 }
@@ -206,11 +206,11 @@ impl ShelfAction {
             Self::FromClipboard => Self::Paste.icon_path(),
             Self::Paste => "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h5",
             Self::Clear => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9l6 6m0-6-6 6",
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Self::Reveal => "M2 6h8l2 3h10v11H2z",
             #[cfg(target_os = "macos")]
             Self::Preview => "M2 12Q12 -3 22 12Q12 27 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             Self::CopyPaths => HISTORY,
             Self::Sort(Sort::Added) => "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16",
             Self::Sort(Sort::Name) => "M12 20V4m-6 6 6-6 6 6",
@@ -375,7 +375,18 @@ impl ShelfWindow {
             }
             #[cfg(target_os = "macos")]
             ShelfAction::Reveal => macos::interaction::reveal(self.available_paths(), cx),
-            #[cfg(target_os = "macos")]
+            #[cfg(target_os = "linux")]
+            ShelfAction::Reveal => {
+                if !self.has_managed() {
+                    let paths = self
+                        .shelf
+                        .batch_items()
+                        .map(|item| item.path.clone())
+                        .collect();
+                    Self::show_files(paths, cx);
+                }
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             ShelfAction::CopyPaths => {
                 if !self.has_managed() {
                     let paths = self
@@ -383,7 +394,17 @@ impl ShelfWindow {
                         .batch_items()
                         .map(|i| i.path.clone())
                         .collect::<Vec<_>>();
+                    #[cfg(target_os = "macos")]
                     macos::interaction::copy_paths(&paths, cx);
+                    #[cfg(target_os = "linux")]
+                    if !paths.is_empty() {
+                        let text = paths
+                            .iter()
+                            .map(|path| path.to_string_lossy())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    }
                 }
             }
             #[cfg(target_os = "macos")]

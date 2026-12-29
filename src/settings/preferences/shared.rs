@@ -309,6 +309,28 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn language_picker_is_compact_and_tracks_settings(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            crate::settings::profile::install(dir.path(), "de", cx);
+            set_language("en", cx);
+        });
+        let (settings, w) = cx.add_window_view(Preferences::new);
+        w.simulate_resize(size(px(700.), px(600.)));
+        settings.update(w, |this, cx| this.navigate(Page::General, cx));
+        w.run_until_parked();
+        let bounds = w.debug_bounds("language").expect("single language picker");
+        assert!(bounds.size.width < px(230.) && bounds.size.height <= px(44.));
+        for tag in ["de", "zh-TW", ""] {
+            w.update(|_, cx| set_language(tag, cx));
+            w.run_until_parked();
+            w.update(|_, cx| assert_eq!(app_language(cx).0, tag));
+            assert!(w.debug_bounds("language").unwrap().size.height <= px(44.));
+        }
+    }
+
     #[gpui::test]
     fn manage_opens_languages_on_first_frame_and_reuses_the_settings_window(
         cx: &mut gpui::TestAppContext,
